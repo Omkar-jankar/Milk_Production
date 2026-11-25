@@ -1,0 +1,386 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App Identity -->
+    <string name="app_name">Omkar Dairy Management</string>
+    <string name="brand_wordmark">OMKAR DAIRY</string>
+    <string name="brand_subtitle">ओंकार डेअरी मॅनेजमेंट</string>
+    <string name="splash_tagline">विश्वासार्ह आणि डिजिटल दूध संकलन व्यवस्थापन</string>
+    <string name="splash_initializing">डेटाबेस आणि सुरक्षा तपासणी सुरू आहे...</string>
+
+    <!-- Common -->
+    <string name="action_save">जतन करा</string>
+    <string name="action_cancel">रद्द करा</string>
+    <string name="action_ok">ठीक आहे</string>
+    <string name="action_edit">संपादन करा</string>
+    <string name="action_back">मागे जा</string>
+    <string name="action_refresh">रिफ्रेश करा</string>
+    <string name="action_continue">पुढे जा</string>
+    <string name="action_close">बंद करा</string>
+    <string name="required_field_hint">आवश्यक</string>
+    <string name="optional_field_hint">ऐच्छिक</string>
+
+    <!-- Owner Registration -->
+    <string name="register_title">मालक नोंदणी</string>
+    <string name="register_subtitle">सिंगल-ओनर सुरक्षित खाते तयार करा</string>
+    <string name="register_single_owner_notice">ही प्रणाली फक्त एका डेअरी मालकासाठी आहे. एकदा खाते तयार केल्यानंतर सार्वजनिक नोंदणी बंद होईल.</string>
+    <string name="label_owner_name">मालकाचे नाव</string>
+    <string name="label_mobile_number">मोबाईल क्रमांक (१० अंक)</string>
+    <string name="label_email_optional">ईमेल पत्ता (ऐच्छिक)</string>
+    <string name="label_password">पासवर्ड</string>
+    <string name="label_confirm_password">पासवर्डची पुष्टी करा</string>
+    <string name="password_rules_hint">किमान ८ अक्षरे, मोठे व लहान अक्षर आणि अंक आवश्यक</string>
+    <string name="action_create_owner_account">मालक खाते तयार करा</string>
+
+    <!-- Recovery Key -->
+    <string name="recovery_key_issued_title">सुरक्षित रिकव्हरी की जतन करा</string>
+    <string name="recovery_key_issued_desc">पासवर्ड विसरल्यास पुनर्प्राप्तीसाठी ही एक-वेळची रिकव्हरी की सुरक्षित ठिकाणी लिहून ठेवा. ती डिव्हाइसवर साध्या मजकुरात साठवली जात नाही.</string>
+    <string name="recovery_key_confirm_saved">मी ही रिकव्हरी की सुरक्षित जतन केली आहे</string>
+    <string name="action_copy_recovery_key">की कॉपी करा</string>
+    <string name="msg_recovery_key_copied">रिकव्हरी की क्लिपबोर्डवर कॉपी केली</string>
+
+    <!-- Validation & Auth Errors -->
+    <string name="err_owner_name_required">कृपया मालकाचे पूर्ण नाव प्रविष्ट करा</string>
+    <string name="err_mobile_invalid">कृपया वैध १० अंकी मोबाईल क्रमांक प्रविष्ट करा</string>
+    <string name="err_email_invalid">कृपया वैध ईमेल पत्ता प्रविष्ट करा</string>
+    <string name="err_password_weak">पासवर्ड किमान ८ अक्षरांचा असावा व त्यात मोठे अक्षर, लहान अक्षर आणि अंक असावेत</string>
+    <string name="err_password_mismatch">पासवर्ड आणि पुष्टी पासवर्ड जुळत नाहीत</string>
+    <string name="err_duplicate_owner">मालक खाते आधीच नोंदणीकृत आहे. नवीन नोंदणी करता येत नाही.</string>
+    <string name="err_invalid_credentials">अवैध मोबाईल क्रमांक किंवा पासवर्ड</string>
+    <string name="err_recovery_verification_failed">मोबाईल क्रमांक किंवा रिकव्हरी की अवैध आहे</string>
+    <string name="err_current_password_wrong">सध्याचा पासवर्ड चुकीचा आहे</string>
+    <string name="err_generic_db">डेटा जतन करताना त्रुटी आली. कृपया पुन्हा प्रयत्न करा.</string>
+
+    <!-- Owner Login -->
+    <string name="login_title">मालक लॉगिन</string>
+    <string name="login_subtitle">तुमच्या डेअरी खात्यात प्रवेश करा</string>
+    <string name="action_login">लॉगिन करा</string>
+    <string name="action_forgot_password">पासवर्ड विसरलात?</string>
+    <string name="cd_show_password">पासवर्ड दाखवा</string>
+    <string name="cd_hide_password">पासवर्ड लपवा</string>
+    <string name="session_locked_inactivity">निष्क्रियतेमुळे सुरक्षिततेसाठी सत्र लॉक केले गेले आहे. कृपया पुन्हा लॉगिन करा.</string>
+    <string name="single_owner_footer_note">फक्त नोंदणीकृत डेअरी मालकासाठी सुरक्षित प्रवेश</string>
+
+    <!-- Forgot Password / Recovery -->
+    <string name="forgot_password_title">पासवर्ड पुनर्प्राप्ती</string>
+    <string name="forgot_password_security_note">तुमचे पासवर्ड स्थानिक डिव्हाइसवर एनक्रिप्टेड हॅश स्वरूपात साठवले जातात. केवळ मोबाईल क्रमांकावरून पासवर्ड रिसेट करता येत नाही; पडताळणीसाठी नोंदणीवेळी दिलेली रिकव्हरी की आवश्यक आहे.</string>
+    <string name="label_recovery_key">रिकव्हरी की (उदा. XXXX-XXXX-XXXX-XXXX)</string>
+    <string name="label_new_password">नवीन पासवर्ड</string>
+    <string name="label_confirm_new_password">नवीन पासवर्डची पुष्टी करा</string>
+    <string name="action_verify_and_reset">पडताळणी करून पासवर्ड बदला</string>
+    <string name="msg_password_reset_success">पासवर्ड यशस्वीरित्या बदलला आणि नवीन रिकव्हरी की तयार झाली</string>
+
+    <!-- Dairy Profile Setup & Edit -->
+    <string name="dairy_setup_title">डेअरी प्रोफाइल सेटअप</string>
+    <string name="dairy_edit_title">डेअरी प्रोफाइल संपादन</string>
+    <string name="dairy_setup_subtitle">तुमच्या डेअरीची अधिकृत माहिती भरा</string>
+    <string name="label_dairy_name">डेअरीचे नाव</string>
+    <string name="label_dairy_code">डेअरी कोड (ऐच्छिक)</string>
+    <string name="label_village">गाव</string>
+    <string name="label_taluka">तालुका</string>
+    <string name="label_district">जिल्हा</string>
+    <string name="label_state">राज्य</string>
+    <string name="label_dairy_address">डेअरीचा संपूर्ण पत्ता</string>
+    <string name="label_dairy_logo">डेअरी लोगो (ऐच्छिक)</string>
+    <string name="action_choose_logo">लोगो निवडा</string>
+    <string name="action_remove_logo">लोगो काढा</string>
+    <string name="action_save_dairy_profile">डेअरी प्रोफाइल जतन करा</string>
+    <string name="err_dairy_name_required">कृपया डेअरीचे नाव प्रविष्ट करा</string>
+    <string name="err_village_required">कृपया गावाचे नाव प्रविष्ट करा</string>
+    <string name="err_taluka_required">कृपया तालुक्याचे नाव प्रविष्ट करा</string>
+    <string name="err_district_required">कृपया जिल्ह्याचे नाव प्रविष्ट करा</string>
+    <string name="err_state_required">कृपया राज्याचे नाव प्रविष्ट करा</string>
+    <string name="err_address_required">कृपया डेअरीचा पत्ता प्रविष्ट करा</string>
+    <string name="msg_dairy_profile_saved">डेअरी प्रोफाइल यशस्वीरित्या जतन झाले</string>
+
+    <!-- Main Dashboard -->
+    <string name="cd_notifications">सूचना आणि नोंदी</string>
+    <string name="cd_settings">सेटिंग्ज</string>
+    <string name="cd_dairy_logo">डेअरी लोगो</string>
+    <string name="label_dairy_code_prefix">डेअरी कोड: %1$s</string>
+    <string name="label_dairy_code_unset">डेअरी कोड सेट नाही</string>
+    <string name="section_today_collection">आजचे दूध संकलन</string>
+    <string name="card_cow_milk">गाय दूध संकलन</string>
+    <string name="card_buffalo_milk">म्हैस दूध संकलन</string>
+    <string name="unit_liters_format">%1$.2f लिटर</string>
+    <string name="metric_morning">सकाळ संकलन</string>
+    <string name="metric_evening">संध्याकाळ संकलन</string>
+    <string name="metric_producers">एकूण दूध उत्पादक</string>
+    <string name="section_modules">मुख्य विभाग</string>
+
+    <!-- 12 Dashboard Modules -->
+    <string name="module_collection">संकलन</string>
+    <string name="module_producers">दूध उत्पादक</string>
+    <string name="module_animal_feed">पशुखाद्य</string>
+    <string name="module_advance">अॅडव्हान्स</string>
+    <string name="module_bill">बिल</string>
+    <string name="module_milk_sales">दूध विक्री</string>
+    <string name="module_expenses">डेअरी खर्च</string>
+    <string name="module_rate_chart">दर पत्रक</string>
+    <string name="module_reports">रिपोर्ट</string>
+    <string name="module_notice_board">सूचना फलक</string>
+    <string name="module_annual_bonus">वार्षिक बोनस</string>
+    <string name="module_more">अधिक</string>
+
+    <string name="msg_module_next_phase">हा विभाग पुढील टप्प्यात उपलब्ध होईल</string>
+    <string name="label_upcoming_phase_badge">आगामी टप्पा</string>
+
+    <!-- Dashboard Footer -->
+    <string name="footer_last_local_update">शेवटचे स्थानिक अपडेट: %1$s</string>
+    <string name="footer_local_update_never">अद्याप अपडेट नाही</string>
+    <string name="footer_cloud_backup_label">क्लाउड बॅकअप:</string>
+    <string name="footer_cloud_not_configured">सेट केलेले नाही (आगामी टप्पा)</string>
+    <string name="status_online">ऑनलाईन</string>
+    <string name="status_offline">ऑफलाईन</string>
+    <string name="msg_dashboard_refreshed">डॅशबोर्ड अद्ययावत झाला</string>
+
+    <!-- Activity / Notifications Sheet -->
+    <string name="activity_sheet_title">अलीकडील प्रणाली नोंदी</string>
+    <string name="activity_empty">अद्याप कोणतीही नोंद नाही</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">सेटिंग्ज</string>
+    <string name="settings_section_dairy">डेअरी आणि मालक</string>
+    <string name="settings_dairy_profile">डेअरी प्रोफाइल</string>
+    <string name="settings_dairy_profile_desc">डेअरीचे नाव, कोड, पत्ता आणि लोगो संपादित करा</string>
+    <string name="settings_owner_account">मालक खाते</string>
+    <string name="settings_owner_account_desc">नोंदणीकृत मालकाची माहिती पहा</string>
+    <string name="settings_change_password">पासवर्ड बदला</string>
+    <string name="settings_change_password_desc">लॉगिन पासवर्ड अद्ययावत करा</string>
+    <string name="settings_section_preferences">प्राधान्ये</string>
+    <string name="settings_language">भाषा (Language)</string>
+    <string name="lang_marathi">मराठी</string>
+    <string name="lang_english">English</string>
+    <string name="settings_theme">अॅप थीम</string>
+    <string name="theme_light">लाईट (पांढरा)</string>
+    <string name="theme_dark">डार्क</string>
+    <string name="theme_system">सिस्टिमनुसार</string>
+    <string name="settings_section_data_security">डेटा आणि सुरक्षा</string>
+    <string name="settings_backup">बॅकअप सेटिंग्ज</string>
+    <string name="settings_backup_desc">Google Drive व Firebase क्लाउड बॅकअप (पुढील टप्प्यात)</string>
+    <string name="settings_privacy_security">गोपनीयता आणि सुरक्षा</string>
+    <string name="settings_privacy_security_desc">ऑटो-लॉक आणि रिकव्हरी की व्यवस्थापन</string>
+    <string name="settings_app_info">अॅप माहिती</string>
+    <string name="settings_app_info_desc">आवृत्ती १.० • टप्पा १ (पायाभूत प्रणाली)</string>
+    <string name="settings_logout">लॉगआऊट</string>
+    <string name="settings_logout_desc">खात्यातून सुरक्षितपणे बाहेर पडा</string>
+    <string name="logout_confirm_title">लॉगआऊट करायचे का?</string>
+    <string name="logout_confirm_message">पुन्हा प्रवेशासाठी तुम्हाला मालक पासवर्डने लॉगिन करावे लागेल.</string>
+
+    <!-- Sub-dialogs in Settings -->
+    <string name="label_current_password">सध्याचा पासवर्ड</string>
+    <string name="msg_password_changed">पासवर्ड यशस्वीरित्या बदलला</string>
+    <string name="label_auto_lock">निष्क्रियतेनंतर ऑटो-लॉक</string>
+    <string name="label_auto_lock_desc">अॅप निष्क्रिय राहिल्यास स्वयंचलित लॉक होते</string>
+    <string name="label_auto_lock_timeout">लॉक कालावधी: %1$d मिनिटे</string>
+    <string name="action_regenerate_recovery_key">नवीन रिकव्हरी की तयार करा</string>
+    <string name="security_encryption_info">पासवर्ड PBKDF2-HMAC-SHA256 ने हॅश केले जातात आणि सत्र की Android Keystore मध्ये सुरक्षित असतात.</string>
+    <string name="backup_placeholder_note">टप्पा १ मध्ये सर्व डेटा स्थानिक Room डेटाबेसमध्ये सुरक्षितपणे जतन केला जातो. स्वयंचलित Google Drive व Firebase क्लाउड बॅकअप पुढील टप्प्यात उपलब्ध होईल.</string>
+    <string name="app_info_architecture">सिंगल-ओनर ऑफलाईन-फर्स्ट आर्किटेक्चर (Room + Keystore)</string>
+
+    <!-- Phase 2: Customer / Milk Producer Management -->
+    <string name="customers_title">दूध उत्पादक</string>
+    <string name="customers_count_badge">एकूण: %1$d</string>
+    <string name="customers_filtered_count_badge">%1$d पैकी %2$d</string>
+    <string name="customers_add_title">नवीन दूध उत्पादक नोंदणी</string>
+    <string name="customers_edit_title">दूध उत्पादक माहिती संपादन</string>
+    <string name="customers_details_title">दूध उत्पादक तपशील</string>
+    <string name="customers_search_filter_title">शोध आणि फिल्टर</string>
+
+    <string name="customers_search_hint">नाव, ग्राहक कोड, मोबाईल किंवा गाव शोधा...</string>
+    <string name="cd_add_customer">नवीन ग्राहक जोडा</string>
+    <string name="cd_filter_customers">शोध आणि फिल्टर</string>
+    <string name="cd_sort_customers">क्रमवारी</string>
+    <string name="cd_clear_search">शोध साफ करा</string>
+    <string name="customers_empty_title">अद्याप कोणतेही दूध उत्पादक नाहीत</string>
+    <string name="customers_empty_desc">नवीन दूध उत्पादक जोडण्यासाठी खालील + बटणावर क्लिक करा.</string>
+    <string name="customers_no_match_title">जुळणारे ग्राहक आढळले नाहीत</string>
+    <string name="customers_no_match_desc">कृपया शोध शब्द किंवा फिल्टर बदलून पहा.</string>
+    <string name="action_reset_filters">फिल्टर साफ करा</string>
+    <string name="action_load_more">आणखी ग्राहक पहा</string>
+    <string name="action_apply_filters">लिस्टवर लागू करा</string>
+
+    <!-- Filters & Sorting -->
+    <string name="filter_section_title">फिल्टर निवडा</string>
+    <string name="filter_all">सर्व ग्राहक</string>
+    <string name="filter_active">सक्रिय ग्राहक</string>
+    <string name="filter_inactive">निष्क्रिय ग्राहक</string>
+    <string name="filter_cow">गाय</string>
+    <string name="filter_buffalo">म्हैस</string>
+    <string name="filter_both">दोन्ही (गाय व म्हैस)</string>
+
+    <string name="sort_section_title">क्रमवारी निवडा</string>
+    <string name="sort_name_asc">नाव (अ - ज्ञ / A - Z)</string>
+    <string name="sort_name_desc">नाव (ज्ञ - अ / Z - A)</string>
+    <string name="sort_recent">नवीन प्रथम</string>
+    <string name="sort_oldest">जुने प्रथम</string>
+
+    <!-- Customer Form Fields -->
+    <string name="label_customer_code">ग्राहक आयडी (स्वयंचलित)</string>
+    <string name="label_customer_name">ग्राहकाचे नाव *</string>
+    <string name="label_customer_mobile">मोबाईल क्रमांक (१० अंक) *</string>
+    <string name="label_customer_village">गाव *</string>
+    <string name="label_customer_address">संपूर्ण पत्ता (ऐच्छिक)</string>
+    <string name="label_customer_milk_type">दुधाचा प्रकार *</string>
+    <string name="milk_type_cow">गाय</string>
+    <string name="milk_type_buffalo">म्हैस</string>
+    <string name="milk_type_both">दोन्ही</string>
+    <string name="label_account_start_date">खाते सुरू दिनांक</string>
+    <string name="label_customer_status">स्थिती</string>
+    <string name="status_active">सक्रिय</string>
+    <string name="status_inactive">निष्क्रिय</string>
+    <string name="label_customer_remarks">शेरा / टीप (ऐच्छिक)</string>
+
+    <string name="action_save_customer">ग्राहक जतन करा</string>
+    <string name="action_update_customer">बदल जतन करा</string>
+    <string name="action_call_customer">कॉल करा</string>
+    <string name="action_share_customer">माहिती शेअर करा</string>
+    <string name="action_share_whatsapp">WhatsApp वर शेअर करा</string>
+    <string name="action_share_other">इतर अॅपने शेअर करा</string>
+    <string name="action_activate_customer">सक्रिय करा</string>
+    <string name="action_deactivate_customer">निष्क्रिय करा</string>
+
+    <!-- Customer Validation & Messages -->
+    <string name="err_customer_name_required">कृपया ग्राहकाचे पूर्ण नाव प्रविष्ट करा</string>
+    <string name="err_customer_mobile_invalid">कृपया वैध १० अंकी मोबाईल क्रमांक प्रविष्ट करा</string>
+    <string name="err_customer_village_required">कृपया गावाचे नाव प्रविष्ट करा</string>
+    <string name="err_customer_duplicate_mobile">हा मोबाईल क्रमांक आधीच दुसऱ्या ग्राहकासाठी नोंदणीकृत आहे. कृपया विद्यमान ग्राहक संपादित करा.</string>
+    <string name="err_customer_not_found">ग्राहक माहिती आढळली नाही</string>
+    <string name="msg_customer_saved">नवीन दूध उत्पादक यशस्वीरित्या जतन झाला</string>
+    <string name="msg_customer_updated">ग्राहकाची माहिती यशस्वीरित्या अद्ययावत झाली</string>
+    <string name="msg_customer_activated">ग्राहक पुन्हा सक्रिय केला गेला</string>
+    <string name="msg_customer_deactivated">ग्राहक निष्क्रिय केला गेला (ऐतिहासिक नोंदी सुरक्षित आहेत)</string>
+
+    <!-- Confirmations -->
+    <string name="confirm_discard_title">बदल रद्द करायचे का?</string>
+    <string name="confirm_discard_message">तुम्ही भरलेली न जतन केलेली माहिती निघून जाईल. मागे जायचे का?</string>
+    <string name="action_discard">होय, बाहेर पडा</string>
+    <string name="action_keep_editing">संपादन सुरू ठेवा</string>
+
+    <string name="confirm_save_edit_title">बदल जतन करायचे का?</string>
+    <string name="confirm_save_edit_message">ग्राहकाच्या माहितीमधील बदल डेटाबेसमध्ये जतन केले जातील.</string>
+
+    <string name="confirm_deactivate_title">ग्राहक निष्क्रिय करायचा का?</string>
+    <string name="confirm_deactivate_message">निष्क्रिय केल्यास हा ग्राहक पुढील दूध संकलन यादीत दिसणार नाही, परंतु सर्व पूर्वीच्या नोंदी सुरक्षित राहतील.</string>
+    <string name="confirm_activate_title">ग्राहक सक्रिय करायचा का?</string>
+    <string name="confirm_activate_message">हा ग्राहक पुन्हा दूध संकलनासाठी सक्रिय केला जाईल.</string>
+
+    <!-- Customer Details Labels & Placeholders -->
+    <string name="label_created_date">नोंदणी दिनांक</string>
+    <string name="label_last_modified_date">शेवटचा बदल</string>
+    <string name="label_not_provided">दिलेले नाही</string>
+    <string name="section_customer_actions">त्वरित कृती</string>
+    <string name="section_future_ledgers">आगामी टप्प्यातील विभाग</string>
+    <string name="section_customer_audit">ग्राहक बदल इतिहास</string>
+    <string name="future_milk_history">दूध संकलन इतिहास</string>
+    <string name="future_customer_ledger">ग्राहक खातेवही</string>
+    <string name="future_advance_details">अॅडव्हान्स तपशील</string>
+    <string name="future_payment_history">पेमेंट इतिहास</string>
+    <string name="future_feed_ledger">पशुखाद्य खातेवही</string>
+    <string name="future_monthly_report">मासिक दूध अहवाल</string>
+    <string name="msg_future_customer_section_phase">हा विभाग त्याच्या नियोजित पुढील टप्प्यात उपलब्ध होईल. सध्या कोणताही बनावट डेटा दाखवलेला नाही.</string>
+    <string name="err_dialer_unavailable">फोन डायलर अॅप उपलब्ध नाही</string>
+    <string name="share_customer_template">ओंकार डेअरी मॅनेजमेंट - दूध उत्पादक माहिती\nनाव: %1$s\nग्राहक आयडी: %2$s\nमोबाईल: %3$s\nगाव: %4$s\nदुधाचा प्रकार: %5$s\nस्थिती: %6$s\nखाते सुरू दिनांक: %7$s</string>
+
+    <!-- Phase 3: Milk Collection Management -->
+    <string name="collection_hub_title">आजचे दूध संकलन</string>
+    <string name="collection_form_add_title">दूध संकलन नोंद</string>
+    <string name="collection_form_edit_title">संकलन नोंद संपादन</string>
+    <string name="collection_history_title">संकलन इतिहास</string>
+    <string name="collection_details_title">संकलन तपशील</string>
+    <string name="collection_summary_title">संकलन सारांश</string>
+    <string name="collection_filter_title">दिनांक व सत्र फिल्टर</string>
+
+    <string name="action_add_collection">नवीन संकलन</string>
+    <string name="action_reset_form">Reset करा</string>
+    <string name="action_save_collection">सेव्ह करा</string>
+    <string name="action_update_collection">बदल सेव्ह करा</string>
+    <string name="action_view_history">इतिहास पहा</string>
+    <string name="action_view_summary">सारांश पहा</string>
+    <string name="action_load_more_collections">आणखी नोंदी पहा</string>
+    <string name="action_select_customer">ग्राहक निवडा</string>
+    <string name="action_change_customer">बदला</string>
+    <string name="action_prev_day">मागील दिवस</string>
+    <string name="action_next_day">पुढील दिवस</string>
+    <string name="action_today">आज</string>
+
+    <string name="session_morning">सकाळ</string>
+    <string name="session_evening">संध्याकाळ</string>
+    <string name="session_all">सर्व सत्र</string>
+
+    <string name="label_collection_date">संकलन दिनांक *</string>
+    <string name="label_collection_session">सत्र निवडा *</string>
+    <string name="label_collection_customer">दूध उत्पादक ग्राहक *</string>
+    <string name="label_collection_milk_type">दुधाचा प्रकार *</string>
+    <string name="label_milk_liters">दुधाचे प्रमाण (लिटर) *</string>
+    <string name="label_milk_fat">फॅट (Fat) *</string>
+    <string name="label_milk_snf">SNF *</string>
+    <string name="label_rate_per_liter">दर (प्रति लिटर)</string>
+    <string name="label_total_amount">एकूण रक्कम</string>
+    <string name="label_rate_status">दर स्थिती</string>
+    <string name="label_rate_source">दर स्रोत</string>
+    <string name="label_calculation_version">गणना आवृत्ती</string>
+    <string name="label_confirmed_amount_total">निश्चित एकूण रक्कम</string>
+    <string name="label_pending_rate_entries">दर प्रलंबित नोंदी</string>
+    <string name="label_calculated_rate_entries">दर निश्चित नोंदी</string>
+    <string name="label_total_entries">एकूण नोंदी</string>
+    <string name="label_total_liters">एकूण दूध</string>
+    <string name="label_previous_value">पूर्वीची नोंद</string>
+    <string name="label_new_value">नवीन नोंद</string>
+
+    <string name="rate_chart_unavailable">दर पत्रक उपलब्ध नाही</string>
+    <string name="rate_status_pending">दर प्रलंबित</string>
+    <string name="rate_status_calculated">दर निश्चित</string>
+    <string name="rate_pending_info_note">दर पत्रक सेट नसल्यामुळे ही नोंद दर प्रलंबित स्थितीत सेव्ह होईल. फेज ४ मध्ये दर पत्रक जोडल्यानंतर दर व रक्कम निश्चित होईल.</string>
+    <string name="rate_confirmed_note">दर पत्रकानुसार गणना पूर्ण</string>
+
+    <string name="collection_customer_search_hint">ग्राहक आयडी, नाव, मोबाईल किंवा गाव शोधा...</string>
+    <string name="collection_customer_picker_empty">कोणतेही सक्रिय ग्राहक आढळले नाहीत. कृपया आधी सक्रिय ग्राहक जोडा.</string>
+    <string name="collection_customer_tap_to_select">येथे क्लिक करून सक्रिय ग्राहक निवडा</string>
+    <string name="collection_milk_type_locked_note">ग्राहकाच्या नोंदणीकृत प्रकारानुसार (%1$s) मर्यादित</string>
+    <string name="collection_offline_badge">ऑफलाईन कार्यरत</string>
+
+    <string name="today_collections_empty_title">या तारखेसाठी संकलन नोंद नाही</string>
+    <string name="today_collections_empty_desc">नवीन दूध संकलन नोंदवण्यासाठी खालील + बटणावर क्लिक करा.</string>
+    <string name="history_collections_empty_title">संकलन इतिहास रिकामा आहे</string>
+    <string name="history_collections_empty_desc">दिलेल्या तारखांमध्ये किंवा फिल्टरमध्ये नोंदी आढळल्या नाहीत.</string>
+
+    <string name="label_start_date">सुरुवातीचा दिनांक</string>
+    <string name="label_end_date">शेवटचा दिनांक</string>
+    <string name="label_any_date">कोणताही दिनांक</string>
+    <string name="label_all_customers">सर्व ग्राहक</string>
+    <string name="label_filter_rate_status">दर स्थिती फिल्टर</string>
+    <string name="section_collection_audit">नोंद बदल इतिहास</string>
+    <string name="section_daily_breakdown">सत्र आणि प्रकारानुसार विभागणी</string>
+    <string name="summary_pending_excluded_note">दर प्रलंबित नोंदी निश्चित एकूण रकमेत मोजलेल्या नाहीत (%1$d नोंदी प्रलंबित).</string>
+
+    <!-- Validation & Messages -->
+    <string name="err_collection_customer_required">कृपया सक्रिय दूध उत्पादक ग्राहक निवडा</string>
+    <string name="err_collection_customer_inactive">निष्क्रिय ग्राहकासाठी नवीन संकलन नोंदवता येत नाही</string>
+    <string name="err_collection_date_invalid">कृपया वैध संकलन दिनांक निवडा</string>
+    <string name="err_collection_future_date_blocked">भविष्यातील तारखेचे संकलन मालक सेटिंग्जमध्ये बंद आहे</string>
+    <string name="err_collection_milk_type_blocked">निवडलेला दुधाचा प्रकार या ग्राहकासाठी परवानगी नाही</string>
+    <string name="err_collection_liters_invalid">कृपया ० पेक्षा जास्त वैध दुधाचे प्रमाण (लिटर) प्रविष्ट करा</string>
+    <string name="err_collection_fat_invalid">कृपया ० पेक्षा जास्त वैध फॅट मूल्य प्रविष्ट करा</string>
+    <string name="err_collection_fat_range">फॅट मूल्य सेटिंग्जमधील मर्यादेत असावे</string>
+    <string name="err_collection_snf_invalid">कृपया ० पेक्षा जास्त वैध SNF मूल्य प्रविष्ट करा</string>
+    <string name="err_collection_snf_range">SNF मूल्य सेटिंग्जमधील मर्यादेत असावे</string>
+    <string name="err_collection_duplicate_entry">या ग्राहकाची या तारखेची, सत्राची आणि दूध प्रकाराची नोंद आधीच उपलब्ध आहे.</string>
+    <string name="err_collection_not_found">संकलन नोंद आढळली नाही</string>
+
+    <string name="msg_collection_saved">दूध संकलन यशस्वीरित्या सेव्ह झाले</string>
+    <string name="msg_collection_updated">संकलन नोंद यशस्वीरित्या अद्ययावत झाली</string>
+    <string name="confirm_reset_form_title">फॉर्म Reset करायचा का?</string>
+    <string name="confirm_reset_form_message">तुम्ही भरलेले सर्व संकलन तपशील साफ केले जातील.</string>
+
+    <!-- Configurable Collection Rules in Settings -->
+    <string name="settings_collection_rules">संकलन नियम व मर्यादा</string>
+    <string name="settings_collection_rules_desc">भविष्यातील तारीख परवानगी व फॅट/SNF मर्यादा सेट करा</string>
+    <string name="label_allow_future_date">भविष्यातील तारखेस परवानगी द्या</string>
+    <string name="label_allow_future_date_desc">सुरू केल्यास आजच्या नंतरच्या तारखेची नोंद करता येईल</string>
+    <string name="label_min_fat_limit">किमान फॅट मर्यादा (ऐच्छिक)</string>
+    <string name="label_max_fat_limit">कमाल फॅट मर्यादा (ऐच्छिक)</string>
+    <string name="label_min_snf_limit">किमान SNF मर्यादा (ऐच्छिक)</string>
+    <string name="label_max_snf_limit">कमाल SNF मर्यादा (ऐच्छिक)</string>
+    <string name="err_invalid_limit_range">किमान मूल्य कमाल मूल्यापेक्षा जास्त असू शकत नाही</string>
+    <string name="msg_collection_rules_saved">संकलन नियम यशस्वीरित्या जतन झाले</string>
+</resources>

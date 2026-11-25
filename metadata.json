@@ -1,0 +1,6 @@
+{
+  "name": "Omkar Dairy Management",
+  "description": "Single-owner native Android dairy management application with secure owner authentication, dairy profile setup, and collection dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

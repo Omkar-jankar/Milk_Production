@@ -1,0 +1,386 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App Identity -->
+    <string name="app_name">Omkar Dairy Management</string>
+    <string name="brand_wordmark">OMKAR DAIRY</string>
+    <string name="brand_subtitle">Omkar Dairy Management</string>
+    <string name="splash_tagline">Reliable Digital Dairy Collection &amp; Operations</string>
+    <string name="splash_initializing">Verifying database and secure session...</string>
+
+    <!-- Common -->
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_ok">OK</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_back">Back</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_close">Close</string>
+    <string name="required_field_hint">Required</string>
+    <string name="optional_field_hint">Optional</string>
+
+    <!-- Owner Registration -->
+    <string name="register_title">Owner Registration</string>
+    <string name="register_subtitle">Create your secure single-owner account</string>
+    <string name="register_single_owner_notice">This app is built for a single dairy owner. Public registration is disabled once the owner account is created.</string>
+    <string name="label_owner_name">Owner Name</string>
+    <string name="label_mobile_number">Mobile Number (10 digits)</string>
+    <string name="label_email_optional">Email Address (Optional)</string>
+    <string name="label_password">Password</string>
+    <string name="label_confirm_password">Confirm Password</string>
+    <string name="password_rules_hint">Minimum 8 characters with uppercase, lowercase, and a number</string>
+    <string name="action_create_owner_account">Create Owner Account</string>
+
+    <!-- Recovery Key -->
+    <string name="recovery_key_issued_title">Save Your Recovery Key</string>
+    <string name="recovery_key_issued_desc">Store this one-time recovery key in a safe offline place to reset your password if forgotten. It is never stored in plain text on this device.</string>
+    <string name="recovery_key_confirm_saved">I have saved this recovery key securely</string>
+    <string name="action_copy_recovery_key">Copy Key</string>
+    <string name="msg_recovery_key_copied">Recovery key copied to clipboard</string>
+
+    <!-- Validation & Auth Errors -->
+    <string name="err_owner_name_required">Please enter the owner\'s full name</string>
+    <string name="err_mobile_invalid">Please enter a valid 10-digit mobile number</string>
+    <string name="err_email_invalid">Please enter a valid email address</string>
+    <string name="err_password_weak">Password must be at least 8 characters and include uppercase, lowercase, and a digit</string>
+    <string name="err_password_mismatch">Password and confirm password do not match</string>
+    <string name="err_duplicate_owner">An owner account is already registered. Duplicate registration is not allowed.</string>
+    <string name="err_invalid_credentials">Invalid mobile number or password</string>
+    <string name="err_recovery_verification_failed">Mobile number or recovery key is invalid</string>
+    <string name="err_current_password_wrong">Current password is incorrect</string>
+    <string name="err_generic_db">Failed to save data. Please try again.</string>
+
+    <!-- Owner Login -->
+    <string name="login_title">Owner Login</string>
+    <string name="login_subtitle">Sign in to manage your dairy</string>
+    <string name="action_login">Login</string>
+    <string name="action_forgot_password">Forgot Password?</string>
+    <string name="cd_show_password">Show password</string>
+    <string name="cd_hide_password">Hide password</string>
+    <string name="session_locked_inactivity">Session locked automatically after inactivity. Please sign in again.</string>
+    <string name="single_owner_footer_note">Restricted access for the registered dairy owner only</string>
+
+    <!-- Forgot Password / Recovery -->
+    <string name="forgot_password_title">Password Recovery</string>
+    <string name="forgot_password_security_note">Passwords are stored as salted cryptographic hashes. A password cannot be reset using only a mobile number; you must verify the Recovery Key issued during setup.</string>
+    <string name="label_recovery_key">Recovery Key (e.g. XXXX-XXXX-XXXX-XXXX)</string>
+    <string name="label_new_password">New Password</string>
+    <string name="label_confirm_new_password">Confirm New Password</string>
+    <string name="action_verify_and_reset">Verify &amp; Reset Password</string>
+    <string name="msg_password_reset_success">Password updated and a new recovery key was issued</string>
+
+    <!-- Dairy Profile Setup & Edit -->
+    <string name="dairy_setup_title">Dairy Profile Setup</string>
+    <string name="dairy_edit_title">Edit Dairy Profile</string>
+    <string name="dairy_setup_subtitle">Configure your dairy business details</string>
+    <string name="label_dairy_name">Dairy Name</string>
+    <string name="label_dairy_code">Dairy Code (Optional)</string>
+    <string name="label_village">Village</string>
+    <string name="label_taluka">Taluka</string>
+    <string name="label_district">District</string>
+    <string name="label_state">State</string>
+    <string name="label_dairy_address">Dairy Address</string>
+    <string name="label_dairy_logo">Dairy Logo (Optional)</string>
+    <string name="action_choose_logo">Choose Logo</string>
+    <string name="action_remove_logo">Remove Logo</string>
+    <string name="action_save_dairy_profile">Save Dairy Profile</string>
+    <string name="err_dairy_name_required">Please enter the dairy name</string>
+    <string name="err_village_required">Please enter the village name</string>
+    <string name="err_taluka_required">Please enter the taluka name</string>
+    <string name="err_district_required">Please enter the district name</string>
+    <string name="err_state_required">Please enter the state name</string>
+    <string name="err_address_required">Please enter the dairy address</string>
+    <string name="msg_dairy_profile_saved">Dairy profile saved successfully</string>
+
+    <!-- Main Dashboard -->
+    <string name="cd_notifications">Notifications and activity log</string>
+    <string name="cd_settings">Settings</string>
+    <string name="cd_dairy_logo">Dairy logo</string>
+    <string name="label_dairy_code_prefix">Dairy Code: %1$s</string>
+    <string name="label_dairy_code_unset">Dairy Code not configured</string>
+    <string name="section_today_collection">Today\'s Collection Summary</string>
+    <string name="card_cow_milk">Cow Milk Collection</string>
+    <string name="card_buffalo_milk">Buffalo Milk Collection</string>
+    <string name="unit_liters_format">%1$.2f L</string>
+    <string name="metric_morning">Morning Collection</string>
+    <string name="metric_evening">Evening Collection</string>
+    <string name="metric_producers">Total Milk Producers</string>
+    <string name="section_modules">Dairy Modules</string>
+
+    <!-- 12 Dashboard Modules -->
+    <string name="module_collection">Collection</string>
+    <string name="module_producers">Milk Producers</string>
+    <string name="module_animal_feed">Animal Feed</string>
+    <string name="module_advance">Advance</string>
+    <string name="module_bill">Milk Bill</string>
+    <string name="module_milk_sales">Milk Sales</string>
+    <string name="module_expenses">Dairy Expenses</string>
+    <string name="module_rate_chart">Rate Chart</string>
+    <string name="module_reports">Reports</string>
+    <string name="module_notice_board">Notice Board</string>
+    <string name="module_annual_bonus">Annual Bonus</string>
+    <string name="module_more">More</string>
+
+    <string name="msg_module_next_phase">हा विभाग पुढील टप्प्यात उपलब्ध होईल</string>
+    <string name="label_upcoming_phase_badge">Upcoming Phase</string>
+
+    <!-- Dashboard Footer -->
+    <string name="footer_last_local_update">Last Local DB Update: %1$s</string>
+    <string name="footer_local_update_never">Not updated yet</string>
+    <string name="footer_cloud_backup_label">Cloud Backup:</string>
+    <string name="footer_cloud_not_configured">Not configured (Upcoming Phase)</string>
+    <string name="status_online">Online</string>
+    <string name="status_offline">Offline</string>
+    <string name="msg_dashboard_refreshed">Dashboard refreshed</string>
+
+    <!-- Activity / Notifications Sheet -->
+    <string name="activity_sheet_title">Recent Activity Log</string>
+    <string name="activity_empty">No activity recorded yet</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_dairy">Dairy &amp; Owner</string>
+    <string name="settings_dairy_profile">Dairy Profile</string>
+    <string name="settings_dairy_profile_desc">Edit dairy name, code, address, and logo</string>
+    <string name="settings_owner_account">Owner Account</string>
+    <string name="settings_owner_account_desc">View registered single-owner details</string>
+    <string name="settings_change_password">Change Password</string>
+    <string name="settings_change_password_desc">Update your owner login password</string>
+    <string name="settings_section_preferences">Preferences</string>
+    <string name="settings_language">Language</string>
+    <string name="lang_marathi">मराठी (Marathi)</string>
+    <string name="lang_english">English</string>
+    <string name="settings_theme">App Theme</string>
+    <string name="theme_light">Light (White)</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_system">System Default</string>
+    <string name="settings_section_data_security">Data &amp; Security</string>
+    <string name="settings_backup">Backup Settings</string>
+    <string name="settings_backup_desc">Google Drive &amp; Firebase Cloud Backup (Upcoming)</string>
+    <string name="settings_privacy_security">Privacy &amp; Security</string>
+    <string name="settings_privacy_security_desc">Auto-lock policy and recovery key management</string>
+    <string name="settings_app_info">App Information</string>
+    <string name="settings_app_info_desc">Version 1.0 • Phase 1 Foundation</string>
+    <string name="settings_logout">Logout</string>
+    <string name="settings_logout_desc">Sign out of your owner session securely</string>
+    <string name="logout_confirm_title">Logout?</string>
+    <string name="logout_confirm_message">You will need to sign in with your owner password to access the dairy dashboard again.</string>
+
+    <!-- Sub-dialogs in Settings -->
+    <string name="label_current_password">Current Password</string>
+    <string name="msg_password_changed">Password updated successfully</string>
+    <string name="label_auto_lock">Auto-Lock on Inactivity</string>
+    <string name="label_auto_lock_desc">Automatically lock session after inactivity</string>
+    <string name="label_auto_lock_timeout">Lock timeout: %1$d minutes</string>
+    <string name="action_regenerate_recovery_key">Generate New Recovery Key</string>
+    <string name="security_encryption_info">Passwords are hashed with PBKDF2-HMAC-SHA256 and session keys are protected by Android Keystore.</string>
+    <string name="backup_placeholder_note">In Phase 1, all data is persisted safely in the local Room database. Scheduled Google Drive and Firebase Cloud Backup will be enabled in a future phase.</string>
+    <string name="app_info_architecture">Single-Owner Offline-First Architecture (Room + Keystore)</string>
+
+    <!-- Phase 2: Customer / Milk Producer Management -->
+    <string name="customers_title">Milk Producers</string>
+    <string name="customers_count_badge">Total: %1$d</string>
+    <string name="customers_filtered_count_badge">%2$d of %1$d</string>
+    <string name="customers_add_title">Add Milk Producer</string>
+    <string name="customers_edit_title">Edit Milk Producer</string>
+    <string name="customers_details_title">Producer Details</string>
+    <string name="customers_search_filter_title">Search &amp; Filter</string>
+
+    <string name="customers_search_hint">Search name, Customer ID, mobile, or village...</string>
+    <string name="cd_add_customer">Add customer</string>
+    <string name="cd_filter_customers">Search and filter</string>
+    <string name="cd_sort_customers">Sort customers</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="customers_empty_title">No Milk Producers Yet</string>
+    <string name="customers_empty_desc">Tap the + button below to register your first milk producer.</string>
+    <string name="customers_no_match_title">No Matching Producers</string>
+    <string name="customers_no_match_desc">Try adjusting your search text or active filters.</string>
+    <string name="action_reset_filters">Clear Filters</string>
+    <string name="action_load_more">Load More Producers</string>
+    <string name="action_apply_filters">Apply to List</string>
+
+    <!-- Filters & Sorting -->
+    <string name="filter_section_title">Select Filter</string>
+    <string name="filter_all">All Customers</string>
+    <string name="filter_active">Active Customers</string>
+    <string name="filter_inactive">Inactive Customers</string>
+    <string name="filter_cow">Cow</string>
+    <string name="filter_buffalo">Buffalo</string>
+    <string name="filter_both">Both (Cow &amp; Buffalo)</string>
+
+    <string name="sort_section_title">Sort Order</string>
+    <string name="sort_name_asc">Name (A - Z)</string>
+    <string name="sort_name_desc">Name (Z - A)</string>
+    <string name="sort_recent">Recently Added</string>
+    <string name="sort_oldest">Oldest First</string>
+
+    <!-- Customer Form Fields -->
+    <string name="label_customer_code">Customer ID (Auto-generated)</string>
+    <string name="label_customer_name">Customer Name *</string>
+    <string name="label_customer_mobile">Mobile Number (10 digits) *</string>
+    <string name="label_customer_village">Village *</string>
+    <string name="label_customer_address">Full Address (Optional)</string>
+    <string name="label_customer_milk_type">Customer Milk Type *</string>
+    <string name="milk_type_cow">Cow</string>
+    <string name="milk_type_buffalo">Buffalo</string>
+    <string name="milk_type_both">Both</string>
+    <string name="label_account_start_date">Account Start Date</string>
+    <string name="label_customer_status">Status</string>
+    <string name="status_active">Active</string>
+    <string name="status_inactive">Inactive</string>
+    <string name="label_customer_remarks">Remarks (Optional)</string>
+
+    <string name="action_save_customer">Save Customer</string>
+    <string name="action_update_customer">Save Changes</string>
+    <string name="action_call_customer">Call</string>
+    <string name="action_share_customer">Share Info</string>
+    <string name="action_share_whatsapp">Share via WhatsApp</string>
+    <string name="action_share_other">Share via Other Apps</string>
+    <string name="action_activate_customer">Activate</string>
+    <string name="action_deactivate_customer">Deactivate</string>
+
+    <!-- Customer Validation & Messages -->
+    <string name="err_customer_name_required">Please enter the customer\'s full name</string>
+    <string name="err_customer_mobile_invalid">Please enter a valid 10-digit mobile number</string>
+    <string name="err_customer_village_required">Please enter the village name</string>
+    <string name="err_customer_duplicate_mobile">This mobile number is already registered to another customer. Please edit the existing customer.</string>
+    <string name="err_customer_not_found">Customer record not found</string>
+    <string name="msg_customer_saved">New milk producer saved successfully</string>
+    <string name="msg_customer_updated">Customer details updated successfully</string>
+    <string name="msg_customer_activated">Customer reactivated</string>
+    <string name="msg_customer_deactivated">Customer deactivated (historical records preserved)</string>
+
+    <!-- Confirmations -->
+    <string name="confirm_discard_title">Discard Unsaved Changes?</string>
+    <string name="confirm_discard_message">Your unsaved form changes will be lost. Do you want to go back?</string>
+    <string name="action_discard">Discard</string>
+    <string name="action_keep_editing">Keep Editing</string>
+
+    <string name="confirm_save_edit_title">Save Customer Changes?</string>
+    <string name="confirm_save_edit_message">Your updates will be saved to the customer\'s record.</string>
+
+    <string name="confirm_deactivate_title">Deactivate Customer?</string>
+    <string name="confirm_deactivate_message">Deactivated customers are hidden from default milk collection lists, while all historical records remain safely stored.</string>
+    <string name="confirm_activate_title">Reactivate Customer?</string>
+    <string name="confirm_activate_message">This customer will be marked active for milk collection again.</string>
+
+    <!-- Customer Details Labels & Placeholders -->
+    <string name="label_created_date">Created Date</string>
+    <string name="label_last_modified_date">Last Modified</string>
+    <string name="label_not_provided">Not provided</string>
+    <string name="section_customer_actions">Quick Actions</string>
+    <string name="section_future_ledgers">Upcoming Modules</string>
+    <string name="section_customer_audit">Customer Activity History</string>
+    <string name="future_milk_history">Milk Collection History</string>
+    <string name="future_customer_ledger">Customer Ledger</string>
+    <string name="future_advance_details">Advance Details</string>
+    <string name="future_payment_history">Payment History</string>
+    <string name="future_feed_ledger">Animal Feed Ledger</string>
+    <string name="future_monthly_report">Monthly Milk Report</string>
+    <string name="msg_future_customer_section_phase">This section will be available in its upcoming development phase. No mock data is displayed.</string>
+    <string name="err_dialer_unavailable">No phone dialer app available</string>
+    <string name="share_customer_template">ओंकार डेअरी मॅनेजमेंट - दूध उत्पादक माहिती\nनाव: %1$s\nग्राहक आयडी: %2$s\nमोबाईल: %3$s\nगाव: %4$s\nदुधाचा प्रकार: %5$s\nस्थिती: %6$s\nखाते सुरू दिनांक: %7$s</string>
+
+    <!-- Phase 3: Milk Collection Management -->
+    <string name="collection_hub_title">Today\'s Milk Collection</string>
+    <string name="collection_form_add_title">Milk Collection Entry</string>
+    <string name="collection_form_edit_title">Edit Collection Entry</string>
+    <string name="collection_history_title">Collection History</string>
+    <string name="collection_details_title">Collection Details</string>
+    <string name="collection_summary_title">Collection Summary</string>
+    <string name="collection_filter_title">Date &amp; Session Filters</string>
+
+    <string name="action_add_collection">New Entry</string>
+    <string name="action_reset_form">Reset</string>
+    <string name="action_save_collection">Save</string>
+    <string name="action_update_collection">Save Changes</string>
+    <string name="action_view_history">History</string>
+    <string name="action_view_summary">Summary</string>
+    <string name="action_load_more_collections">Load More Entries</string>
+    <string name="action_select_customer">Select Customer</string>
+    <string name="action_change_customer">Change</string>
+    <string name="action_prev_day">Previous Day</string>
+    <string name="action_next_day">Next Day</string>
+    <string name="action_today">Today</string>
+
+    <string name="session_morning">Morning</string>
+    <string name="session_evening">Evening</string>
+    <string name="session_all">All Sessions</string>
+
+    <string name="label_collection_date">Collection Date *</string>
+    <string name="label_collection_session">Collection Session *</string>
+    <string name="label_collection_customer">Milk Producer *</string>
+    <string name="label_collection_milk_type">Milk Type *</string>
+    <string name="label_milk_liters">Milk Quantity (Liters) *</string>
+    <string name="label_milk_fat">Fat *</string>
+    <string name="label_milk_snf">SNF *</string>
+    <string name="label_rate_per_liter">Rate (per Liter)</string>
+    <string name="label_total_amount">Total Amount</string>
+    <string name="label_rate_status">Rate Status</string>
+    <string name="label_rate_source">Rate Source</string>
+    <string name="label_calculation_version">Calculation Version</string>
+    <string name="label_confirmed_amount_total">Confirmed Total Amount</string>
+    <string name="label_pending_rate_entries">Pending Rate Entries</string>
+    <string name="label_calculated_rate_entries">Calculated Rate Entries</string>
+    <string name="label_total_entries">Total Entries</string>
+    <string name="label_total_liters">Total Milk</string>
+    <string name="label_previous_value">Previous Value</string>
+    <string name="label_new_value">New Value</string>
+
+    <string name="rate_chart_unavailable">Rate chart unavailable</string>
+    <string name="rate_status_pending">Rate Pending</string>
+    <string name="rate_status_calculated">Rate Calculated</string>
+    <string name="rate_pending_info_note">Since no rate chart is configured yet, this entry will be saved as Rate Pending and finalized once Phase 4 rate charts are configured.</string>
+    <string name="rate_confirmed_note">Calculated from configured rate provider</string>
+
+    <string name="collection_customer_search_hint">Search Customer ID, name, mobile, or village...</string>
+    <string name="collection_customer_picker_empty">No active customers found. Please add or activate a customer first.</string>
+    <string name="collection_customer_tap_to_select">Tap to select an active producer</string>
+    <string name="collection_milk_type_locked_note">Restricted by customer profile (%1$s)</string>
+    <string name="collection_offline_badge">Offline Ready</string>
+
+    <string name="today_collections_empty_title">No Collection Entries for This Date</string>
+    <string name="today_collections_empty_desc">Tap the + button below to record a milk collection entry.</string>
+    <string name="history_collections_empty_title">No Collection History Found</string>
+    <string name="history_collections_empty_desc">Try clearing or adjusting your date, session, or customer filters.</string>
+
+    <string name="label_start_date">Start Date</string>
+    <string name="label_end_date">End Date</string>
+    <string name="label_any_date">Any Date</string>
+    <string name="label_all_customers">All Customers</string>
+    <string name="label_filter_rate_status">Rate Status Filter</string>
+    <string name="section_collection_audit">Collection Edit Audit Log</string>
+    <string name="section_daily_breakdown">Session &amp; Milk Type Breakdown</string>
+    <string name="summary_pending_excluded_note">Pending rate entries are excluded from confirmed currency totals (%1$d pending).</string>
+
+    <!-- Validation & Messages -->
+    <string name="err_collection_customer_required">Please select an active milk producer</string>
+    <string name="err_collection_customer_inactive">Cannot record a new collection for an inactive customer</string>
+    <string name="err_collection_date_invalid">Please select a valid collection date</string>
+    <string name="err_collection_future_date_blocked">Future collection dates are disabled in owner settings</string>
+    <string name="err_collection_milk_type_blocked">Selected milk type is not permitted for this customer</string>
+    <string name="err_collection_liters_invalid">Please enter a valid milk quantity greater than 0</string>
+    <string name="err_collection_fat_invalid">Please enter a valid Fat value greater than 0</string>
+    <string name="err_collection_fat_range">Fat value must be within configured owner limits</string>
+    <string name="err_collection_snf_invalid">Please enter a valid SNF value greater than 0</string>
+    <string name="err_collection_snf_range">SNF value must be within configured owner limits</string>
+    <string name="err_collection_duplicate_entry">An entry for this customer, date, session, and milk type already exists.</string>
+    <string name="err_collection_not_found">Collection record not found</string>
+
+    <string name="msg_collection_saved">Milk collection saved successfully</string>
+    <string name="msg_collection_updated">Collection entry updated successfully</string>
+    <string name="confirm_reset_form_title">Reset Form?</string>
+    <string name="confirm_reset_form_message">All entered collection fields will be cleared.</string>
+
+    <!-- Configurable Collection Rules in Settings -->
+    <string name="settings_collection_rules">Collection Rules &amp; Limits</string>
+    <string name="settings_collection_rules_desc">Configure future date allowance and Fat/SNF bounds</string>
+    <string name="label_allow_future_date">Allow Future Collection Dates</string>
+    <string name="label_allow_future_date_desc">When enabled, entries can be recorded for future dates</string>
+    <string name="label_min_fat_limit">Minimum Fat Limit (Optional)</string>
+    <string name="label_max_fat_limit">Maximum Fat Limit (Optional)</string>
+    <string name="label_min_snf_limit">Minimum SNF Limit (Optional)</string>
+    <string name="label_max_snf_limit">Maximum SNF Limit (Optional)</string>
+    <string name="err_invalid_limit_range">Minimum limit cannot exceed maximum limit</string>
+    <string name="msg_collection_rules_saved">Collection rules saved successfully</string>
+</resources>

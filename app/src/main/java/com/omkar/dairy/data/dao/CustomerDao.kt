@@ -1,0 +1,111 @@
+package com.omkar.dairy.data.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import com.omkar.dairy.data.entity.CustomerEntity
+import com.omkar.dairy.data.entity.CustomerSequenceEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface CustomerDao {
+
+    @Query(
+        """
+        SELECT * FROM customers
+        WHERE (:statusFilter = 'ALL' OR status = :statusFilter)
+          AND (:milkTypeFilter = 'ALL' OR milkType = :milkTypeFilter)
+          AND (
+            :query = ''
+            OR customerName LIKE '%' || :query || '%' COLLATE NOCASE
+            OR customerCode LIKE '%' || :query || '%' COLLATE NOCASE
+            OR mobileNumber LIKE '%' || :query || '%'
+            OR village LIKE '%' || :query || '%' COLLATE NOCASE
+          )
+        ORDER BY
+          CASE WHEN :sortBy = 'NAME_ASC' THEN customerName END COLLATE NOCASE ASC,
+          CASE WHEN :sortBy = 'NAME_DESC' THEN customerName END COLLATE NOCASE DESC,
+          CASE WHEN :sortBy = 'RECENT_FIRST' THEN createdAt END DESC,
+          CASE WHEN :sortBy = 'OLDEST_FIRST' THEN createdAt END ASC,
+          customerId DESC
+        LIMIT :limit
+        """
+    )
+    fun observeFilteredCustomers(
+        query: String,
+        statusFilter: String,
+        milkTypeFilter: String,
+        sortBy: String,
+        limit: Int
+    ): Flow<List<CustomerEntity>>
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM customers
+        WHERE (:statusFilter = 'ALL' OR status = :statusFilter)
+          AND (:milkTypeFilter = 'ALL' OR milkType = :milkTypeFilter)
+          AND (
+            :query = ''
+            OR customerName LIKE '%' || :query || '%' COLLATE NOCASE
+            OR customerCode LIKE '%' || :query || '%' COLLATE NOCASE
+            OR mobileNumber LIKE '%' || :query || '%'
+            OR village LIKE '%' || :query || '%' COLLATE NOCASE
+          )
+        """
+    )
+    fun observeFilteredCustomerCount(
+        query: String,
+        statusFilter: String,
+        milkTypeFilter: String
+    ): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM customers")
+    fun observeTotalCustomerCount(): Flow<Int>
+
+    @Query("SELECT * FROM customers WHERE customerId = :customerId LIMIT 1")
+    fun observeCustomerById(customerId: Long): Flow<CustomerEntity?>
+
+    @Query("SELECT * FROM customers WHERE customerId = :customerId LIMIT 1")
+    suspend fun getCustomerById(customerId: Long): CustomerEntity?
+
+    @Query("SELECT * FROM customers WHERE normalizedMobileNumber = :normalizedMobile LIMIT 1")
+    suspend fun findByNormalizedMobile(normalizedMobile: String): CustomerEntity?
+
+    @Query(
+        """
+        SELECT * FROM customers
+        WHERE normalizedMobileNumber = :normalizedMobile AND customerId != :excludeCustomerId
+        LIMIT 1
+        """
+    )
+    suspend fun findByNormalizedMobileExcludingId(
+        normalizedMobile: String,
+        excludeCustomerId: Long
+    ): CustomerEntity?
+
+    @Query("SELECT COUNT(*) FROM customers WHERE customerCode = :code")
+    suspend fun countByCustomerCode(code: String): Int
+
+    @Query("SELECT COALESCE(MAX(customerId), 0) FROM customers")
+    suspend fun getMaxCustomerId(): Long
+
+    @Query("SELECT * FROM customer_sequences WHERE seqId = 1 LIMIT 1")
+    suspend fun getSequence(): CustomerSequenceEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSequence(seq: CustomerSequenceEntity)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertCustomer(customer: CustomerEntity): Long
+
+    @Update
+    suspend fun updateCustomer(customer: CustomerEntity)
+
+    @Query("UPDATE customers SET status = :status, updatedAt = :updatedAt WHERE customerId = :customerId")
+    suspend fun updateStatus(customerId: Long, status: String, updatedAt: Long)
+
+    @Query("SELECT * FROM customers WHERE status = 'ACTIVE' ORDER BY customerName COLLATE NOCASE ASC")
+    fun observeActiveCustomersForCollection(): Flow<List<CustomerEntity>>
+}

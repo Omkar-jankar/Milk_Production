@@ -1,0 +1,120 @@
+package com.omkar.dairy.domain.model
+
+import java.math.BigDecimal
+
+enum class CollectionSession {
+    MORNING,
+    EVENING;
+
+    companion object {
+        fun fromCode(code: String?): CollectionSession {
+            return entries.firstOrNull { it.name == code } ?: MORNING
+        }
+    }
+}
+
+enum class RateStatus {
+    PENDING,
+    CALCULATED;
+
+    companion object {
+        fun fromCode(code: String?): RateStatus {
+            return entries.firstOrNull { it.name == code } ?: PENDING
+        }
+    }
+}
+
+enum class CollectionSessionFilter {
+    ALL,
+    MORNING,
+    EVENING
+}
+
+enum class CollectionMilkTypeFilter {
+    ALL,
+    COW,
+    BUFFALO
+}
+
+enum class CollectionRateStatusFilter {
+    ALL,
+    PENDING,
+    CALCULATED
+}
+
+data class MilkCollection(
+    val collectionId: Long,
+    val customerId: Long,
+    val customerCodeSnapshot: String,
+    val customerNameSnapshot: String,
+    val mobileNumberSnapshot: String,
+    val collectionDate: String, // ISO yyyy-MM-dd
+    val session: CollectionSession,
+    val milkType: MilkType, // COW or BUFFALO
+    val liters: Double,
+    val fat: Double,
+    val snf: Double,
+    val ratePerLiter: BigDecimal?,
+    val totalAmount: BigDecimal?,
+    val rateStatus: RateStatus,
+    val rateSourceId: String?,
+    val calculationVersion: String?,
+    val createdAt: Long,
+    val modifiedAt: Long
+)
+
+data class CollectionSummary(
+    val totalEntries: Int = 0,
+    val totalLiters: Double = 0.0,
+    val cowLiters: Double = 0.0,
+    val cowEntries: Int = 0,
+    val buffaloLiters: Double = 0.0,
+    val buffaloEntries: Int = 0,
+    val morningLiters: Double = 0.0,
+    val morningEntries: Int = 0,
+    val eveningLiters: Double = 0.0,
+    val eveningEntries: Int = 0,
+    val calculatedCount: Int = 0,
+    val pendingRateCount: Int = 0,
+    val confirmedTotalAmount: BigDecimal = BigDecimal.ZERO.setScale(2)
+)
+
+data class CollectionFilterQuery(
+    val startDate: String = "",
+    val endDate: String = "",
+    val sessionFilter: CollectionSessionFilter = CollectionSessionFilter.ALL,
+    val milkTypeFilter: CollectionMilkTypeFilter = CollectionMilkTypeFilter.ALL,
+    val rateStatusFilter: CollectionRateStatusFilter = CollectionRateStatusFilter.ALL,
+    val customerIdFilter: Long = 0L,
+    val searchQuery: String = "",
+    val limit: Int = 30
+)
+
+data class CollectionValidationConfig(
+    val allowFutureCollectionDate: Boolean = false,
+    val minFatLimit: Double? = null,
+    val maxFatLimit: Double? = null,
+    val minSnfLimit: Double? = null,
+    val maxSnfLimit: Double? = null
+)
+
+enum class CollectionError {
+    CUSTOMER_REQUIRED,
+    CUSTOMER_INACTIVE,
+    INVALID_DATE,
+    FUTURE_DATE_NOT_ALLOWED,
+    MILK_TYPE_NOT_ALLOWED,
+    INVALID_LITERS,
+    INVALID_FAT,
+    FAT_OUT_OF_RANGE,
+    INVALID_SNF,
+    SNF_OUT_OF_RANGE,
+    DUPLICATE_ENTRY,
+    RECORD_NOT_FOUND,
+    DATABASE_ERROR
+}
+
+sealed interface CollectionResult<out T> {
+    data class Success<T>(val data: T) : CollectionResult<T>
+    data class Failure(val error: CollectionError) : CollectionResult<Nothing>
+}
