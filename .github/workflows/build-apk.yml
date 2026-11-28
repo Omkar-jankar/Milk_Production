@@ -94,14 +94,44 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Decode debug keystore
+      - name: Prepare Debug Keystore
+        working-directory: ${{ github.workspace }}
+        shell: bash
         run: |
-          if [ ! -f debug.keystore.base64 ]; then
-            echo "Error: debug.keystore.base64 not found in repository root." >&2
-            exit 1
+          set -euo pipefail
+          KEYSTORE_FILE="${{ github.workspace }}/debug.keystore"
+
+          if [ -s "$KEYSTORE_FILE" ] && keytool -list -keystore "$KEYSTORE_FILE" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+            echo "Using existing valid debug.keystore at $KEYSTORE_FILE"
+          elif [ -s "debug.keystore.base64" ]; then
+            echo "Decoding debug.keystore from debug.keystore.base64..."
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > "$KEYSTORE_FILE" || true
+            if [ ! -s "$KEYSTORE_FILE" ] || ! keytool -list -keystore "$KEYSTORE_FILE" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              echo "Decoded debug.keystore.base64 was invalid; generating temporary debug.keystore..."
+              rm -f "$KEYSTORE_FILE"
+            fi
           fi
-          tr -d '\r' < debug.keystore.base64 | base64 -d > debug.keystore
-          test -s debug.keystore
+
+          if [ ! -s "$KEYSTORE_FILE" ]; then
+            echo "Generating temporary debug.keystore for CI debug signing..."
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+          chmod 600 "$KEYSTORE_FILE"
+          test -f "$KEYSTORE_FILE"
+          test -r "$KEYSTORE_FILE"
+          test -s "$KEYSTORE_FILE"
+          keytool -list -keystore "$KEYSTORE_FILE" -storepass android -alias androiddebugkey
+          echo "Verified readable debug keystore at $KEYSTORE_FILE"
 
       - name: Build Debug APK
         working-directory: ${{ github.workspace }}
@@ -113,21 +143,22 @@ jobs:
       - name: Verify and Prepare Debug APK
         working-directory: ${{ github.workspace }}
         run: |
-          APK_PATH=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -type f | head -n 1 || true)
-          if [ -z "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
-            echo "Error: Debug APK was not generated under app/build/outputs/apk/debug/." >&2
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
+            echo "Error: Expected Debug APK not found at $APK_PATH" >&2
+            ls -la app/build/outputs/apk/debug/ || true
             exit 1
           fi
           cp "$APK_PATH" OmkarDairy-debug.apk
           test -s OmkarDairy-debug.apk
-          ls -lh OmkarDairy-debug.apk
-          sha256sum OmkarDairy-debug.apk
+          ls -lh "$APK_PATH" OmkarDairy-debug.apk
+          sha256sum "$APK_PATH" OmkarDairy-debug.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: OmkarDairy-debug-apk
-          path: OmkarDairy-debug.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
       - name: Publish Direct APK to GitHub Releases
