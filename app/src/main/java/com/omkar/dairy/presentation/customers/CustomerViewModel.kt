@@ -310,6 +310,8 @@ class CustomerViewModel(
                         CustomerError.INVALID_MOBILE -> R.string.err_customer_mobile_invalid
                         CustomerError.INVALID_VILLAGE -> R.string.err_customer_village_required
                         CustomerError.CUSTOMER_NOT_FOUND -> R.string.err_customer_not_found
+                        CustomerError.CANNOT_DELETE_HAS_DEPENDENCIES -> R.string.p9_err_customer_has_deps
+                        CustomerError.REASON_REQUIRED -> R.string.p9_dialog_reason_required
                         CustomerError.DATABASE_ERROR -> R.string.err_generic_db
                     }
                     _formState.update {
@@ -359,6 +361,34 @@ class CustomerViewModel(
                 }
                 is CustomerResult.Failure -> {
                     _statusFeedback.value = R.string.err_generic_db
+                }
+            }
+        }
+    }
+
+    fun softDeleteCustomer(
+        customerId: Long,
+        reason: String,
+        onMovedToBin: () -> Unit = {}
+    ) {
+        val cleanReason = reason.trim()
+        if (cleanReason.isEmpty()) {
+            _statusFeedback.value = R.string.p9_dialog_reason_required
+            return
+        }
+        viewModelScope.launch {
+            when (val res = customerRepository.softDeleteCustomer(customerId, cleanReason)) {
+                is CustomerResult.Success -> {
+                    _statusFeedback.value = R.string.p9_msg_moved_to_bin
+                    onMovedToBin()
+                }
+                is CustomerResult.Failure -> {
+                    _statusFeedback.value = when (res.error) {
+                        CustomerError.CANNOT_DELETE_HAS_DEPENDENCIES -> R.string.p9_err_customer_has_deps
+                        CustomerError.REASON_REQUIRED -> R.string.p9_dialog_reason_required
+                        CustomerError.CUSTOMER_NOT_FOUND -> R.string.err_customer_not_found
+                        else -> R.string.err_generic_db
+                    }
                 }
             }
         }

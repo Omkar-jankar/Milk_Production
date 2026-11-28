@@ -88,12 +88,14 @@ import com.omkar.dairy.domain.model.Customer
 import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.rate.CollectionMoneyCalculator
 import com.omkar.dairy.domain.rate.RateLookupResult
+import com.omkar.dairy.domain.rate.RatePendingReason
 import com.omkar.dairy.domain.usecase.CollectionValidation
 import com.omkar.dairy.presentation.components.DairyFormTextField
 import com.omkar.dairy.presentation.components.InfoBannerCard
 import com.omkar.dairy.presentation.components.appString
 import com.omkar.dairy.presentation.customers.MilkTypeBadge
 import com.omkar.dairy.presentation.customers.milkTypeLabel
+import com.omkar.dairy.presentation.rates.pendingReasonLabel
 import com.omkar.dairy.presentation.theme.OmkarColors
 import com.omkar.dairy.utils.DateTimeFormatterUtil
 
@@ -592,7 +594,9 @@ fun MilkCollectionFormScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             when (val rate = state.ratePreview) {
-                                RateLookupResult.Pending -> {
+                                is RateLookupResult.Pending -> {
+                                    val hasQualityInputs = state.fatText.isNotBlank() && state.snfText.isNotBlank()
+                                    val isAmbiguous = hasQualityInputs && rate.reason == RatePendingReason.AMBIGUOUS_CONFIGURATION
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -607,7 +611,7 @@ fun MilkCollectionFormScreen(
                                             text = appString(R.string.rate_chart_unavailable),
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = OmkarColors.WarningAmber
+                                            color = if (isAmbiguous) MaterialTheme.colorScheme.error else OmkarColors.WarningAmber
                                         )
                                     }
                                     Row(
@@ -624,17 +628,38 @@ fun MilkCollectionFormScreen(
                                             text = appString(R.string.rate_status_pending),
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = OmkarColors.WarningAmber
+                                            color = if (isAmbiguous) MaterialTheme.colorScheme.error else OmkarColors.WarningAmber
                                         )
                                     }
                                     Text(
-                                        text = appString(R.string.rate_pending_info_note),
+                                        text = if (hasQualityInputs) {
+                                            pendingReasonLabel(rate.reason)
+                                        } else {
+                                            appString(R.string.rate_pending_info_note)
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (isAmbiguous) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
 
                                 is RateLookupResult.Calculated -> {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${milkTypeLabel(state.milkType)} • Fat ${state.fatText} • SNF ${state.snfText}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = rate.calculationVersion,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween

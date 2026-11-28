@@ -1,0 +1,959 @@
+package com.omkar.dairy.data.receipt
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import androidx.core.content.res.ResourcesCompat
+import com.example.R
+import com.omkar.dairy.domain.model.AppLanguage
+import com.omkar.dairy.domain.model.CollectionSession
+import com.omkar.dairy.domain.model.Customer
+import com.omkar.dairy.domain.model.CustomerAdvance
+import com.omkar.dairy.domain.model.CustomerFinancialSummary
+import com.omkar.dairy.domain.model.CustomerStatementData
+import com.omkar.dairy.domain.model.DairyProfile
+import com.omkar.dairy.domain.model.LedgerTransaction
+import com.omkar.dairy.domain.model.LedgerTransactionStatus
+import com.omkar.dairy.domain.model.LedgerTransactionType
+import com.omkar.dairy.domain.model.MilkCollection
+import com.omkar.dairy.domain.model.MilkType
+import com.omkar.dairy.domain.model.MonthlyCustomerStatementData
+import com.omkar.dairy.domain.model.PaymentMode
+import com.omkar.dairy.domain.model.PaymentType
+import com.omkar.dairy.domain.model.RateStatus
+import com.omkar.dairy.domain.rate.CollectionMoneyCalculator
+import com.omkar.dairy.domain.usecase.IndianMoneyWords
+import com.omkar.dairy.utils.DateTimeFormatterUtil
+import java.io.File
+import java.io.FileOutputStream
+import java.math.BigDecimal
+import java.util.Locale
+
+/**
+ * Offline native Android PdfDocument generator with embedded Devanagari font support,
+ * Indian Rupee formatting, Dairy Logo rendering, and multi-page statement pagination.
+ */
+class PdfGenerator(private val context: Context) {
+
+    companion object {
+        const val PAGE_WIDTH = 595
+        const val PAGE_HEIGHT = 842
+        private const val MARGIN = 34f
+        private const val CONTENT_WIDTH = PAGE_WIDTH - (MARGIN * 2)
+
+        private const val COLOR_BLACK = 0xFF111827.toInt()
+        private const val COLOR_MUTED = 0xFF4B5563.toInt()
+        private const val COLOR_TEAL = 0xFF0D7377.toInt()
+        private const val COLOR_TEAL_LIGHT = 0xFFE6F4F1.toInt()
+        private const val COLOR_BORDER = 0xFFCBD5E1.toInt()
+        private const val COLOR_AMBER = 0xFFB45309.toInt()
+        private const val COLOR_AMBER_BG = 0xFFFEF3C7.toInt()
+        private const val COLOR_ROW_ALT = 0xFFF8FAFC.toInt()
+
+        fun receiptsDirectory(context: Context): File {
+            return File(context.filesDir, "receipts").apply {
+                if (!exists()) mkdirs()
+            }
+        }
+
+        fun resolveReceiptFile(context: Context, fileName: String): File {
+            val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            return File(receiptsDirectory(context), safeName)
+        }
+
+        fun buildSafeFileName(
+            prefix: String,
+            customerCode: String,
+            dateToken: String
+        ): String {
+            val safeCode = customerCode.replace(Regex("[^A-Za-z0-9_-]"), "")
+            val safeDate = dateToken.replace(Regex("[^A-Za-z0-9_-]"), "")
+            return "${prefix}_${safeCode}_${safeDate}.pdf"
+        }
+
+        fun renderPdfPagesToBitmaps(file: File, targetWidthPx: Int = 1080): List<Bitmap> {
+            if (!file.exists() || file.length() <= 0L) return emptyList()
+            val bitmaps = mutableListOf<Bitmap>()
+            var pfd: ParcelFileDescriptor? = null
+            var renderer: PdfRenderer? = null
+            try {
+                pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                renderer = PdfRenderer(pfd)
+                for (i in 0 until renderer.pageCount) {
+                    val page = renderer.openPage(i)
+                    val scale = targetWidthPx.toFloat() / page.width.coerceAtLeast(1)
+                    val w = (page.width * scale).toInt().coerceAtLeast(1)
+                    val h = (page.height * scale).toInt().coerceAtLeast(1)
+                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(bmp)
+                    canvas.drawColor(Color.WHITE)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    page.close()
+                    bitmaps.add(bmp)
+                }
+            } catch (_: Throwable) {
+                // Return whatever rendered cleanly
+            } finally {
+                runCatching { renderer?.close() }
+                runCatching { pfd?.close() }
+            }
+            return bitmaps
+        }
+    }
+
+    private val baseTypeface: Typeface by lazy {
+        runCatching { ResourcesCompat.getFont(context, R.font.noto_sans_devanagari) }
+            .getOrNull() ?: Typeface.DEFAULT
+    }
+
+    private val boldTypeface: Typeface by lazy {
+        runCatching { Typeface.create(baseTypeface, Typeface.BOLD) }
+            .getOrElse { Typeface.DEFAULT_BOLD }
+    }
+
+    private val symbolFallbackTypeface: Typeface = Typeface.DEFAULT
+
+    private fun newPaint(
+        size: Float = 10.5f,
+        color: Int = COLOR_BLACK,
+        bold: Boolean = false,
+        align: Paint.Align = Paint.Align.LEFT
+    ): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = size
+        this.color = color
+        typeface = if (bold) boldTypeface else baseTypeface
+        textAlign = align
+    }
+
+    private fun linePaint(color: Int = COLOR_BORDER, width: Float = 1f): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        strokeWidth = width
+        style = Paint.Style.STROKE
+    }
+
+    private fun fillPaint(color: Int): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        style = Paint.Style.FILL
+    }
+
+    fun generateMilkCollectionReceipt(
+        file: File,
+        receiptNumber: String,
+        dairyProfile: DairyProfile?,
+        customer: Customer,
+        collection: MilkCollection,
+        language: AppLanguage
+    ): Boolean {
+        val isMr = language == AppLanguage.MARATHI
+        val doc = PdfDocument()
+        try {
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 1).create())
+            val c = page.canvas
+            c.drawColor(Color.WHITE)
+
+            var y = drawDairyHeader(
+                canvas = c,
+                dairyProfile = dairyProfile,
+                docTitle = if (isMr) "दूध संकलन पावती" else "MILK COLLECTION RECEIPT",
+                receiptNumber = receiptNumber,
+                generatedDate = DateTimeFormatterUtil.formatIndianDate(collection.collectionDate),
+                isMr = isMr
+            )
+
+            y = drawKeyValueCard(
+                canvas = c,
+                yStart = y,
+                title = if (isMr) "ग्राहक तपशील" else "Customer Details",
+                rows = listOf(
+                    (if (isMr) "ग्राहक नाव" else "Customer Name") to customer.customerName,
+                    (if (isMr) "ग्राहक कोड" else "Customer ID") to customer.customerCode,
+                    (if (isMr) "मोबाईल" else "Mobile") to customer.mobileNumber,
+                    (if (isMr) "गाव" else "Village") to customer.village
+                )
+            )
+
+            val sessionLabel = when (collection.session) {
+                CollectionSession.MORNING -> if (isMr) "सकाळ (Morning)" else "Morning"
+                CollectionSession.EVENING -> if (isMr) "संध्याकाळ (Evening)" else "Evening"
+            }
+            val milkLabel = when (collection.milkType) {
+                MilkType.COW -> if (isMr) "गाय (Cow)" else "Cow"
+                MilkType.BUFFALO -> if (isMr) "म्हैस (Buffalo)" else "Buffalo"
+                MilkType.BOTH -> if (isMr) "गाय आणि म्हैस" else "Both"
+            }
+
+            val isCalculated = collection.rateStatus == RateStatus.CALCULATED &&
+                collection.ratePerLiter != null && collection.totalAmount != null
+
+            val rateText = if (isCalculated) {
+                CollectionMoneyCalculator.formatCurrency(collection.ratePerLiter!!)
+            } else {
+                if (isMr) "दर प्रलंबित" else "Rate Pending"
+            }
+            val amountText = if (isCalculated) {
+                CollectionMoneyCalculator.formatCurrency(collection.totalAmount!!)
+            } else {
+                if (isMr) "दर प्रलंबित" else "Rate Pending"
+            }
+            val chartVer = collection.calculationVersion ?: (collection.rateSourceId ?: "-")
+
+            y = drawKeyValueCard(
+                canvas = c,
+                yStart = y + 12f,
+                title = if (isMr) "दूध संकलन तपशील" else "Collection Measurements",
+                rows = listOf(
+                    (if (isMr) "संकलन दिनांक" else "Collection Date") to DateTimeFormatterUtil.formatIndianDate(collection.collectionDate),
+                    (if (isMr) "सत्र" else "Session") to sessionLabel,
+                    (if (isMr) "दूध प्रकार" else "Milk Type") to milkLabel,
+                    (if (isMr) "लिटर" else "Liters") to "${String.format(Locale.US, "%.2f", collection.liters)} L",
+                    "Fat" to String.format(Locale.US, "%.2f", collection.fat),
+                    "SNF" to String.format(Locale.US, "%.2f", collection.snf),
+                    (if (isMr) "दर प्रति लिटर" else "Rate Per Liter") to rateText,
+                    (if (isMr) "दर पत्रक आवृत्ती" else "Rate Chart Version") to chartVer
+                )
+            )
+
+            y += 14f
+            if (isCalculated) {
+                val box = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 66f)
+                c.drawRoundRect(box, 8f, 8f, fillPaint(COLOR_TEAL_LIGHT))
+                c.drawRoundRect(box, 8f, 8f, linePaint(COLOR_TEAL, 1.2f))
+
+                drawMixedText(
+                    c,
+                    if (isMr) "एकूण दूध रक्कम" else "TOTAL CONFIRMED AMOUNT",
+                    MARGIN + 14f,
+                    y + 24f,
+                    newPaint(10f, COLOR_TEAL, bold = true)
+                )
+                drawMixedText(
+                    c,
+                    CollectionMoneyCalculator.formatCurrency(collection.totalAmount!!),
+                    PAGE_WIDTH - MARGIN - 14f,
+                    y + 42f,
+                    newPaint(18f, COLOR_TEAL, bold = true, align = Paint.Align.RIGHT)
+                )
+                drawMixedText(
+                    c,
+                    IndianMoneyWords.toWords(collection.totalAmount, language),
+                    MARGIN + 14f,
+                    y + 52f,
+                    newPaint(9.5f, COLOR_BLACK)
+                )
+                y += 80f
+            } else {
+                val box = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 68f)
+                c.drawRoundRect(box, 8f, 8f, fillPaint(COLOR_AMBER_BG))
+                c.drawRoundRect(box, 8f, 8f, linePaint(COLOR_AMBER, 1.2f))
+                drawMixedText(
+                    c,
+                    if (isMr) "स्थिती: दर प्रलंबित (Rate Pending)" else "STATUS: RATE PENDING",
+                    MARGIN + 14f,
+                    y + 24f,
+                    newPaint(12f, COLOR_AMBER, bold = true)
+                )
+                drawMixedText(
+                    c,
+                    if (isMr) {
+                        "ही संकलन नोंद दर प्रलंबित स्थितीत जतन आहे. अंदाजित किंवा काल्पनिक रक्कम छापलेली नाही."
+                    } else {
+                        "Saved collection record with Rate Pending status. No unconfirmed rate or amount is shown."
+                    },
+                    MARGIN + 14f,
+                    y + 46f,
+                    newPaint(9.5f, COLOR_BLACK)
+                )
+                y += 82f
+            }
+
+            drawSignatureFooter(c, dairyProfile, isMr)
+            doc.finishPage(page)
+            return writePdfDocument(doc, file)
+        } finally {
+            doc.close()
+        }
+    }
+
+    fun generatePaymentReceipt(
+        file: File,
+        receiptNumber: String,
+        dairyProfile: DairyProfile?,
+        customer: Customer,
+        paymentTx: LedgerTransaction,
+        remainingMilkPayable: BigDecimal,
+        language: AppLanguage
+    ): Boolean {
+        val isMr = language == AppLanguage.MARATHI
+        val amount = if (paymentTx.debitAmount > BigDecimal.ZERO) paymentTx.debitAmount else paymentTx.creditAmount
+        val doc = PdfDocument()
+        try {
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 1).create())
+            val c = page.canvas
+            c.drawColor(Color.WHITE)
+
+            var y = drawDairyHeader(
+                canvas = c,
+                dairyProfile = dairyProfile,
+                docTitle = if (isMr) "पेमेंट पावती" else "PAYMENT RECEIPT",
+                receiptNumber = receiptNumber,
+                generatedDate = DateTimeFormatterUtil.formatIndianDate(paymentTx.transactionDate),
+                isMr = isMr
+            )
+
+            y = drawKeyValueCard(
+                canvas = c,
+                yStart = y,
+                title = if (isMr) "ग्राहक तपशील" else "Customer Details",
+                rows = listOf(
+                    (if (isMr) "ग्राहक नाव" else "Customer Name") to customer.customerName,
+                    (if (isMr) "ग्राहक कोड" else "Customer ID") to customer.customerCode,
+                    (if (isMr) "मोबाईल" else "Mobile") to customer.mobileNumber,
+                    (if (isMr) "गाव" else "Village") to customer.village
+                )
+            )
+
+            y = drawKeyValueCard(
+                canvas = c,
+                yStart = y + 12f,
+                title = if (isMr) "पेमेंट तपशील" else "Payment Details",
+                rows = listOf(
+                    (if (isMr) "पेमेंट दिनांक" else "Payment Date") to DateTimeFormatterUtil.formatIndianDate(paymentTx.transactionDate),
+                    (if (isMr) "पेमेंट प्रकार" else "Payment Type") to paymentTypeText(paymentTx.paymentType, isMr),
+                    (if (isMr) "पेमेंट पद्धत" else "Payment Mode") to paymentModeText(paymentTx.paymentMode, isMr),
+                    (if (isMr) "संदर्भ क्रमांक" else "Transaction Reference") to (paymentTx.referenceNumber?.takeIf { it.isNotBlank() } ?: "-"),
+                    (if (isMr) "अद्ययावत बाकी देय" else "Remaining Milk Payable") to CollectionMoneyCalculator.formatCurrency(remainingMilkPayable)
+                )
+            )
+
+            y += 14f
+            val box = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 72f)
+            c.drawRoundRect(box, 8f, 8f, fillPaint(COLOR_TEAL_LIGHT))
+            c.drawRoundRect(box, 8f, 8f, linePaint(COLOR_TEAL, 1.2f))
+            drawMixedText(
+                c,
+                if (isMr) "दिलेली पेमेंट रक्कम" else "PAYMENT AMOUNT",
+                MARGIN + 14f,
+                y + 24f,
+                newPaint(10f, COLOR_TEAL, bold = true)
+            )
+            drawMixedText(
+                c,
+                CollectionMoneyCalculator.formatCurrency(amount),
+                PAGE_WIDTH - MARGIN - 14f,
+                y + 38f,
+                newPaint(18f, COLOR_TEAL, bold = true, align = Paint.Align.RIGHT)
+            )
+            drawMixedText(
+                c,
+                "${if (isMr) "अक्षरी" else "In Words"}: ${IndianMoneyWords.toWords(amount, language)}",
+                MARGIN + 14f,
+                y + 54f,
+                newPaint(9.5f, COLOR_BLACK)
+            )
+
+            drawSignatureFooter(c, dairyProfile, isMr)
+            doc.finishPage(page)
+            return writePdfDocument(doc, file)
+        } finally {
+            doc.close()
+        }
+    }
+
+    fun generateAdvanceReceipt(
+        file: File,
+        receiptNumber: String,
+        dairyProfile: DairyProfile?,
+        customer: Customer,
+        advance: CustomerAdvance,
+        language: AppLanguage
+    ): Boolean {
+        val isMr = language == AppLanguage.MARATHI
+        val doc = PdfDocument()
+        try {
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 1).create())
+            val c = page.canvas
+            c.drawColor(Color.WHITE)
+
+            var y = drawDairyHeader(
+                canvas = c,
+                dairyProfile = dairyProfile,
+                docTitle = if (isMr) "अॅडव्हान्स (उचल) पावती" else "ADVANCE RECEIPT",
+                receiptNumber = receiptNumber,
+                generatedDate = DateTimeFormatterUtil.formatIndianDate(advance.advanceDate),
+                isMr = isMr
+            )
+
+            y = drawKeyValueCard(
+                canvas = c,
+                yStart = y,
+                title = if (isMr) "ग्राहक तपशील" else "Customer Details",
+                rows = listOf(
+                    (if (isMr) "ग्राहक नाव" else "Customer Name") to customer.customerName,
+                    (if (isMr) "ग्राहक कोड" else "Customer ID") to customer.customerCode,
+                    (if (isMr) "मोबाईल" else "Mobile") to customer.mobileNumber,
+                    (if (isMr) "गाव" else "Village") to customer.village
+                )
+            )
+
+            y = drawKeyValueCard(
+                canvas = c,
+                yStart = y + 12f,
+                title = if (isMr) "अॅडव्हान्स तपशील" else "Advance Details",
+                rows = listOf(
+                    (if (isMr) "अॅडव्हान्स दिनांक" else "Advance Date") to DateTimeFormatterUtil.formatIndianDate(advance.advanceDate),
+                    (if (isMr) "उद्देश / कारण" else "Purpose") to (advance.purpose?.takeIf { it.isNotBlank() } ?: "-"),
+                    (if (isMr) "पेमेंट पद्धत" else "Payment Mode") to paymentModeText(advance.paymentMode, isMr),
+                    (if (isMr) "संदर्भ क्रमांक" else "Reference Number") to (advance.referenceNumber?.takeIf { it.isNotBlank() } ?: "-"),
+                    (if (isMr) "शिल्लक अॅडव्हान्स" else "Remaining Advance Balance") to CollectionMoneyCalculator.formatCurrency(advance.remainingAmount)
+                )
+            )
+
+            y += 14f
+            val box = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 72f)
+            c.drawRoundRect(box, 8f, 8f, fillPaint(COLOR_TEAL_LIGHT))
+            c.drawRoundRect(box, 8f, 8f, linePaint(COLOR_TEAL, 1.2f))
+            drawMixedText(
+                c,
+                if (isMr) "अॅडव्हान्स रक्कम" else "ADVANCE AMOUNT",
+                MARGIN + 14f,
+                y + 24f,
+                newPaint(10f, COLOR_TEAL, bold = true)
+            )
+            drawMixedText(
+                c,
+                CollectionMoneyCalculator.formatCurrency(advance.originalAmount),
+                PAGE_WIDTH - MARGIN - 14f,
+                y + 38f,
+                newPaint(18f, COLOR_TEAL, bold = true, align = Paint.Align.RIGHT)
+            )
+            drawMixedText(
+                c,
+                "${if (isMr) "अक्षरी" else "In Words"}: ${IndianMoneyWords.toWords(advance.originalAmount, language)}",
+                MARGIN + 14f,
+                y + 54f,
+                newPaint(9.5f, COLOR_BLACK)
+            )
+
+            drawSignatureFooter(c, dairyProfile, isMr)
+            doc.finishPage(page)
+            return writePdfDocument(doc, file)
+        } finally {
+            doc.close()
+        }
+    }
+
+    fun generateCustomerLedgerStatement(
+        file: File,
+        receiptNumber: String,
+        statement: CustomerStatementData,
+        language: AppLanguage
+    ): Boolean {
+        val isMr = language == AppLanguage.MARATHI
+        val s: CustomerFinancialSummary = statement.summary
+        val cust = s.customer
+        val doc = PdfDocument()
+        try {
+            var pageNo = 1
+            var page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNo).create())
+            var c = page.canvas
+            c.drawColor(Color.WHITE)
+
+            val startLabel = statement.startDate?.let { DateTimeFormatterUtil.formatIndianDate(it) }
+                ?: DateTimeFormatterUtil.formatIndianDate(cust.accountStartDate)
+            val endLabel = statement.endDate?.let { DateTimeFormatterUtil.formatIndianDate(it) }
+                ?: DateTimeFormatterUtil.formatIndianDate(DateTimeFormatterUtil.todayIsoDate())
+
+            var y = drawDairyHeader(
+                canvas = c,
+                dairyProfile = statement.dairyProfile,
+                docTitle = if (isMr) "ग्राहक खातेवही स्टेटमेंट" else "CUSTOMER LEDGER STATEMENT",
+                receiptNumber = receiptNumber,
+                generatedDate = "$startLabel - $endLabel",
+                isMr = isMr
+            )
+
+            y = drawKeyValueCard(
+                canvas = c,
+                yStart = y,
+                title = if (isMr) "ग्राहक व कालावधी सारांश" else "Customer & Financial Summary",
+                rows = listOf(
+                    (if (isMr) "ग्राहक नाव / कोड" else "Customer") to "${cust.customerName} (${cust.customerCode})",
+                    (if (isMr) "मोबाईल / गाव" else "Mobile / Village") to "${cust.mobileNumber} • ${cust.village}",
+                    (if (isMr) "कालावधी" else "Statement Period") to "$startLabel - $endLabel",
+                    (if (isMr) "प्रारंभिक शिल्लक" else "Opening Balance") to CollectionMoneyCalculator.formatCurrency(statement.openingBalanceForPeriod),
+                    (if (isMr) "दूध कमाई (Milk Earnings)" else "Milk Earnings") to CollectionMoneyCalculator.formatCurrency(statement.periodMilkAmount),
+                    (if (isMr) "पेमेंट (Payments)" else "Payments") to CollectionMoneyCalculator.formatCurrency(statement.periodPayments),
+                    (if (isMr) "अॅडव्हान्स दिलेले" else "Advances Given") to CollectionMoneyCalculator.formatCurrency(statement.periodAdvanceGiven),
+                    (if (isMr) "अॅडव्हान्स समायोजन" else "Advance Adjustments") to CollectionMoneyCalculator.formatCurrency(statement.periodAdvanceAdjusted),
+                    (if (isMr) "मॅन्युअल समायोजन (निव्वळ)" else "Manual Adjustments (Net)") to CollectionMoneyCalculator.formatCurrency(statement.periodAdjustmentsNet)
+                )
+            )
+
+            // Two separate financial balance boxes (Milk Payable vs Remaining Advance)
+            y += 10f
+            val halfW = (CONTENT_WIDTH - 10f) / 2f
+            val leftBox = RectF(MARGIN, y, MARGIN + halfW, y + 48f)
+            val rightBox = RectF(MARGIN + halfW + 10f, y, PAGE_WIDTH - MARGIN, y + 48f)
+
+            c.drawRoundRect(leftBox, 6f, 6f, fillPaint(COLOR_TEAL_LIGHT))
+            c.drawRoundRect(leftBox, 6f, 6f, linePaint(COLOR_TEAL, 1f))
+            drawMixedText(
+                c,
+                if (isMr) "अखेरची दूध बाकी देय" else "CLOSING MILK PAYABLE",
+                leftBox.left + 10f,
+                leftBox.top + 18f,
+                newPaint(8.5f, COLOR_TEAL, bold = true)
+            )
+            drawMixedText(
+                c,
+                CollectionMoneyCalculator.formatCurrency(statement.closingPayableBalance),
+                leftBox.left + 10f,
+                leftBox.top + 38f,
+                newPaint(14f, COLOR_TEAL, bold = true)
+            )
+
+            c.drawRoundRect(rightBox, 6f, 6f, fillPaint(COLOR_ROW_ALT))
+            c.drawRoundRect(rightBox, 6f, 6f, linePaint(COLOR_BORDER, 1f))
+            drawMixedText(
+                c,
+                if (isMr) "शिल्लक अॅडव्हान्स (स्वतंत्र)" else "REMAINING ADVANCE (SEPARATE)",
+                rightBox.left + 10f,
+                rightBox.top + 18f,
+                newPaint(8.5f, COLOR_MUTED, bold = true)
+            )
+            drawMixedText(
+                c,
+                CollectionMoneyCalculator.formatCurrency(s.remainingAdvanceBalance),
+                rightBox.left + 10f,
+                rightBox.top + 38f,
+                newPaint(14f, COLOR_BLACK, bold = true)
+            )
+
+            y += 62f
+            y = drawLedgerTableHeader(c, y, isMr)
+
+            val rowHeight = 24f
+            val rows = statement.transactions
+            if (rows.isEmpty()) {
+                drawMixedText(
+                    c,
+                    if (isMr) "या कालावधीत कोणतेही व्यवहार नोंदवलेले नाहीत." else "No transactions recorded in this period.",
+                    MARGIN + 8f,
+                    y + 18f,
+                    newPaint(10f, COLOR_MUTED)
+                )
+            } else {
+                rows.forEachIndexed { idx, row ->
+                    if (y + rowHeight > PAGE_HEIGHT - 68f) {
+                        drawPageNumberFooter(c, pageNo, isMr)
+                        doc.finishPage(page)
+                        pageNo++
+                        page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNo).create())
+                        c = page.canvas
+                        c.drawColor(Color.WHITE)
+                        y = MARGIN + 10f
+                        y = drawLedgerTableHeader(c, y, isMr)
+                    }
+
+                    val tx = row.transaction
+                    if (idx % 2 == 1) {
+                        c.drawRect(MARGIN, y, PAGE_WIDTH - MARGIN, y + rowHeight, fillPaint(COLOR_ROW_ALT))
+                    }
+                    c.drawLine(MARGIN, y + rowHeight, PAGE_WIDTH - MARGIN, y + rowHeight, linePaint(COLOR_BORDER, 0.5f))
+
+                    val dateStr = DateTimeFormatterUtil.formatIndianDate(tx.transactionDate)
+                    val typeStr = txTypeShort(tx.transactionType, isMr)
+                    val descStr = tx.description.take(26)
+                    val creditStr = if (tx.creditAmount > BigDecimal.ZERO) {
+                        CollectionMoneyCalculator.formatCurrency(tx.creditAmount)
+                    } else "-"
+                    val debitStr = if (tx.debitAmount > BigDecimal.ZERO) {
+                        CollectionMoneyCalculator.formatCurrency(tx.debitAmount)
+                    } else "-"
+                    val balStr = CollectionMoneyCalculator.formatCurrency(row.runningPayableBalance)
+                    val textColor = if (tx.status == LedgerTransactionStatus.REVERSED) COLOR_MUTED else COLOR_BLACK
+
+                    val baseline = y + 16f
+                    drawMixedText(c, dateStr, MARGIN + 4f, baseline, newPaint(8f, textColor))
+                    drawMixedText(c, typeStr, MARGIN + 64f, baseline, newPaint(8f, textColor))
+                    drawMixedText(c, descStr, MARGIN + 148f, baseline, newPaint(8f, textColor))
+                    drawMixedText(c, creditStr, MARGIN + 356f, baseline, newPaint(8f, textColor, align = Paint.Align.RIGHT))
+                    drawMixedText(c, debitStr, MARGIN + 432f, baseline, newPaint(8f, textColor, align = Paint.Align.RIGHT))
+                    drawMixedText(c, balStr, PAGE_WIDTH - MARGIN - 4f, baseline, newPaint(8f, textColor, bold = true, align = Paint.Align.RIGHT))
+
+                    y += rowHeight
+                }
+            }
+
+            drawPageNumberFooter(c, pageNo, isMr)
+            doc.finishPage(page)
+            return writePdfDocument(doc, file)
+        } finally {
+            doc.close()
+        }
+    }
+
+    fun generateMonthlyStatement(
+        file: File,
+        receiptNumber: String,
+        monthly: MonthlyCustomerStatementData,
+        language: AppLanguage
+    ): Boolean {
+        val isMr = language == AppLanguage.MARATHI
+        val cust = monthly.customer
+        val monthYearLabel = String.format(Locale.US, "%02d/%04d", monthly.month, monthly.year)
+        val doc = PdfDocument()
+        try {
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 1).create())
+            val c = page.canvas
+            c.drawColor(Color.WHITE)
+
+            var y = drawDairyHeader(
+                canvas = c,
+                dairyProfile = monthly.dairyProfile,
+                docTitle = if (isMr) "मासिक ग्राहक स्टेटमेंट" else "MONTHLY CUSTOMER STATEMENT",
+                receiptNumber = receiptNumber,
+                generatedDate = monthYearLabel,
+                isMr = isMr
+            )
+
+            y = drawKeyValueCard(
+                canvas = c,
+                yStart = y,
+                title = if (isMr) "ग्राहक व महिना तपशील" else "Customer & Period",
+                rows = listOf(
+                    (if (isMr) "ग्राहक नाव / कोड" else "Customer") to "${cust.customerName} (${cust.customerCode})",
+                    (if (isMr) "मोबाईल / गाव" else "Mobile / Village") to "${cust.mobileNumber} • ${cust.village}",
+                    (if (isMr) "महिना / वर्ष" else "Month / Year") to monthYearLabel,
+                    (if (isMr) "कालावधी" else "Date Range") to "${DateTimeFormatterUtil.formatIndianDate(monthly.startDate)} - ${DateTimeFormatterUtil.formatIndianDate(monthly.endDate)}"
+                )
+            )
+
+            y = drawKeyValueCard(
+                canvas = c,
+                yStart = y + 12f,
+                title = if (isMr) "दूध संकलन मासिक विवरण" else "Milk Collection Breakdown",
+                rows = listOf(
+                    (if (isMr) "सकाळ गाय संकलन" else "Morning Cow Collection") to
+                        "${monthly.morningCowCount} • ${String.format(Locale.US, "%.2f", monthly.morningCowLiters)} L (${CollectionMoneyCalculator.formatCurrency(monthly.morningCowConfirmedAmount)})",
+                    (if (isMr) "संध्याकाळ गाय संकलन" else "Evening Cow Collection") to
+                        "${monthly.eveningCowCount} • ${String.format(Locale.US, "%.2f", monthly.eveningCowLiters)} L (${CollectionMoneyCalculator.formatCurrency(monthly.eveningCowConfirmedAmount)})",
+                    (if (isMr) "सकाळ म्हैस संकलन" else "Morning Buffalo Collection") to
+                        "${monthly.morningBuffaloCount} • ${String.format(Locale.US, "%.2f", monthly.morningBuffaloLiters)} L (${CollectionMoneyCalculator.formatCurrency(monthly.morningBuffaloConfirmedAmount)})",
+                    (if (isMr) "संध्याकाळ म्हैस संकलन" else "Evening Buffalo Collection") to
+                        "${monthly.eveningBuffaloCount} • ${String.format(Locale.US, "%.2f", monthly.eveningBuffaloLiters)} L (${CollectionMoneyCalculator.formatCurrency(monthly.eveningBuffaloConfirmedAmount)})",
+                    (if (isMr) "एकूण गाय लिटर" else "Total Cow Liters") to "${String.format(Locale.US, "%.2f", monthly.totalCowLiters)} L",
+                    (if (isMr) "एकूण म्हैस लिटर" else "Total Buffalo Liters") to "${String.format(Locale.US, "%.2f", monthly.totalBuffaloLiters)} L",
+                    (if (isMr) "एकूण दूध लिटर" else "Total Milk Liters") to "${String.format(Locale.US, "%.2f", monthly.totalMilkLiters)} L"
+                )
+            )
+
+            val pendingSummaryText = if (monthly.pendingRateCount > 0) {
+                if (isMr) {
+                    "${monthly.pendingRateCount} नोंदी (${String.format(Locale.US, "%.2f", monthly.pendingRateLiters)} L) - दर प्रलंबित"
+                } else {
+                    "${monthly.pendingRateCount} entries (${String.format(Locale.US, "%.2f", monthly.pendingRateLiters)} L) - Rate Pending"
+                }
+            } else {
+                if (isMr) "० नोंदी (सर्व निश्चित)" else "0 (All Calculated)"
+            }
+
+            y = drawKeyValueCard(
+                canvas = c,
+                yStart = y + 12f,
+                title = if (isMr) "आर्थिक सारांश" else "Monthly Financial Summary",
+                rows = listOf(
+                    (if (isMr) "एकूण निश्चित दूध रक्कम" else "Total Confirmed Milk Amount") to CollectionMoneyCalculator.formatCurrency(monthly.totalConfirmedMilkAmount),
+                    (if (isMr) "दर प्रलंबित नोंदी" else "Pending Rate Collections") to pendingSummaryText,
+                    (if (isMr) "महिन्यातील पेमेंट" else "Payments in Month") to CollectionMoneyCalculator.formatCurrency(monthly.totalPaymentsInMonth),
+                    (if (isMr) "अॅडव्हान्स दिलेले (महिना)" else "Advance Given (Month)") to CollectionMoneyCalculator.formatCurrency(monthly.totalAdvanceGivenInMonth),
+                    (if (isMr) "अॅडव्हान्स समायोजन (महिना)" else "Advance Adjusted (Month)") to CollectionMoneyCalculator.formatCurrency(monthly.totalAdvanceAdjustedInMonth),
+                    (if (isMr) "अखेरची बाकी देय" else "Outstanding Payable Balance") to CollectionMoneyCalculator.formatCurrency(monthly.closingOutstandingPayable),
+                    (if (isMr) "शिल्लक अॅडव्हान्स (स्वतंत्र)" else "Remaining Advance Balance") to CollectionMoneyCalculator.formatCurrency(monthly.remainingAdvanceBalance)
+                )
+            )
+
+            drawSignatureFooter(c, monthly.dairyProfile, isMr)
+            doc.finishPage(page)
+            return writePdfDocument(doc, file)
+        } finally {
+            doc.close()
+        }
+    }
+
+    private fun drawDairyHeader(
+        canvas: Canvas,
+        dairyProfile: DairyProfile?,
+        docTitle: String,
+        receiptNumber: String,
+        generatedDate: String,
+        isMr: Boolean
+    ): Float {
+        val headerBox = RectF(MARGIN, MARGIN, PAGE_WIDTH - MARGIN, MARGIN + 96f)
+        canvas.drawRoundRect(headerBox, 8f, 8f, fillPaint(Color.WHITE))
+        canvas.drawRoundRect(headerBox, 8f, 8f, linePaint(COLOR_TEAL, 1.5f))
+
+        // Top Teal accent strip
+        canvas.drawRect(MARGIN, MARGIN, PAGE_WIDTH - MARGIN, MARGIN + 6f, fillPaint(COLOR_TEAL))
+
+        // Logo (46x46)
+        val logoLeft = MARGIN + 12f
+        val logoTop = MARGIN + 18f
+        val logoRect = Rect(logoLeft.toInt(), logoTop.toInt(), (logoLeft + 48f).toInt(), (logoTop + 48f).toInt())
+        val logoBitmap = dairyProfile?.logoPath?.let { path ->
+            runCatching {
+                val f = File(path)
+                if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+            }.getOrNull()
+        }
+
+        if (logoBitmap != null) {
+            canvas.drawBitmap(logoBitmap, null, logoRect, null)
+            logoBitmap.recycle()
+        } else {
+            canvas.drawRoundRect(
+                RectF(logoLeft, logoTop, logoLeft + 48f, logoTop + 48f),
+                10f,
+                10f,
+                fillPaint(COLOR_TEAL_LIGHT)
+            )
+            drawMixedText(
+                canvas,
+                "ॐ",
+                logoLeft + 24f,
+                logoTop + 32f,
+                newPaint(20f, COLOR_TEAL, bold = true, align = Paint.Align.CENTER)
+            )
+        }
+
+        val textX = logoLeft + 60f
+        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() }
+            ?: if (isMr) "ओंकार डेअरी मॅनेजमेंट" else "Omkar Dairy Management"
+        val addressParts = listOfNotNull(
+            dairyProfile?.address?.takeIf { it.isNotBlank() },
+            dairyProfile?.village?.takeIf { it.isNotBlank() },
+            dairyProfile?.taluka?.takeIf { it.isNotBlank() },
+            dairyProfile?.district?.takeIf { it.isNotBlank() }
+        ).joinToString(", ")
+        val mobileLine = dairyProfile?.mobileNumber?.takeIf { it.isNotBlank() }?.let { "Ph: $it" } ?: ""
+
+        drawMixedText(canvas, dairyName, textX, MARGIN + 34f, newPaint(14.5f, COLOR_BLACK, bold = true))
+        if (addressParts.isNotBlank()) {
+            drawMixedText(canvas, addressParts.take(55), textX, MARGIN + 50f, newPaint(9f, COLOR_MUTED))
+        }
+        if (mobileLine.isNotBlank()) {
+            drawMixedText(canvas, mobileLine, textX, MARGIN + 63f, newPaint(9f, COLOR_MUTED))
+        }
+
+        // Document title + Receipt Number on right
+        drawMixedText(
+            canvas,
+            docTitle,
+            PAGE_WIDTH - MARGIN - 12f,
+            MARGIN + 34f,
+            newPaint(11.5f, COLOR_TEAL, bold = true, align = Paint.Align.RIGHT)
+        )
+        drawMixedText(
+            canvas,
+            "${if (isMr) "पावती क्र." else "Receipt No"}: $receiptNumber",
+            PAGE_WIDTH - MARGIN - 12f,
+            MARGIN + 52f,
+            newPaint(9.5f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT)
+        )
+        drawMixedText(
+            canvas,
+            "${if (isMr) "दिनांक" else "Date"}: $generatedDate",
+            PAGE_WIDTH - MARGIN - 12f,
+            MARGIN + 68f,
+            newPaint(9f, COLOR_MUTED, align = Paint.Align.RIGHT)
+        )
+
+        return headerBox.bottom + 14f
+    }
+
+    private fun drawKeyValueCard(
+        canvas: Canvas,
+        yStart: Float,
+        title: String,
+        rows: List<Pair<String, String>>
+    ): Float {
+        val headerH = 26f
+        val rowH = 21f
+        val totalH = headerH + (rows.size * rowH) + 8f
+        val rect = RectF(MARGIN, yStart, PAGE_WIDTH - MARGIN, yStart + totalH)
+
+        canvas.drawRoundRect(rect, 6f, 6f, fillPaint(Color.WHITE))
+        canvas.drawRoundRect(rect, 6f, 6f, linePaint(COLOR_BORDER, 1f))
+        canvas.drawRect(MARGIN, yStart, PAGE_WIDTH - MARGIN, yStart + headerH, fillPaint(COLOR_TEAL_LIGHT))
+        canvas.drawLine(MARGIN, yStart + headerH, PAGE_WIDTH - MARGIN, yStart + headerH, linePaint(COLOR_BORDER, 1f))
+
+        drawMixedText(canvas, title, MARGIN + 10f, yStart + 17f, newPaint(10.5f, COLOR_TEAL, bold = true))
+
+        var curY = yStart + headerH + 17f
+        rows.forEachIndexed { idx, (k, v) ->
+            drawMixedText(canvas, k, MARGIN + 12f, curY, newPaint(9.5f, COLOR_MUTED))
+            drawMixedText(canvas, v, PAGE_WIDTH - MARGIN - 12f, curY, newPaint(9.5f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT))
+            if (idx < rows.lastIndex) {
+                canvas.drawLine(MARGIN + 10f, curY + 5f, PAGE_WIDTH - MARGIN - 10f, curY + 5f, linePaint(COLOR_BORDER, 0.5f))
+            }
+            curY += rowH
+        }
+        return rect.bottom
+    }
+
+    private fun drawLedgerTableHeader(canvas: Canvas, y: Float, isMr: Boolean): Float {
+        val h = 24f
+        canvas.drawRect(MARGIN, y, PAGE_WIDTH - MARGIN, y + h, fillPaint(COLOR_TEAL_LIGHT))
+        canvas.drawRect(MARGIN, y, PAGE_WIDTH - MARGIN, y + h, linePaint(COLOR_TEAL, 0.8f))
+        val b = y + 16f
+        drawMixedText(canvas, if (isMr) "दिनांक" else "Date", MARGIN + 4f, b, newPaint(8.5f, COLOR_TEAL, bold = true))
+        drawMixedText(canvas, if (isMr) "प्रकार" else "Type", MARGIN + 64f, b, newPaint(8.5f, COLOR_TEAL, bold = true))
+        drawMixedText(canvas, if (isMr) "तपशील" else "Description", MARGIN + 148f, b, newPaint(8.5f, COLOR_TEAL, bold = true))
+        drawMixedText(canvas, if (isMr) "जमा" else "Credit", MARGIN + 356f, b, newPaint(8.5f, COLOR_TEAL, bold = true, align = Paint.Align.RIGHT))
+        drawMixedText(canvas, if (isMr) "नावे" else "Debit", MARGIN + 432f, b, newPaint(8.5f, COLOR_TEAL, bold = true, align = Paint.Align.RIGHT))
+        drawMixedText(canvas, if (isMr) "शिल्लक" else "Balance", PAGE_WIDTH - MARGIN - 4f, b, newPaint(8.5f, COLOR_TEAL, bold = true, align = Paint.Align.RIGHT))
+        return y + h
+    }
+
+    private fun drawSignatureFooter(canvas: Canvas, dairyProfile: DairyProfile?, isMr: Boolean) {
+        val footerY = PAGE_HEIGHT - 78f
+        canvas.drawLine(MARGIN, footerY - 12f, PAGE_WIDTH - MARGIN, footerY - 12f, linePaint(COLOR_BORDER, 0.8f))
+        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "ओंकार डेअरी"
+        drawMixedText(
+            canvas,
+            if (isMr) "ही संगणकीकृत पावती आहे." else "Generated offline by Omkar Dairy Management.",
+            MARGIN,
+            footerY + 12f,
+            newPaint(8.5f, COLOR_MUTED)
+        )
+        canvas.drawLine(PAGE_WIDTH - MARGIN - 150f, footerY + 16f, PAGE_WIDTH - MARGIN, footerY + 16f, linePaint(COLOR_BLACK, 0.8f))
+        drawMixedText(
+            canvas,
+            "${if (isMr) "स्वाक्षरी" else "Signature"} ($dairyName)",
+            PAGE_WIDTH - MARGIN,
+            footerY + 30f,
+            newPaint(8.5f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT)
+        )
+    }
+
+    private fun drawPageNumberFooter(canvas: Canvas, pageNo: Int, isMr: Boolean) {
+        drawMixedText(
+            canvas,
+            "${if (isMr) "पान" else "Page"} $pageNo",
+            PAGE_WIDTH - MARGIN,
+            PAGE_HEIGHT - 24f,
+            newPaint(8.5f, COLOR_MUTED, align = Paint.Align.RIGHT)
+        )
+    }
+
+    /**
+     * Draws text while safeguarding the Indian Rupee symbol (₹) against embedded fonts lacking U+20B9.
+     */
+    private fun drawMixedText(canvas: Canvas, text: String, x: Float, y: Float, paint: Paint) {
+        if (!text.contains('₹') || runCatching { paint.hasGlyph("₹") }.getOrDefault(true)) {
+            canvas.drawText(text, x, y, paint)
+            return
+        }
+        val fallbackPaint = Paint(paint).apply { typeface = symbolFallbackTypeface }
+        if (paint.textAlign == Paint.Align.RIGHT) {
+            var curX = x
+            val parts = splitAroundRupee(text).asReversed()
+            for (part in parts) {
+                val p = if (part == "₹") fallbackPaint else paint
+                val w = p.measureText(part)
+                val segPaint = Paint(p).apply { textAlign = Paint.Align.LEFT }
+                canvas.drawText(part, curX - w, y, segPaint)
+                curX -= w
+            }
+        } else if (paint.textAlign == Paint.Align.CENTER) {
+            val totalW = splitAroundRupee(text).sumOf { part ->
+                val p = if (part == "₹") fallbackPaint else paint
+                p.measureText(part).toDouble()
+            }.toFloat()
+            var curX = x - totalW / 2f
+            for (part in splitAroundRupee(text)) {
+                val p = if (part == "₹") fallbackPaint else paint
+                val segPaint = Paint(p).apply { textAlign = Paint.Align.LEFT }
+                canvas.drawText(part, curX, y, segPaint)
+                curX += segPaint.measureText(part)
+            }
+        } else {
+            var curX = x
+            for (part in splitAroundRupee(text)) {
+                val p = if (part == "₹") fallbackPaint else paint
+                canvas.drawText(part, curX, y, p)
+                curX += p.measureText(part)
+            }
+        }
+    }
+
+    private fun splitAroundRupee(text: String): List<String> {
+        val out = mutableListOf<String>()
+        val sb = StringBuilder()
+        for (ch in text) {
+            if (ch == '₹') {
+                if (sb.isNotEmpty()) {
+                    out.add(sb.toString())
+                    sb.clear()
+                }
+                out.add("₹")
+            } else {
+                sb.append(ch)
+            }
+        }
+        if (sb.isNotEmpty()) out.add(sb.toString())
+        return out
+    }
+
+    private fun writePdfDocument(doc: PdfDocument, targetFile: File): Boolean {
+        return runCatching {
+            targetFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
+            FileOutputStream(targetFile).use { fos ->
+                doc.writeTo(fos)
+                fos.flush()
+            }
+            targetFile.exists() && targetFile.length() > 0L
+        }.getOrElse { false }
+    }
+
+    private fun paymentModeText(mode: PaymentMode?, isMr: Boolean): String = when (mode) {
+        PaymentMode.CASH -> if (isMr) "रोख (Cash)" else "Cash"
+        PaymentMode.PHONEPE -> "PhonePe"
+        PaymentMode.GOOGLE_PAY -> "Google Pay"
+        PaymentMode.PAYTM -> "Paytm"
+        PaymentMode.UPI -> "UPI"
+        PaymentMode.BANK_TRANSFER -> if (isMr) "बँक ट्रान्सफर" else "Bank Transfer"
+        PaymentMode.OTHER -> if (isMr) "इतर" else "Other"
+        null -> "-"
+    }
+
+    private fun paymentTypeText(type: PaymentType?, isMr: Boolean): String = when (type) {
+        PaymentType.REGULAR_PAYMENT -> if (isMr) "नियमित पेमेंट" else "Regular Payment"
+        PaymentType.BILL_SETTLEMENT -> if (isMr) "बिल सेटलमेंट" else "Bill Settlement"
+        PaymentType.ADVANCE_RETURN -> if (isMr) "अॅडव्हान्स परतफेड" else "Advance Return"
+        null -> "-"
+    }
+
+    private fun txTypeShort(type: LedgerTransactionType, isMr: Boolean): String = when (type) {
+        LedgerTransactionType.MILK_EARNING -> if (isMr) "दूध बिल" else "Milk Bill"
+        LedgerTransactionType.PAYMENT -> if (isMr) "पेमेंट" else "Payment"
+        LedgerTransactionType.ADVANCE_GIVEN -> if (isMr) "अॅडव्हान्स" else "Advance"
+        LedgerTransactionType.ADVANCE_ADJUSTMENT -> if (isMr) "अॅड. समायोजन" else "Adv. Adjust"
+        LedgerTransactionType.ADVANCE_REPAYMENT -> if (isMr) "अॅड. परतफेड" else "Adv. Return"
+        LedgerTransactionType.MANUAL_CREDIT_ADJUSTMENT -> if (isMr) "जमा समायोजन" else "Manual Cr"
+        LedgerTransactionType.MANUAL_DEBIT_ADJUSTMENT -> if (isMr) "नावे समायोजन" else "Manual Dr"
+        LedgerTransactionType.OPENING_BALANCE -> if (isMr) "प्रारंभिक" else "Opening"
+        LedgerTransactionType.ANIMAL_FEED_DUES -> if (isMr) "खाद्य देय" else "Feed Dues"
+        LedgerTransactionType.ANIMAL_FEED_ADJUSTMENT -> if (isMr) "खाद्य समा." else "Feed Adj"
+        LedgerTransactionType.REVERSAL -> if (isMr) "उलट नोंद" else "Reversal"
+    }
+}

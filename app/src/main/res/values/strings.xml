@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- App Identity -->
-    <string name="app_name">Omkar Dairy Management</string>
+    <string name="app_name">Omkar Dairy</string>
     <string name="brand_wordmark">OMKAR DAIRY</string>
     <string name="brand_subtitle">ओंकार डेअरी मॅनेजमेंट</string>
     <string name="splash_tagline">विश्वासार्ह आणि डिजिटल दूध संकलन व्यवस्थापन</string>
@@ -156,11 +156,11 @@
     <string name="theme_system">सिस्टिमनुसार</string>
     <string name="settings_section_data_security">डेटा आणि सुरक्षा</string>
     <string name="settings_backup">बॅकअप सेटिंग्ज</string>
-    <string name="settings_backup_desc">Google Drive व Firebase क्लाउड बॅकअप (पुढील टप्प्यात)</string>
+    <string name="settings_backup_desc">Google Drive, Firebase व स्थानिक एनक्रिप्टेड बॅकअप</string>
     <string name="settings_privacy_security">गोपनीयता आणि सुरक्षा</string>
     <string name="settings_privacy_security_desc">ऑटो-लॉक आणि रिकव्हरी की व्यवस्थापन</string>
     <string name="settings_app_info">अॅप माहिती</string>
-    <string name="settings_app_info_desc">आवृत्ती १.० • टप्पा १ (पायाभूत प्रणाली)</string>
+    <string name="settings_app_info_desc">आवृत्ती १.० • ऑफलाईन-फर्स्ट डेअरी प्रणाली</string>
     <string name="settings_logout">लॉगआऊट</string>
     <string name="settings_logout_desc">खात्यातून सुरक्षितपणे बाहेर पडा</string>
     <string name="logout_confirm_title">लॉगआऊट करायचे का?</string>
@@ -174,8 +174,13 @@
     <string name="label_auto_lock_timeout">लॉक कालावधी: %1$d मिनिटे</string>
     <string name="action_regenerate_recovery_key">नवीन रिकव्हरी की तयार करा</string>
     <string name="security_encryption_info">पासवर्ड PBKDF2-HMAC-SHA256 ने हॅश केले जातात आणि सत्र की Android Keystore मध्ये सुरक्षित असतात.</string>
-    <string name="backup_placeholder_note">टप्पा १ मध्ये सर्व डेटा स्थानिक Room डेटाबेसमध्ये सुरक्षितपणे जतन केला जातो. स्वयंचलित Google Drive व Firebase क्लाउड बॅकअप पुढील टप्प्यात उपलब्ध होईल.</string>
-    <string name="app_info_architecture">सिंगल-ओनर ऑफलाईन-फर्स्ट आर्किटेक्चर (Room + Keystore)</string>
+    <string name="backup_placeholder_note">सर्व डेटा स्थानिक Room डेटाबेसमध्ये सुरक्षितपणे जतन केला जातो आणि AES-256-GCM बॅकअप मॉड्यूलमधून Google Drive, Firebase किंवा स्थानिक स्टोरेजमध्ये घेता येतो.</string>
+    <string name="app_info_architecture">सिंगल-ओनर ऑफलाईन-फर्स्ट आर्किटेक्चर (Room + Android Keystore + AES-256-GCM)</string>
+    <string name="about_version_label">आवृत्ती: %1$s (Build %2$d)</string>
+    <string name="about_modules_summary">दूध उत्पादक, गाय/म्हैस संकलन, Fat+SNF दर पत्रक, खातेवही, पेमेंट व अॅडव्हान्स, PDF पावती व WhatsApp/SMS शेअरिंग, अहवाल, एनक्रिप्टेड बॅकअप, ऑडिट इतिहास, रिसायकल बिन आणि ऑफलाईन सिंक.</string>
+    <string name="about_contact_header">संपर्क व सहाय्य</string>
+    <string name="about_support_email">सपोर्ट ईमेल: %1$s</string>
+    <string name="about_dairy_contact_line">डेअरी संपर्क: %1$s (%2$s)</string>
 
     <!-- Phase 2: Customer / Milk Producer Management -->
     <string name="customers_title">दूध उत्पादक</string>
@@ -330,7 +335,7 @@
     <string name="rate_chart_unavailable">दर पत्रक उपलब्ध नाही</string>
     <string name="rate_status_pending">दर प्रलंबित</string>
     <string name="rate_status_calculated">दर निश्चित</string>
-    <string name="rate_pending_info_note">दर पत्रक सेट नसल्यामुळे ही नोंद दर प्रलंबित स्थितीत सेव्ह होईल. फेज ४ मध्ये दर पत्रक जोडल्यानंतर दर व रक्कम निश्चित होईल.</string>
+    <string name="rate_pending_info_note">सध्या या संकलन तारखेसाठी किंवा फॅट/SNF साठी सक्रिय दर पत्रक उपलब्ध नाही. दर पत्रक सेट केल्यानंतर प्रलंबित दर विभागातून गणना करता येईल.</string>
     <string name="rate_confirmed_note">दर पत्रकानुसार गणना पूर्ण</string>
 
     <string name="collection_customer_search_hint">ग्राहक आयडी, नाव, मोबाईल किंवा गाव शोधा...</string>
@@ -383,4 +388,767 @@
     <string name="label_max_snf_limit">कमाल SNF मर्यादा (ऐच्छिक)</string>
     <string name="err_invalid_limit_range">किमान मूल्य कमाल मूल्यापेक्षा जास्त असू शकत नाही</string>
     <string name="msg_collection_rules_saved">संकलन नियम यशस्वीरित्या जतन झाले</string>
+
+    <!-- Phase 4: Fat + SNF Rate Chart Management -->
+    <string name="rate_dashboard_title">दर पत्रक व्यवस्थापन</string>
+    <string name="rate_cow_chart_title">गाय दूध दरपत्रक</string>
+    <string name="rate_buffalo_chart_title">म्हैस दूध दरपत्रक</string>
+    <string name="rate_entry_add_title">नवीन दर नोंद</string>
+    <string name="rate_entry_edit_title">दर नोंद संपादन</string>
+    <string name="rate_history_title">दर पत्रक इतिहास व ऑडिट</string>
+    <string name="rate_preview_title">दर पत्रक पूर्वावलोकन व तपासणी</string>
+    <string name="pending_rates_title">प्रलंबित दर नोंदी</string>
+
+    <string name="action_create_rate_chart">नवीन दर पत्रक</string>
+    <string name="action_edit_chart_details">तक्ता माहिती बदला</string>
+    <string name="action_add_rate_entry">दर नोंद जोडा</string>
+    <string name="action_activate_chart">दर पत्रक सक्रिय करा</string>
+    <string name="action_deactivate_chart">दर पत्रक निष्क्रिय करा</string>
+    <string name="action_create_new_version">नवीन आवृत्ती तयार करा</string>
+    <string name="action_preview_rates">दर तपासा / पूर्वावलोकन</string>
+    <string name="action_view_rate_history">दर इतिहास पहा</string>
+    <string name="action_open_pending_rates">प्रलंबित नोंदी पहा</string>
+    <string name="action_preview_recalculate">निवडलेल्या नोंदींची पुनर्गणना करा</string>
+    <string name="action_confirm_apply_rates">निश्चित करून लागू करा</string>
+    <string name="action_select_all_eligible">सर्व पात्र निवडा</string>
+    <string name="action_clear_selection">निवड काढा</string>
+
+    <string name="label_chart_name">दर पत्रकाचे नाव *</string>
+    <string name="label_effective_from">लागू दिनांक (पासून) *</string>
+    <string name="label_effective_to">अंतिम दिनांक (ऐच्छिक)</string>
+    <string name="label_ongoing">सुरू (अंतिम तारीख नाही)</string>
+    <string name="label_chart_version">आवृत्ती</string>
+    <string name="label_chart_remarks">शेरा (ऐच्छिक)</string>
+    <string name="label_entry_mode">दर प्रकार रचना *</string>
+    <string name="rate_mode_exact">अचूक मूल्य (Exact Fat + SNF)</string>
+    <string name="rate_mode_slab">स्लॅब रेंज (Fat व SNF मर्यादा)</string>
+    <string name="label_fat_value">फॅट मूल्य *</string>
+    <string name="label_snf_value">SNF मूल्य *</string>
+    <string name="label_fat_min">किमान फॅट *</string>
+    <string name="label_fat_max">कमाल फॅट *</string>
+    <string name="label_snf_min">किमान SNF *</string>
+    <string name="label_snf_max">कमाल SNF *</string>
+    <string name="label_rate_rupees">दर प्रति लिटर (₹) *</string>
+    <string name="label_active_entries_count">सक्रिय नोंदी: %1$d</string>
+    <string name="label_total_entries_count">एकूण नोंदी: %1$d</string>
+    <string name="label_active_chart_badge">सक्रिय तक्ता</string>
+    <string name="label_draft_chart_badge">मसुदा</string>
+    <string name="label_inactive_chart_badge">निष्क्रिय</string>
+    <string name="label_archived_chart_badge">संग्रहित (ऐतिहासिक)</string>
+    <string name="label_locked_used_badge">संकलनात वापरलेले (लॉक)</string>
+    <string name="label_rate_chart_version_short">दर तक्ता आवृत्ती</string>
+    <string name="label_pending_reason">प्रलंबित कारण</string>
+    <string name="label_old_status">जुनी स्थिती</string>
+    <string name="label_new_rate">नवीन दर</string>
+    <string name="label_new_total_amount">नवीन एकूण रक्कम</string>
+    <string name="label_applicable_chart">लागू दर पत्रक</string>
+    <string name="label_changed_by">बदल करणारे</string>
+
+    <string name="rate_status_active_entry">सक्रिय</string>
+    <string name="rate_status_inactive_entry">निष्क्रिय</string>
+    <string name="rate_chart_none_active">सध्या कोणताही सक्रिय दर तक्ता नाही</string>
+    <string name="rate_chart_empty_title">दर पत्रके अद्याप तयार केलेली नाहीत</string>
+    <string name="rate_chart_empty_desc">मालकाच्या वास्तविक दर धोरणानुसार नवीन दर पत्रक तयार करण्यासाठी + बटणावर क्लिक करा. कोणतेही बनावट दर आधीपासून भरलेले नाहीत.</string>
+    <string name="rate_entries_empty_title">या दर तक्त्यात अद्याप नोंदी नाहीत</string>
+    <string name="rate_entries_empty_desc">अचूक Fat + SNF किंवा स्लॅब रेंज दर जोडण्यासाठी "दर नोंद जोडा" वर क्लिक करा.</string>
+    <string name="rate_locked_info_banner">हा दर तक्ता दूध संकलनात वापरला गेला आहे किंवा सक्रिय आहे, त्यामुळे जुन्या नोंदी थेट बदलता येणार नाहीत. बदलासाठी नवीन आवृत्ती तयार करा.</string>
+    <string name="rate_search_hint">Fat, SNF किंवा दर शोधा...</string>
+
+    <string name="pending_reason_unconfigured">दर पत्रक उपलब्ध नाही (कोणताही दर तक्ता सेट नाही)</string>
+    <string name="pending_reason_no_active_chart">या तारखेसाठी सक्रिय दर पत्रक उपलब्ध नाही</string>
+    <string name="pending_reason_no_matching_entry">दिलेल्या फॅट व SNF साठी दर नोंद आढळली नाही</string>
+    <string name="pending_reason_ambiguous">दर पत्रक रचनेत त्रुटी: एकापेक्षा जास्त दर जुळत आहेत. कृपया दर पत्रक दुरुस्त करा.</string>
+    <string name="rate_ready_to_apply_label">दर लागू करण्यास तयार: %1$s (%2$s)</string>
+
+    <string name="pending_rates_empty_title">कोणत्याही प्रलंबित दर नोंदी नाहीत</string>
+    <string name="pending_rates_empty_desc">सर्व दूध संकलन नोंदींचे दर आधीच निश्चित झाले आहेत.</string>
+    <string name="pending_recalc_confirm_title">प्रलंबित दर लागू करण्याची पुष्टी</string>
+    <string name="pending_recalc_confirm_desc">निवडलेल्या %1$d प्रलंबित नोंदींवर खालील दर लागू केले जातील. आधीच निश्चित झालेल्या जुन्या नोंदी बदलल्या जाणार नाहीत.</string>
+    <string name="msg_recalc_success">%1$d प्रलंबित नोंदींवर दर यशस्वीरित्या लागू झाला</string>
+
+    <string name="confirm_activate_chart_title">दर पत्रक सक्रिय करायचे का?</string>
+    <string name="confirm_activate_chart_message">हा दर तक्ता %1$s पासून लागू होईल आणि संबंधित दूध प्रकारासाठी स्वयंचलित दर गणनेत वापरला जाईल.</string>
+    <string name="confirm_deactivate_chart_title">दर पत्रक निष्क्रिय करायचे का?</string>
+    <string name="confirm_deactivate_chart_message">निष्क्रिय केल्यास नवीन संकलनासाठी हा तक्ता वापरला जाणार नाही; आधीच्या जुन्या संकलन नोंदी पूर्णपणे सुरक्षित राहतील.</string>
+    <string name="dialog_new_version_title">नवीन दर पत्रक आवृत्ती तयार करा</string>
+    <string name="dialog_new_version_desc">मागील आवृत्ती जशीच्या तशी सुरक्षित राहील आणि तिच्या नोंदींसह नवीन मसुदा आवृत्ती तयार होईल.</string>
+
+    <string name="section_rate_charts_list">दर पत्रके</string>
+    <string name="section_rate_entries_list">दर पत्रक नोंदी</string>
+    <string name="section_rate_audit_history">दर बदल व ऑडिट इतिहास</string>
+    <string name="section_rate_table_preview">सक्रिय दर पत्रक नोंदी तक्ता</string>
+    <string name="rate_preview_enter_hint">तपासणीसाठी Fat आणि SNF मूल्ये भरा</string>
+    <string name="rate_preview_liters_optional">चाचणी लिटर (ऐच्छिक)</string>
+    <string name="rate_audit_empty">दर बदल इतिहास अद्याप उपलब्ध नाही.</string>
+
+    <!-- Phase 4 Validation Errors & Messages -->
+    <string name="err_rate_chart_name_required">कृपया दर पत्रकाचे नाव प्रविष्ट करा</string>
+    <string name="err_rate_invalid_milk_type">कृपया गाय किंवा म्हैस हा वैध दूध प्रकार निवडा</string>
+    <string name="err_rate_invalid_effective_from">कृपया वैध लागू दिनांक निवडा</string>
+    <string name="err_rate_invalid_effective_to">कृपया वैध अंतिम दिनांक निवडा</string>
+    <string name="err_rate_effective_to_before_from">अंतिम दिनांक लागू दिनांकापेक्षा आधी असू शकत नाही</string>
+    <string name="err_rate_overlapping_active_chart">याच दूध प्रकारासाठी आणि तारखांसाठी दुसरे सक्रिय दर पत्रक आधीच लागू आहे</string>
+    <string name="err_rate_chart_not_found">दर पत्रक आढळले नाही</string>
+    <string name="err_rate_chart_locked">हा दर तक्ता वापरलेला किंवा सक्रिय आहे. बदलासाठी नवीन आवृत्ती तयार करा.</string>
+    <string name="err_rate_chart_no_active_entries">सक्रिय करण्यासाठी तक्त्यात किमान एक सक्रिय दर नोंद असणे आवश्यक आहे</string>
+    <string name="err_rate_chart_ambiguous_entries">या तक्त्यात एकमेकांशी जुळणाऱ्या किंवा संदिग्ध दर नोंदी आहेत. कृपया त्या दुरुस्त करा.</string>
+    <string name="err_rate_entry_not_found">दर नोंद आढळली नाही</string>
+    <string name="err_rate_invalid_fat">कृपया वैध फॅट मूल्य प्रविष्ट करा</string>
+    <string name="err_rate_negative_fat">फॅट मूल्य ऋण (negative) असू शकत नाही</string>
+    <string name="err_rate_invalid_fat_range">किमान फॅट मूल्य कमाल फॅट मूल्यापेक्षा जास्त असू शकत नाही</string>
+    <string name="err_rate_invalid_snf">कृपया वैध SNF मूल्य प्रविष्ट करा</string>
+    <string name="err_rate_negative_snf">SNF मूल्य ऋण (negative) असू शकत नाही</string>
+    <string name="err_rate_invalid_snf_range">किमान SNF मूल्य कमाल SNF मूल्यापेक्षा जास्त असू शकत नाही</string>
+    <string name="err_rate_invalid_value">कृपया वैध दर प्रति लिटर प्रविष्ट करा</string>
+    <string name="err_rate_negative_or_zero">दर प्रति लिटर ० पेक्षा जास्त असणे आवश्यक आहे (शून्य किंवा ऋण दर चालणार नाही)</string>
+    <string name="err_rate_duplicate_entry">या तक्त्यात ही Fat आणि SNF दर नोंद आधीच उपलब्ध आहे</string>
+    <string name="err_rate_overlapping_range">नवीन दर रेंज आधीच्या सक्रिय स्लॅब किंवा नोंदीशी आच्छादित (overlap) होत आहे</string>
+    <string name="err_rate_nothing_selected">कृपया पुनर्गणनेसाठी किमान एक पात्र प्रलंबित नोंद निवडा</string>
+    <string name="err_rate_ambiguous_for_pending">निवडलेल्या नोंदीसाठी संदिग्ध दर आढळले आहेत. कृपया आधी दर पत्रक दुरुस्त करा.</string>
+
+    <string name="msg_rate_chart_created">दर पत्रक यशस्वीरित्या तयार झाले</string>
+    <string name="msg_rate_chart_updated">दर पत्रक माहिती अद्ययावत झाली</string>
+    <string name="msg_rate_chart_activated">दर पत्रक सक्रिय केले</string>
+    <string name="msg_rate_chart_deactivated">दर पत्रक निष्क्रिय केले</string>
+    <string name="msg_rate_version_created">नवीन दर पत्रक आवृत्ती तयार झाली</string>
+    <string name="msg_rate_entry_saved">दर नोंद यशस्वीरित्या सेव्ह झाली</string>
+
+    <!-- Phase 5: Customer Ledger, Payment & Advance Management -->
+    <string name="ledger_list_title">ग्राहक खातेवही व बिल</string>
+    <string name="ledger_detail_title">ग्राहक खाते तपशील</string>
+    <string name="ledger_monthly_title">मासिक व दिनांकनिहाय सारांश</string>
+    <string name="ledger_statement_title">ग्राहक आर्थिक विवरणपत्र</string>
+    <string name="payment_entry_title">पेमेंट नोंदवा</string>
+    <string name="payment_history_title">पेमेंट इतिहास</string>
+    <string name="advance_entry_title">नवीन अॅडव्हान्स द्या</string>
+    <string name="advance_history_title">अॅडव्हान्स व समायोजन</string>
+
+    <string name="ledger_search_hint">नाव, कोड किंवा मोबाईलने शोधा...</string>
+    <string name="filter_village_all">सर्व गावे</string>
+    <string name="filter_balance_all">सर्व खाती</string>
+    <string name="filter_balance_outstanding">थकबाकी असलेले</string>
+    <string name="filter_balance_advance">अॅडव्हान्स असलेले</string>
+    <string name="filter_date_all">सर्व व्यवहार</string>
+    <string name="filter_date_today">आज</string>
+    <string name="filter_date_this_week">हा आठवडा</string>
+    <string name="filter_date_this_month">हा महिना</string>
+    <string name="filter_date_previous_month">मागील महिना</string>
+    <string name="filter_date_custom">कस्टम दिनांक</string>
+
+    <string name="label_total_milk_bill">एकूण दूध बिल</string>
+    <string name="label_total_payments">एकूण पेमेंट</string>
+    <string name="label_outstanding_balance">देय थकबाकी</string>
+    <string name="label_current_account_balance">चालू खाते शिल्लक</string>
+    <string name="label_pending_rate_amount">प्रलंबित दर रक्कम</string>
+    <string name="label_pending_entries_note">%1$d नोंदींचा दर प्रलंबित (%2$.2f लि.)</string>
+    <string name="label_opening_balance">प्रारंभिक शिल्लक</string>
+    <string name="label_total_advance_given">एकूण दिलेला अॅडव्हान्स</string>
+    <string name="label_total_advance_adjusted">अॅडव्हान्स समायोजन</string>
+    <string name="label_total_advance_returned">अॅडव्हान्स परत</string>
+    <string name="label_remaining_advance">शिल्लक अॅडव्हान्स</string>
+    <string name="label_net_after_advance">अॅडव्हान्स वजा करता निव्वळ देय</string>
+    <string name="label_manual_adjustments">मॅन्युअल समायोजने</string>
+    <string name="label_ledger_start_date">खाते सुरू दिनांक</string>
+    <string name="label_last_tx_date">शेवटचा व्यवहार</string>
+
+    <string name="label_credit_short">जमा (+)</string>
+    <string name="label_debit_short">नावे (-)</string>
+    <string name="label_running_balance">चालू शिल्लक</string>
+    <string name="label_advance_balance_short">अॅडव्हान्स शिल्लक</string>
+    <string name="label_reference_no">संदर्भ / ट्रान्झॅक्शन क्र.</string>
+    <string name="label_reference_optional">ट्रान्झॅक्शन आयडी / संदर्भ क्र. (ऐच्छिक)</string>
+    <string name="label_purpose_optional">उद्देश (ऐच्छिक)</string>
+    <string name="label_remarks_optional">शेरा / टीप (ऐच्छिक)</string>
+    <string name="label_reason_required">कारण (आवश्यक)</string>
+
+    <string name="tx_type_milk_earning">दूध जमा</string>
+    <string name="tx_type_payment">पेमेंट</string>
+    <string name="tx_type_advance_given">अॅडव्हान्स दिला</string>
+    <string name="tx_type_advance_adjustment">अॅडव्हान्स समायोजन</string>
+    <string name="tx_type_advance_repayment">अॅडव्हान्स परत</string>
+    <string name="tx_type_manual_credit">जमा समायोजन</string>
+    <string name="tx_type_manual_debit">नावे समायोजन</string>
+    <string name="tx_type_opening_balance">प्रारंभिक शिल्लक</string>
+    <string name="tx_type_feed_dues">पशुखाद्य बाकी (स्वतंत्र)</string>
+    <string name="tx_type_feed_adjustment">पशुखाद्य समायोजन</string>
+    <string name="tx_type_reversal">उलट नोंद (Reversal)</string>
+
+    <string name="tx_status_posted">नोंदवलेले</string>
+    <string name="tx_status_reversed">रद्द / उलटवलेले</string>
+    <string name="tx_status_corrected">दुरुस्त केलेले</string>
+
+    <string name="payment_type_label">पेमेंट प्रकार</string>
+    <string name="payment_type_regular">नियमित पेमेंट</string>
+    <string name="payment_type_bill_settlement">बिल सेटलमेंट</string>
+    <string name="payment_type_advance_return">अॅडव्हान्स परत / समायोजन</string>
+
+    <string name="payment_mode_label">पेमेंट पद्धत</string>
+    <string name="payment_mode_cash">रोख (Cash)</string>
+    <string name="payment_mode_phonepe">PhonePe</string>
+    <string name="payment_mode_google_pay">Google Pay</string>
+    <string name="payment_mode_paytm">Paytm</string>
+    <string name="payment_mode_upi">UPI</string>
+    <string name="payment_mode_bank">बँक ट्रान्सफर</string>
+    <string name="payment_mode_other">इतर</string>
+
+    <string name="payment_manual_note">हे डिजिटल पेमेंट गेटवे नाही; मालकाने केलेली प्रत्यक्ष नोंद येथे जतन केली जाते.</string>
+    <string name="payment_date_label">पेमेंट दिनांक</string>
+    <string name="payment_amount_label">पेमेंट रक्कम (₹)</string>
+    <string name="select_customer_label">ग्राहक निवडा</string>
+
+    <string name="advance_date_label">अॅडव्हान्स दिनांक</string>
+    <string name="advance_amount_label">अॅडव्हान्स रक्कम (₹)</string>
+    <string name="advance_original_label">मूळ रक्कम</string>
+    <string name="advance_remaining_label">शिल्लक रक्कम</string>
+    <string name="advance_status_active">सक्रिय</string>
+    <string name="advance_status_partial">अंशतः समायोजित</string>
+    <string name="advance_status_full">पूर्ण समायोजित</string>
+    <string name="advance_status_closed">बंद</string>
+
+    <string name="action_record_payment">पेमेंट नोंदवा</string>
+    <string name="action_give_advance">अॅडव्हान्स द्या</string>
+    <string name="action_manage_advance">अॅडव्हान्स पहा</string>
+    <string name="action_adjust_advance">समायोजित करा</string>
+    <string name="action_close_advance">अॅडव्हान्स बंद करा</string>
+    <string name="action_manual_adjustment">मॅन्युअल समायोजन</string>
+    <string name="action_view_statement">आर्थिक विवरणपत्र</string>
+    <string name="action_monthly_summary">मासिक सारांश</string>
+    <string name="action_payment_history">पेमेंट इतिहास</string>
+    <string name="action_reverse_tx">नोंद उलटवा</string>
+    <string name="action_correct_tx">दुरुस्त करा</string>
+
+    <string name="adj_type_credit">जमा वाढवा (Credit +)</string>
+    <string name="adj_type_debit">देय कमी करा (Debit -)</string>
+    <string name="adj_type_opening">प्रारंभिक शिल्लक नोंदवा</string>
+
+    <string name="confirm_payment_title">पेमेंट नोंदीची पुष्टी करा</string>
+    <string name="confirm_payment_message">ग्राहक: %1$s\nरक्कम: %2$s (%3$s)\nतारीख: %4$s\nही पेमेंट नोंद जतन करायची का?</string>
+    <string name="confirm_overpayment_title">अतिरिक्त पेमेंट पुष्टी</string>
+    <string name="confirm_overpayment_message">नोंदवलेली रक्कम सध्याच्या देय बिलापेक्षा जास्त आहे आणि खाते शिल्लक ऋण होईल. तरीही पुढे जायचे का?</string>
+
+    <string name="confirm_advance_title">अॅडव्हान्स नोंदीची पुष्टी</string>
+    <string name="confirm_advance_message">ग्राहक: %1$s\nअॅडव्हान्स रक्कम: %2$s (%3$s)\nतारीख: %4$s\nहा अॅडव्हान्स जतन करायचा का?</string>
+    <string name="confirm_adjust_advance_title">अॅडव्हान्स समायोजन पुष्टी</string>
+    <string name="confirm_adjust_advance_message">शिल्लक अॅडव्हान्समधून %1$s रक्कम दूध बिलातून समायोजित केली जाईल. पुढे जायचे का?</string>
+    <string name="confirm_over_payable_adjust_message">समायोजन रक्कम सध्याच्या दूध देय रकमेपेक्षा जास्त आहे. तरीही अॅडव्हान्स समायोजित करायचा का?</string>
+    <string name="confirm_close_advance_title">अॅडव्हान्स खाते बंद करायचे का?</string>
+    <string name="confirm_close_advance_message">हा अॅडव्हान्स बंद केल्यास पुढील समायोजन थांबेल, पण सर्व इतिहास सुरक्षित राहील.</string>
+
+    <string name="confirm_manual_adj_title">खाते समायोजन पुष्टी</string>
+    <string name="confirm_manual_adj_message">%1$s साठी %2$s चे मॅन्युअल समायोजन जतन करायचे का?</string>
+    <string name="confirm_reverse_tx_title">व्यवहार उलटवायचा का (Reversal)?</string>
+    <string name="confirm_reverse_tx_message">मूळ नोंद हटवली जाणार नाही; तिच्यासाठी विरुद्ध उलट नोंद व ऑडिट इतिहास तयार होईल.</string>
+
+    <string name="section_transactions_ledger">व्यवहार खातेवही</string>
+    <string name="section_ledger_audit_trail">खातेवही ऑडिट इतिहास</string>
+    <string name="section_advance_adjustments_history">अॅडव्हान्स समायोजन इतिहास</string>
+    <string name="section_monthly_customer_breakdown">ग्राहकनिहाय सारांश</string>
+    <string name="statement_phase6_ready_note">Phase 6 PDF निर्यात सज्ज: वरील सर्व अचूक आकडेवारी PDF पावती व स्टेटमेंटसाठी उपलब्ध आहे.</string>
+    <string name="feed_module_separate_note">पशुखाद्य (Animal Feed) देय स्वतंत्र ठेवण्यात आले आहे; मालकाच्या संमतीशिवाय ते दूध बिलातून आपोआप वजा केले जात नाही.</string>
+
+    <string name="ledger_empty_customers">शोध व फिल्टरनुसार कोणतेही ग्राहक खाते आढळले नाही.</string>
+    <string name="ledger_empty_transactions">या कालावधीत कोणतेही व्यवहार नोंदवलेले नाहीत.</string>
+    <string name="advance_empty_list">कोणत्याही अॅडव्हान्स नोंदी उपलब्ध नाहीत.</string>
+    <string name="payments_empty_list">अद्याप कोणतेही पेमेंट नोंदवलेले नाही.</string>
+
+    <!-- Phase 5 Validation Errors & Success Messages -->
+    <string name="err_ledger_customer_required">कृपया ग्राहक निवडा</string>
+    <string name="err_ledger_customer_not_found">ग्राहक खाते आढळले नाही</string>
+    <string name="err_ledger_invalid_amount">कृपया वैध रक्कम प्रविष्ट करा</string>
+    <string name="err_ledger_amount_positive">रक्कम शून्यापेक्षा जास्त असणे आवश्यक आहे</string>
+    <string name="err_ledger_invalid_date">कृपया वैध दिनांक निवडा</string>
+    <string name="err_ledger_future_date">भविष्यातील दिनांक वापरता येणार नाही</string>
+    <string name="err_ledger_invalid_date_range">प्रारंभ दिनांक अंतिम दिनांकापेक्षा मोठा असू शकत नाही</string>
+    <string name="err_ledger_payment_mode_required">कृपया पेमेंट पद्धत निवडा</string>
+    <string name="err_ledger_duplicate_payment">हाच पेमेंट व्यवहार काही क्षणांपूर्वी नोंदवला गेला आहे</string>
+    <string name="err_ledger_no_active_advance">परतफेडीसाठी ग्राहकाकडे कोणताही सक्रिय अॅडव्हान्स शिल्लक नाही</string>
+    <string name="err_ledger_return_exceeds_advance">परतफेड रक्कम शिल्लक अॅडव्हान्सपेक्षा जास्त असू शकत नाही</string>
+    <string name="err_ledger_advance_not_found">अॅडव्हान्स नोंद आढळली नाही</string>
+    <string name="err_ledger_advance_closed">हा अॅडव्हान्स आधीच बंद केलेला आहे</string>
+    <string name="err_ledger_adjust_exceeds_advance">समायोजन रक्कम शिल्लक अॅडव्हान्सपेक्षा जास्त असू शकत नाही</string>
+    <string name="err_ledger_reason_required">कृपया स्पष्ट कारण प्रविष्ट करा</string>
+    <string name="err_ledger_tx_not_found">व्यवहार नोंद आढळली नाही</string>
+    <string name="err_ledger_tx_already_reversed">हा व्यवहार आधीच उलटवला (reversed) गेला आहे</string>
+    <string name="err_ledger_cannot_reverse_milk">दूध संकलनाची रक्कम थेट उलटवता येत नाही; कृपया दूध संकलन नोंदीतून दुरुस्त करा</string>
+    <string name="err_ledger_advance_has_adjustments">समायोजन झालेला अॅडव्हान्स थेट उलटवता येत नाही</string>
+    <string name="err_database_generic">डेटाबेस त्रुटी आली. कृपया पुन्हा प्रयत्न करा.</string>
+
+    <string name="msg_payment_saved">पेमेंट यशस्वीरित्या नोंदवले गेले</string>
+    <string name="msg_advance_saved">अॅडव्हान्स यशस्वीरित्या नोंदवला गेला</string>
+    <string name="msg_advance_adjusted">अॅडव्हान्स यशस्वीरित्या समायोजित झाला</string>
+    <string name="msg_advance_closed">अॅडव्हान्स बंद केला गेला</string>
+    <string name="msg_manual_adjustment_saved">मॅन्युअल खाते समायोजन सेव्ह झाले</string>
+    <string name="msg_transaction_reversed">व्यवहार यशस्वीरित्या उलटवला (reversed) गेला</string>
+    <string name="msg_transaction_corrected">व्यवहाराची दुरुस्ती जतन झाली</string>
+
+    <!-- Phase 6: WhatsApp, SMS, PDF Receipts & Monthly Statements -->
+    <string name="title_receipt_history">पावती व स्टेटमेंट इतिहास</string>
+    <string name="title_pdf_preview">PDF पावती पूर्वावलोकन</string>
+    <string name="title_message_share_preview">मेसेज शेअर पूर्वावलोकन</string>
+    <string name="title_monthly_statement_generator">मासिक ग्राहक स्टेटमेंट PDF</string>
+    <string name="subtitle_phase6_quick_hub">पावत्या, WhatsApp, SMS व मासिक स्टेटमेंट</string>
+
+    <string name="action_receipt_history">पावती इतिहास</string>
+    <string name="action_monthly_statement_pdf">मासिक स्टेटमेंट PDF</string>
+    <string name="action_generate_receipt_pdf">पावती PDF</string>
+    <string name="action_generate_statement_pdf">स्टेटमेंट PDF तयार करा</string>
+    <string name="action_generate_monthly_pdf">मासिक स्टेटमेंट PDF तयार करा</string>
+    <string name="action_share_sms">SMS पाठवा</string>
+    <string name="action_share_pdf">PDF शेअर करा</string>
+    <string name="action_share_via_chooser">इतर अॅपद्वारे शेअर (Sharesheet)</string>
+    <string name="action_save_pdf">PDF जतन करा</string>
+    <string name="action_print_pdf">प्रिंट करा</string>
+    <string name="action_regenerate_pdf">पुन्हा तयार करा</string>
+    <string name="action_preview_pdf">PDF पहा</string>
+    <string name="action_share_summary">सारांश शेअर</string>
+    <string name="action_load_monthly_data">मासिक तपशील पहा</string>
+
+    <string name="receipt_type_all">सर्व प्रकार</string>
+    <string name="receipt_type_milk">दूध संकलन पावती</string>
+    <string name="receipt_type_payment">पेमेंट पावती</string>
+    <string name="receipt_type_advance">अॅडव्हान्स पावती</string>
+    <string name="receipt_type_ledger_statement">खातेवही स्टेटमेंट</string>
+    <string name="receipt_type_monthly_statement">मासिक स्टेटमेंट</string>
+
+    <string name="receipt_status_generated">तयार केली</string>
+    <string name="receipt_status_saved">जतन केली</string>
+    <string name="receipt_status_shared">शेअर सुरू केली</string>
+    <string name="receipt_status_regenerated">पुन्हा तयार</string>
+
+    <string name="label_receipt_number">पावती क्र.</string>
+    <string name="label_generated_at">निर्मिती वेळ</string>
+    <string name="label_file_name">फाईल नाव</string>
+    <string name="label_recipient_mobile">ग्राहक मोबाईल क्रमांक</string>
+    <string name="label_message_language">मेसेज भाषा</string>
+    <string name="label_editable_message">पाठवण्यापूर्वी मेसेज तपासा / संपादित करा</string>
+    <string name="label_sms_short_preview">SMS संक्षिप्त मसुदा</string>
+    <string name="label_select_month">महिना निवडा</string>
+    <string name="label_select_year">वर्ष निवडा</string>
+    <string name="label_search_receipts">पावती क्र., ग्राहक नाव किंवा कोड शोधा</string>
+    <string name="label_page_count_format">%1$d पाने</string>
+
+    <string name="label_morning_cow">सकाळ गाय संकलन</string>
+    <string name="label_evening_cow">संध्याकाळ गाय संकलन</string>
+    <string name="label_morning_buffalo">सकाळ म्हैस संकलन</string>
+    <string name="label_evening_buffalo">संध्याकाळ म्हैस संकलन</string>
+    <string name="label_total_cow_liters">एकूण गाय लिटर</string>
+    <string name="label_total_buffalo_liters">एकूण म्हैस लिटर</string>
+    <string name="label_total_milk_liters">एकूण दूध लिटर</string>
+    <string name="label_confirmed_milk_bill">निश्चित दूध बिल</string>
+
+    <string name="share_safety_disclosure_title">महत्त्वाची सूचना (WhatsApp / SMS)</string>
+    <string name="share_safety_disclosure_body">• खालील बटणावर क्लिक केल्यास WhatsApp किंवा SMS अॅप फक्त तयार मेसेजसह उघडेल.\n• मालकाने स्वतः तपासून मेसेज पाठवावा; अॅप आपोआप किंवा लपून मेसेज पाठवत नाही.\n• SMS साठी नेटवर्क/ऑपरेटर शुल्क लागू होऊ शकते.\n• भविष्यात मोठ्या प्रमाणात स्वयंचलित मेसेजिंगसाठी अधिकृत WhatsApp Business Platform आवश्यक असते.</string>
+    <string name="receipt_empty_history">अद्याप कोणतीही पावती किंवा स्टेटमेंट PDF तयार केलेले नाही.</string>
+    <string name="pdf_render_unavailable">PDF फाईल पूर्वावलोकन लोड होऊ शकले नाही. तुम्ही पुन्हा तयार करा किंवा शेअर वापरू शकता.</string>
+    <string name="pdf_generating_label">PDF पावती तयार होत आहे…</string>
+
+    <string name="err_receipt_customer_not_found">ग्राहक खाते आढळले नाही</string>
+    <string name="err_receipt_collection_not_found">दूध संकलन नोंद आढळली नाही</string>
+    <string name="err_receipt_payment_not_found">पेमेंट व्यवहार नोंद आढळली नाही</string>
+    <string name="err_receipt_advance_not_found">अॅडव्हान्स नोंद आढळली नाही</string>
+    <string name="err_receipt_not_found">पावती नोंद आढळली नाही</string>
+    <string name="err_receipt_file_missing">PDF फाईल उपलब्ध नाही; कृपया पुन्हा तयार करा</string>
+    <string name="err_receipt_pdf_failed">PDF तयार करताना त्रुटी आली</string>
+    <string name="err_receipt_save_failed">PDF डिव्हाइसवर जतन करताना त्रुटी आली</string>
+    <string name="err_receipt_invalid_month_year">कृपया वैध महिना आणि वर्ष निवडा</string>
+
+    <string name="msg_receipt_generated">पावती PDF तयार झाली</string>
+    <string name="msg_receipt_regenerated">पावती PDF अद्ययावत डेटावरून पुन्हा तयार झाली</string>
+    <string name="msg_receipt_saved_copy">PDF फाईल यशस्वीरित्या जतन केली</string>
+    <string name="msg_share_opened">शेअर करण्यासाठी निवडलेले अॅप उघडले आहे — कृपया स्वतः तपासून पाठवा</string>
+    <string name="msg_print_opened">प्रिंट पूर्वावलोकन उघडले आहे</string>
+    <string name="msg_share_open_failed">शेअर किंवा प्रिंट अॅप उघडता आले नाही</string>
+
+    <!-- Phase 7: Reports & Analytics -->
+    <string name="p7_reports_dashboard_title">रिपोर्ट आणि विश्लेषण</string>
+    <string name="p7_reports_dashboard_subtitle">वास्तविक नोंदींवर आधारित अचूक दूध व आर्थिक अहवाल</string>
+    <string name="p7_cat_daily">दैनिक अहवाल</string>
+    <string name="p7_cat_daily_sub">दिनांक, सत्र व गाय/म्हैस संकलन</string>
+    <string name="p7_cat_monthly">मासिक अहवाल</string>
+    <string name="p7_cat_monthly_sub">महिना व दिनांकनिहाय सारांश</string>
+    <string name="p7_cat_yearly">वार्षिक अहवाल</string>
+    <string name="p7_cat_yearly_sub">महिना तुलना व चार्ट</string>
+    <string name="p7_cat_customer">ग्राहकनिहाय अहवाल</string>
+    <string name="p7_cat_customer_sub">खाते, पेमेंट व स्वतंत्र थकबाकी</string>
+    <string name="p7_cat_cow">गाय दूध अहवाल</string>
+    <string name="p7_cat_cow_sub">गाय लिटर, सरासरी Fat/SNF</string>
+    <string name="p7_cat_buffalo">म्हैस दूध अहवाल</string>
+    <string name="p7_cat_buffalo_sub">म्हैस लिटर, सरासरी Fat/SNF</string>
+    <string name="p7_cat_morning">सकाळ संकलन अहवाल</string>
+    <string name="p7_cat_morning_sub">सकाळच्या सत्रातील सर्व संकलन</string>
+    <string name="p7_cat_evening">संध्याकाळ संकलन अहवाल</string>
+    <string name="p7_cat_evening_sub">संध्याकाळच्या सत्रातील सर्व संकलन</string>
+    <string name="p7_cat_payment">पेमेंट अहवाल</string>
+    <string name="p7_cat_payment_sub">माध्यम व दिनांकनिहाय पेमेंट</string>
+    <string name="p7_cat_advance">अॅडव्हान्स अहवाल</string>
+    <string name="p7_cat_advance_sub">दिलेला, समायोजित व शिल्लक</string>
+    <string name="p7_cat_outstanding">थकबाकी अहवाल</string>
+    <string name="p7_cat_outstanding_sub">दूध देय व अॅडव्हान्स स्वतंत्र</string>
+    <string name="p7_cat_financial">आर्थिक सारांश</string>
+    <string name="p7_cat_financial_sub">एकत्रित दूध, पेमेंट व विश्लेषण</string>
+    <string name="p7_recent_audit_title">अलीकडील अहवाल इतिहास</string>
+
+    <string name="p7_filter_today">आज</string>
+    <string name="p7_filter_yesterday">काल</string>
+    <string name="p7_filter_this_week">हा आठवडा</string>
+    <string name="p7_filter_this_month">हा महिना</string>
+    <string name="p7_filter_prev_month">मागील महिना</string>
+    <string name="p7_filter_this_year">हे वर्ष</string>
+    <string name="p7_filter_custom">कस्टम तारीख</string>
+    <string name="p7_from_date">पासून दिनांक (YYYY-MM-DD)</string>
+    <string name="p7_to_date">पर्यंत दिनांक (YYYY-MM-DD)</string>
+    <string name="p7_apply_range">लागू करा</string>
+    <string name="p7_err_invalid_start_date">कृपया वैध प्रारंभ दिनांक निवडा (YYYY-MM-DD)</string>
+    <string name="p7_err_invalid_end_date">कृपया वैध अंतिम दिनांक निवडा (YYYY-MM-DD)</string>
+    <string name="p7_err_start_after_end">प्रारंभ दिनांक अंतिम दिनांकापेक्षा मोठा असू शकत नाही</string>
+
+    <string name="p7_cow_morning">गाय - सकाळ</string>
+    <string name="p7_cow_evening">गाय - संध्याकाळ</string>
+    <string name="p7_buffalo_morning">म्हैस - सकाळ</string>
+    <string name="p7_buffalo_evening">म्हैस - संध्याकाळ</string>
+    <string name="p7_avg_fat">सरासरी Fat</string>
+    <string name="p7_avg_snf">सरासरी SNF</string>
+    <string name="p7_confirmed_amount">निश्चित दूध रक्कम</string>
+    <string name="p7_pending_records_note">दर प्रलंबित नोंदी निश्चित आर्थिक बेरजेत मोजलेल्या नाहीत</string>
+    <string name="p7_pending_records_count">दर प्रलंबित नोंदी</string>
+    <string name="p7_collection_count">संकलन नोंदी</string>
+    <string name="p7_payments_received">एकूण पेमेंट</string>
+    <string name="p7_advance_given">एकूण दिलेला अॅडव्हान्स</string>
+    <string name="p7_advance_adjusted">अॅडव्हान्स समायोजन</string>
+    <string name="p7_advance_returned">रोख परतफेड</string>
+    <string name="p7_remaining_advance">उर्वरित अॅडव्हान्स शिल्लक</string>
+    <string name="p7_milk_payable_balance">निव्वळ दूध देय शिल्लक</string>
+    <string name="p7_separate_balance_note">दूध देय शिल्लक आणि अॅडव्हान्स शिल्लक नेहमी स्वतंत्र दाखवल्या जातात.</string>
+    <string name="p7_advance_not_income_note">टीप: अॅडव्हान्स नोंदी दूध उत्पन्न म्हणून मोजल्या जात नाहीत.</string>
+
+    <string name="p7_section_milk_payable">A. दूध देय थकबाकी (Milk Payable)</string>
+    <string name="p7_section_advance_outstanding">B. स्वतंत्र अॅडव्हान्स थकबाकी (Advance Outstanding)</string>
+    <string name="p7_section_payment_modes">पेमेंट माध्यमनिहाय बेरीज</string>
+    <string name="p7_section_payment_dates">दिनांकनिहाय पेमेंट बेरीज</string>
+    <string name="p7_section_adjustment_history">अॅडव्हान्स समायोजन इतिहास</string>
+    <string name="p7_section_day_wise">दिनांकनिहाय संकलन सारांश</string>
+    <string name="p7_section_month_wise">महिनानिहाय तुलना</string>
+    <string name="p7_section_collection_details">संकलन नोंदी तपशील</string>
+
+    <string name="p7_total_expenses">एकूण डेअरी खर्च</string>
+    <string name="p7_net_profit">निव्वळ नफा</string>
+    <string name="p7_unavailable">उपलब्ध नाही</string>
+    <string name="p7_financial_disclaimer_title">महत्त्वाची आर्थिक सूचना</string>
+    <string name="p7_financial_disclaimer_body">• सध्या अॅपमध्ये डेअरी खर्च आणि दूध विक्री नोंदी उपलब्ध नसल्यामुळे एकूण खर्च व निव्वळ नफा मोजता येत नाही.\n• दूध संकलन रक्कम हा डेअरीचा नफा मानला जात नाही व अॅडव्हान्समधून काल्पनिक नफा वजा केला जात नाही.</string>
+
+    <string name="p7_chart_daily_trend">दैनिक दूध संकलन कल (लिटर)</string>
+    <string name="p7_chart_monthly_trend">मासिक दूध संकलन कल (लिटर)</string>
+    <string name="p7_chart_cow_vs_buffalo">गाय विरुद्ध म्हैस दूध तुलना</string>
+    <string name="p7_chart_morning_vs_evening">सकाळ विरुद्ध संध्याकाळ तुलना</string>
+    <string name="p7_chart_monthly_amount">महिन्यानुसार निश्चित दूध रक्कम (₹)</string>
+    <string name="p7_chart_payment_modes">पेमेंट माध्यम वितरण</string>
+    <string name="p7_empty_report">निवडलेल्या कालावधीत डेटा उपलब्ध नाही.</string>
+    <string name="p7_empty_chart">चार्ट दाखवण्यासाठी पुरेशी डेटा नोंद उपलब्ध नाही.</string>
+    <string name="p7_select_customer_prompt">अहवालासाठी कृपया ग्राहक निवडा</string>
+
+    <string name="p7_action_export_pdf">PDF अहवाल</string>
+    <string name="p7_action_customer_statement_pdf">ग्राहक स्टेटमेंट PDF</string>
+    <string name="p7_pdf_preview_title">PDF अहवाल पूर्वावलोकन</string>
+    <string name="p7_pdf_generating">PDF अहवाल तयार होत आहे…</string>
+    <string name="p7_msg_pdf_saved">PDF अहवाल यशस्वीरित्या जतन केला</string>
+    <string name="p7_err_pdf_save">PDF अहवाल जतन करताना त्रुटी आली</string>
+
+    <!-- Phase 8: Backup & Restore -->
+    <string name="p8_backup_dashboard_title">बॅकअप आणि रिस्टोअर</string>
+    <string name="p8_backup_dashboard_subtitle">Google Drive, Firebase व स्थानिक एनक्रिप्टेड बॅकअप व्यवस्थापन</string>
+    <string name="p8_restore_title">बॅकअप रिस्टोअर</string>
+    <string name="p8_history_title">बॅकअप इतिहास</string>
+    <string name="p8_settings_title">बॅकअप सेटिंग्ज</string>
+
+    <string name="p8_label_last_backup_date">शेवटचा यशस्वी बॅकअप दिनांक</string>
+    <string name="p8_label_last_backup_time">शेवटची यशस्वी बॅकअप वेळ</string>
+    <string name="p8_label_last_location">शेवटचे बॅकअप ठिकाण</string>
+    <string name="p8_label_file_size">बॅकअप फाईल आकार</string>
+    <string name="p8_label_backup_status">बॅकअप स्थिती</string>
+    <string name="p8_label_next_scheduled">पुढील नियोजित बॅकअप</string>
+    <string name="p8_label_pending_status">प्रलंबित बॅकअप स्थिती</string>
+    <string name="p8_never_backed_up">अद्याप बॅकअप घेतलेला नाही</string>
+    <string name="p8_manual_only_schedule">फक्त मॅन्युअल</string>
+    <string name="p8_pending_none">कोणताही प्रलंबित बॅकअप नाही</string>
+    <string name="p8_pending_count_format">%1$d प्रलंबित</string>
+
+    <string name="p8_action_backup_now">आता बॅकअप घ्या</string>
+    <string name="p8_action_restore_backup">बॅकअप रिस्टोअर करा</string>
+    <string name="p8_action_google_drive_backup">Google Drive बॅकअप</string>
+    <string name="p8_action_firebase_backup">Firebase बॅकअप</string>
+    <string name="p8_action_local_backup">स्थानिक बॅकअप</string>
+    <string name="p8_action_local_export_saf">डिव्हाइस / Downloads मध्ये जतन करा</string>
+    <string name="p8_action_backup_history">बॅकअप इतिहास</string>
+    <string name="p8_action_backup_settings">बॅकअप सेटिंग्ज</string>
+    <string name="p8_action_open_backup_module">बॅकअप व रिस्टोअर उघडा</string>
+    <string name="p8_action_select_backup_file">बॅकअप फाईल निवडा (.omkarbak)</string>
+    <string name="p8_action_fetch_drive_backups">Google Drive बॅकअप पहा</string>
+    <string name="p8_action_fetch_firebase_backups">Firebase बॅकअप पहा</string>
+    <string name="p8_action_view_details">तपशील पहा</string>
+    <string name="p8_action_restore">रिस्टोअर</string>
+    <string name="p8_action_connect_google_drive">Google Drive खाते जोडा</string>
+    <string name="p8_action_disconnect">खाते वेगळे करा</string>
+    <string name="p8_action_connect_firebase">Google ने Firebase साइन-इन करा</string>
+    <string name="p8_action_set_passphrase">एनक्रिप्शन पासवर्ड सेट करा</string>
+    <string name="p8_action_change_passphrase">रिकव्हरी पासवर्ड बदला</string>
+    <string name="p8_action_key_recovery_guide">रीइंस्टॉल की रिकव्हरी माहिती</string>
+    <string name="p8_action_confirm_restore">पुष्टी करून रिस्टोअर करा</string>
+
+    <string name="p8_loc_local">स्थानिक डिव्हाइस</string>
+    <string name="p8_loc_google_drive">Google Drive</string>
+    <string name="p8_loc_firebase">Firebase Cloud</string>
+
+    <string name="p8_type_manual">मॅन्युअल</string>
+    <string name="p8_type_automatic">स्वयंचलित</string>
+    <string name="p8_type_safety">रिस्टोअर पूर्व सुरक्षा</string>
+
+    <string name="p8_status_pending">प्रलंबित (Pending)</string>
+    <string name="p8_status_in_progress">सुरू आहे (In Progress)</string>
+    <string name="p8_status_successful">यशस्वी (Successful)</string>
+    <string name="p8_status_failed">अयशस्वी (Failed)</string>
+
+    <string name="p8_freq_daily">दररोज (Daily)</string>
+    <string name="p8_freq_10_days">दर १० दिवसांनी</string>
+    <string name="p8_freq_monthly">मासिक (Monthly)</string>
+    <string name="p8_freq_yearly">वार्षिक (Yearly)</string>
+    <string name="p8_freq_manual">फक्त मॅन्युअल</string>
+
+    <string name="p8_filter_all">सर्व</string>
+    <string name="p8_filter_attention">प्रलंबित / अयशस्वी</string>
+
+    <string name="p8_setting_auto_backup">स्वयंचलित बॅकअप (Auto Backup)</string>
+    <string name="p8_setting_auto_backup_desc">WorkManager द्वारे ठराविक अंतराने एनक्रिप्टेड बॅकअप घ्या</string>
+    <string name="p8_setting_frequency">बॅकअप वारंवारता</string>
+    <string name="p8_setting_drive_enable">Google Drive बॅकअप सुरू करा</string>
+    <string name="p8_setting_firebase_enable">Firebase Cloud बॅकअप सुरू करा</string>
+    <string name="p8_setting_wifi_only">फक्त Wi-Fi वर क्लाउड बॅकअप</string>
+    <string name="p8_setting_wifi_only_desc">मोबाईल डेटा वाचवण्यासाठी फक्त Wi-Fi उपलब्ध असतानाच अपलोड करा</string>
+    <string name="p8_setting_reminder">बॅकअप स्मरणपत्र (Reminder)</string>
+    <string name="p8_setting_reminder_desc">बॅकअप जुना झाल्यास डॅशबोर्डवर सूचना दाखवा</string>
+    <string name="p8_connected_account">जोडलेले खाते: %1$s</string>
+    <string name="p8_not_connected">खाते जोडलेले नाही</string>
+    <string name="p8_passphrase_configured_badge">AES-256 एनक्रिप्शन सक्रिय</string>
+    <string name="p8_passphrase_missing_badge">एनक्रिप्शन पासवर्ड सेट करा</string>
+    <string name="p8_reminder_banner">नियमित सुरक्षिततेसाठी आजच एनक्रिप्टेड बॅकअप घ्या.</string>
+
+    <string name="p8_label_passphrase">बॅकअप रिकव्हरी पासवर्ड (किमान ६ अक्षरे)</string>
+    <string name="p8_label_confirm_passphrase">पासवर्डची पुष्टी करा</string>
+    <string name="p8_label_passphrase_hint">इशारा (Hint - ऐच्छिक)</string>
+    <string name="p8_label_backup_id">बॅकअप आयडी</string>
+    <string name="p8_label_version">आवृत्ती</string>
+    <string name="p8_label_records_summary">नोंदी तपशील</string>
+    <string name="p8_label_checksum">SHA-256 तपासांक</string>
+    <string name="p8_label_error_details">त्रुटी तपशील</string>
+
+    <string name="p8_restore_confirm_title">डेटाबेस रिस्टोअर पुष्टी</string>
+    <string name="p8_restore_warning_body">• रिस्टोअर करण्यापूर्वी सध्याच्या डेटाचा स्वयंचलित सुरक्षा बॅकअप घेतला जाईल.\n• सर्व ग्राहक, संकलन, दर पत्रके, खातेवही व पावत्या बॅकअपमधील तारखेनुसार पुनर्संचयित होतील.\n• फाईलची SHA-256 अखंडता आणि आवृत्ती तपासली जाईल.</string>
+    <string name="p8_restore_duplicate_warning">हा बॅकअप आधीच रिस्टोअर केलेला आहे. डुप्लिकेट रिस्टोअर टाळण्यासाठी पुष्टी आवश्यक आहे.</string>
+    <string name="p8_restore_duplicate_override">पुन्हा रिस्टोअर करण्यास माझी संमती आहे</string>
+    <string name="p8_restore_success_title">डेटाबेस यशस्वीरित्या रिस्टोअर झाला</string>
+    <string name="p8_restore_success_body">एकूण %1$d नोंदी अचूकपणे पुनर्संचयित केल्या गेल्या. सुरक्षा बॅकअप आयडी: %2$s</string>
+
+    <string name="p8_key_recovery_title">एनक्रिप्शन व रीइंस्टॉल की रिकव्हरी</string>
+    <string name="p8_key_recovery_body">• सर्व बॅकअप फाईल्स AES-256-GCM व PBKDF2-HMAC-SHA256 ने एनक्रिप्ट केल्या जातात.\n• पासवर्डची की फक्त स्थानिक डेटाबेसमध्ये साठवली जात नाही.\n• अॅप अनइंस्टॉल करून पुन्हा इंस्टॉल केल्यास किंवा नवीन फोनवर वापरताना, Google Drive / Firebase / स्थानिक फाईलमधून रिस्टोअर करण्यासाठी फक्त तुमचा रिकव्हरी पासवर्ड टाका.\n• त्यामुळे तुमचा बॅकअप रिकव्हरी पासवर्ड सुरक्षित लिहून ठेवा.</string>
+
+    <string name="p8_empty_history">अद्याप कोणताही बॅकअप इतिहास नोंदवलेला नाही.</string>
+    <string name="p8_empty_remote_list">निवडलेल्या क्लाउड ठिकाणावर कोणताही बॅकअप आढळला नाही.</string>
+
+    <string name="p8_op_backing_up_all">एनक्रिप्टेड बॅकअप तयार होत आहे…</string>
+    <string name="p8_op_local_backup">स्थानिक एनक्रिप्टेड बॅकअप जतन होत आहे…</string>
+    <string name="p8_op_drive_backup">Google Drive वर अपलोड सुरू आहे…</string>
+    <string name="p8_op_firebase_backup">Firebase वर अपलोड सुरू आहे…</string>
+    <string name="p8_op_signing_in_firebase">Google खाते पडताळणी सुरू आहे…</string>
+    <string name="p8_op_inspecting_backup">बॅकअप फाईल व अखंडता तपासणी सुरू आहे…</string>
+    <string name="p8_op_downloading_backup">क्लाउडवरून बॅकअप डाउनलोड होत आहे…</string>
+    <string name="p8_op_restoring_backup">सुरक्षा बॅकअप व डेटाबेस रिस्टोअर सुरू आहे…</string>
+
+    <string name="p8_msg_backup_completed">बॅकअप यशस्वीरित्या पूर्ण झाला</string>
+    <string name="p8_msg_local_backup_saved">स्थानिक एनक्रिप्टेड बॅकअप जतन झाला</string>
+    <string name="p8_msg_drive_backup_saved">Google Drive वर बॅकअप अपलोड झाला</string>
+    <string name="p8_msg_firebase_backup_saved">Firebase वर बॅकअप अपलोड झाला</string>
+    <string name="p8_msg_restore_completed">बॅकअप यशस्वीरित्या रिस्टोअर झाला</string>
+    <string name="p8_msg_passphrase_saved">एनक्रिप्शन रिकव्हरी पासवर्ड जतन झाला</string>
+    <string name="p8_msg_settings_saved">बॅकअप सेटिंग्ज अद्ययावत झाल्या</string>
+    <string name="p8_msg_drive_connected">Google Drive खाते यशस्वीरित्या जोडले</string>
+    <string name="p8_msg_drive_disconnected">Google Drive खाते वेगळे केले</string>
+    <string name="p8_msg_firebase_connected">Firebase Google खाते जोडले</string>
+    <string name="p8_msg_firebase_disconnected">Firebase खाते लॉगआऊट केले</string>
+
+    <string name="p8_err_passphrase_required">कृपया आधी एनक्रिप्शन रिकव्हरी पासवर्ड सेट करा किंवा प्रविष्ट करा</string>
+    <string name="p8_err_passphrase_short">रिकव्हरी पासवर्ड किमान ६ अक्षरांचा असावा</string>
+    <string name="p8_err_passphrase_mismatch">दोन्ही पासवर्ड जुळत नाहीत</string>
+    <string name="p8_err_wrong_passphrase">चुकीचा रिकव्हरी पासवर्ड! बॅकअप डीक्रिप्ट होऊ शकला नाही</string>
+    <string name="p8_err_corrupted_file">बॅकअप फाईल खराब आहे किंवा फॉरमॅट अवैध आहे</string>
+    <string name="p8_err_checksum_mismatch">SHA-256 अखंडता तपासणी अयशस्वी! फाईल बदललेली असू शकते</string>
+    <string name="p8_err_unsupported_version">या बॅकअपची आवृत्ती अॅपशी सुसंगत नाही</string>
+    <string name="p8_err_duplicate_restore">हा बॅकअप आधीच रिस्टोअर केला आहे (डुप्लिकेट रिस्टोअर प्रतिबंध)</string>
+    <string name="p8_err_integrity_failed">डेटाबेस संबंध तपासणी अयशस्वी झाली; कोणताही बदल केलेला नाही</string>
+    <string name="p8_err_auth_required">क्लाउड बॅकअपसाठी कृपया Google खाते जोडा</string>
+    <string name="p8_err_auth_expired">Google सत्र कालबाह्य झाले; कृपया पुन्हा जोडा</string>
+    <string name="p8_err_network_unavailable">इंटरनेट उपलब्ध नाही; स्थानिक बॅकअप सुरक्षित असून क्लाउड अपलोड प्रलंबित ठेवले आहे</string>
+    <string name="p8_err_cloud_not_configured">क्लाउड सेवा सक्षम केलेली नाही (Console मधून Drive API / Firebase Storage सक्षम करा)</string>
+    <string name="p8_err_file_too_large">बॅकअप फाईल कमाल मर्यादेपेक्षा मोठी आहे</string>
+    <string name="p8_err_file_missing">बॅकअप फाईल सापडली नाही</string>
+    <string name="p8_err_io_generic">बॅकअप किंवा रिस्टोअर दरम्यान त्रुटी आली</string>
+
+    <!-- Phase 9: Audit History, Recycle Bin & Offline Sync -->
+    <string name="p9_governance_section_title">ऑडिट, रिसायकल बिन व ऑफलाइन सिंक</string>
+    <string name="p9_governance_section_desc">सर्व नोंदींचा इतिहास, डिलीट केलेल्या नोंदी पुनर्संचयित करा व क्लाउड सिंक व्यवस्थापित करा</string>
+    <string name="p9_audit_history_title">ऑडिट इतिहास (Audit History)</string>
+    <string name="p9_audit_history_subtitle">ग्राहक, संकलन, दर, पेमेंट, अ‍ॅडव्हान्स व सेटिंग्ज बदलांचा अपरिवर्तनीय इतिहास</string>
+    <string name="p9_recycle_bin_title">रिसायकल बिन (Recycle Bin)</string>
+    <string name="p9_recycle_bin_subtitle">तात्पुरत्या हटवलेल्या नोंदी तपासा, रिस्टोअर करा किंवा सुरक्षित कायमस्वरूपी काढा</string>
+    <string name="p9_sync_status_title">ऑफलाइन सिंक व क्लाउड स्थिती</string>
+    <string name="p9_sync_status_subtitle">प्रलंबित सिंक रांग, नेटवर्क स्थिती व डेटा संघर्ष निराकरण</string>
+
+    <string name="p9_audit_total_count">एकूण ऑडिट नोंदी: %1$d</string>
+    <string name="p9_audit_search_hint">ग्राहक नाव, कोड, आयडी किंवा वर्णन शोधा…</string>
+    <string name="p9_audit_filter_date">कालावधी</string>
+    <string name="p9_audit_filter_module">विभाग (Module)</string>
+    <string name="p9_audit_filter_action">कृती (Action)</string>
+    <string name="p9_audit_date_all">सर्व</string>
+    <string name="p9_audit_date_today">आज</string>
+    <string name="p9_audit_date_yesterday">काल</string>
+    <string name="p9_audit_date_week">हा आठवडा</string>
+    <string name="p9_audit_date_month">हा महिना</string>
+    <string name="p9_audit_date_custom">सानुकूल (Custom)</string>
+    <string name="p9_audit_start_date">सुरुवात दिनांक (YYYY-MM-DD)</string>
+    <string name="p9_audit_end_date">शेवट दिनांक (YYYY-MM-DD)</string>
+    <string name="p9_audit_empty">निवडलेल्या फिल्टरसाठी कोणताही ऑडिट इतिहास आढळला नाही.</string>
+    <string name="p9_audit_detail_title">ऑडिट नोंद तपशील</string>
+    <string name="p9_audit_id">ऑडिट आयडी</string>
+    <string name="p9_audit_module">विभाग</string>
+    <string name="p9_audit_record_id">नोंद आयडी</string>
+    <string name="p9_audit_action">कृती प्रकार</string>
+    <string name="p9_audit_date_time">दिनांक व वेळ</string>
+    <string name="p9_audit_performed_by">कोणी केले</string>
+    <string name="p9_audit_prev_value">मागील मूल्य</string>
+    <string name="p9_audit_new_value">नवीन मूल्य</string>
+    <string name="p9_audit_diff_summary">बदल सारांश</string>
+    <string name="p9_audit_reason">कारण / शेरा</string>
+    <string name="p9_audit_sync_status">सिंक स्थिती</string>
+    <string name="p9_audit_immutable_note">ही ऑडिट नोंद सुरक्षित व अपरिवर्तनीय आहे; ती संपादित किंवा हटवली जाऊ शकत नाही.</string>
+
+    <string name="p9_mod_all">सर्व विभाग</string>
+    <string name="p9_mod_customer">ग्राहक</string>
+    <string name="p9_mod_milk_collection">दूध संकलन</string>
+    <string name="p9_mod_rate_chart">दर पत्रक</string>
+    <string name="p9_mod_ledger">खातेवही</string>
+    <string name="p9_mod_payment">पेमेंट</string>
+    <string name="p9_mod_advance">अ‍ॅडव्हान्स</string>
+    <string name="p9_mod_receipt">पावती / PDF</string>
+    <string name="p9_mod_backup">बॅकअप</string>
+    <string name="p9_mod_recycle_bin">रिसायकल बिन</string>
+    <string name="p9_mod_settings">सेटिंग्ज</string>
+    <string name="p9_mod_sync">सिंक</string>
+
+    <string name="p9_act_all">सर्व कृती</string>
+    <string name="p9_act_customer_created">ग्राहक नोंदवला</string>
+    <string name="p9_act_customer_updated">ग्राहक अद्ययावत</string>
+    <string name="p9_act_customer_deleted">ग्राहक रिसायकल बिनमध्ये</string>
+    <string name="p9_act_collection_created">संकलन नोंदवले</string>
+    <string name="p9_act_collection_updated">संकलन अद्ययावत</string>
+    <string name="p9_act_collection_deleted">प्रलंबित संकलन हटवले</string>
+    <string name="p9_act_collection_reversed">संकलन रिव्हर्स / दुरुस्त</string>
+    <string name="p9_act_rate_created">दर पत्रक तयार</string>
+    <string name="p9_act_rate_updated">दर पत्रक अद्ययावत</string>
+    <string name="p9_act_rate_deleted">दर पत्रक हटवले</string>
+    <string name="p9_act_payment_created">पेमेंट नोंदवले</string>
+    <string name="p9_act_payment_reversed">पेमेंट दुरुस्त / रिव्हर्स</string>
+    <string name="p9_act_advance_created">अ‍ॅडव्हान्स दिले</string>
+    <string name="p9_act_advance_adjusted">अ‍ॅडव्हान्स समायोजित</string>
+    <string name="p9_act_ledger_adjustment">खातेवही समायोजन</string>
+    <string name="p9_act_receipt_generated">पावती / PDF तयार</string>
+    <string name="p9_act_backup_created">बॅकअप तयार</string>
+    <string name="p9_act_backup_restored">बॅकअप रिस्टोअर</string>
+    <string name="p9_act_restored_from_bin">रिसायकल बिनमधून रिस्टोअर</string>
+    <string name="p9_act_permanently_deleted">कायमस्वरूपी हटवले</string>
+    <string name="p9_act_settings_updated">महत्त्वाच्या सेटिंग्ज अद्ययावत</string>
+    <string name="p9_act_conflict_resolved">सिंक संघर्ष निराकरण</string>
+
+    <string name="p9_bin_empty">रिसायकल बिन रिकामे आहे.</string>
+    <string name="p9_bin_search_hint">नाव, कोड किंवा कारण शोधा…</string>
+    <string name="p9_bin_cat_all">सर्व</string>
+    <string name="p9_bin_cat_customer">ग्राहक</string>
+    <string name="p9_bin_cat_collection">प्रलंबित संकलन</string>
+    <string name="p9_bin_cat_rate_chart">दर पत्रक</string>
+    <string name="p9_bin_cat_other">इतर नोंदी</string>
+    <string name="p9_bin_deleted_at">हटवले: %1$s %2$s</string>
+    <string name="p9_bin_deleted_by">कोणी हटवले: %1$s</string>
+    <string name="p9_bin_reason">कारण: %1$s</string>
+    <string name="p9_bin_restore_btn">रिस्टोअर करा</string>
+    <string name="p9_bin_perm_delete_btn">कायमचे हटवा</string>
+    <string name="p9_bin_view_snapshot_btn">तपशील पहा</string>
+    <string name="p9_bin_snapshot_title">जतन केलेला स्नॅपशॉट</string>
+    <string name="p9_bin_restore_confirm_title">नोंद रिस्टोअर करायची का?</string>
+    <string name="p9_bin_restore_confirm_msg">ही नोंद पुन्हा सक्रिय यादीत पुनर्संचयित केली जाईल.</string>
+    <string name="p9_bin_perm_delete_confirm_title">कायमस्वरूपी हटवण्याची पुष्टी</string>
+    <string name="p9_bin_perm_delete_confirm_msg">सावधान: ही नोंद डेटाबेसमधून कायमची काढली जाईल (ऑडिट इतिहास सुरक्षित राहील). आर्थिक व्यवहार किंवा संकलने जोडलेली असल्यास कायमस्वरूपी हटवण्यास परवानगी नाही.</string>
+    <string name="p9_bin_msg_restored">नोंद यशस्वीरित्या रिस्टोअर झाली</string>
+    <string name="p9_bin_msg_perm_deleted">नोंद कायमस्वरूपी हटवली गेली</string>
+    <string name="p9_bin_err_duplicate">समान मोबाइल क्रमांक किंवा नोंद आधीच सक्रिय असल्यामुळे रिस्टोअर करता येत नाही</string>
+    <string name="p9_bin_err_parent_missing">मूळ ग्राहक हटवलेला किंवा अनुपलब्ध आहे — कृपया आधी ग्राहक रिस्टोअर करा</string>
+    <string name="p9_bin_err_financial_protected">निश्चित केलेल्या आर्थिक नोंदी कायमस्वरूपी हटवता येत नाहीत; दुरुस्ती किंवा रिव्हर्सल वापरा</string>
+    <string name="p9_bin_err_blocked_deps">या नोंदीशी संकलने, खातेवही, पेमेंट किंवा पावत्या जोडलेल्या आहेत — कायमचे हटवणे प्रतिबंधित आहे</string>
+    <string name="p9_bin_err_already_removed">ही नोंद आधीच रिस्टोअर किंवा हटवली आहे</string>
+    <string name="p9_bin_err_generic">रिसायकल बिन प्रक्रिया पूर्ण होऊ शकली नाही</string>
+
+    <string name="p9_action_move_to_bin">रिसायकल बिनमध्ये हलवा</string>
+    <string name="p9_dialog_soft_delete_title">रिसायकल बिनमध्ये हलवा</string>
+    <string name="p9_dialog_reason_label">हटवण्याचे / दुरुस्तीचे कारण (आवश्यक)</string>
+    <string name="p9_dialog_reason_required">कृपया वैध कारण प्रविष्ट करा</string>
+    <string name="p9_err_customer_has_deps">या ग्राहकाचे संकलन किंवा आर्थिक व्यवहार अस्तित्वात आहेत; त्यांना डिलीट करता येत नाही (गरज असल्यास निष्क्रिय करा)</string>
+    <string name="p9_msg_moved_to_bin">नोंद सुरक्षितपणे रिसायकल बिनमध्ये हलवली</string>
+    <string name="p9_action_reverse_correct_collection">नोंद रिव्हर्स / दुरुस्त करा</string>
+    <string name="p9_dialog_reverse_collection_title">निश्चित संकलन रिव्हर्स किंवा दुरुस्त करा</string>
+    <string name="p9_dialog_reverse_only">फक्त रिव्हर्स करा (खातेवहीत रिव्हर्सल नोंद)</string>
+    <string name="p9_dialog_reverse_and_correct">रिव्हर्स करून नवीन दुरुस्त संकलन नोंदवा</string>
+    <string name="p9_msg_collection_reversed">संकलन रिव्हर्स केले गेले व खातेवही अद्ययावत झाली</string>
+    <string name="p9_err_collection_confirmed_cannot_delete">निश्चित रक्कम ठरलेले संकलन डिलीट करता येत नाही — कृपया रिव्हर्स / दुरुस्त वापरा</string>
+    <string name="p9_err_collection_already_reversed">हे संकलन आधीच रिव्हर्स केले आहे</string>
+    <string name="p9_err_rate_chart_used_or_active">सक्रिय किंवा संकलनांमध्ये वापरलेले दर पत्रक डिलीट करता येत नाही</string>
+    <string name="p9_status_reversed">रिव्हर्स (REVERSED)</string>
+
+    <string name="p9_sync_account_title">Google क्लाउड सिंक खाते</string>
+    <string name="p9_sync_signed_in_as">जोडलेले खाते: %1$s</string>
+    <string name="p9_sync_not_signed_in">Google खाते जोडलेले नाही (ऑफलाइन डेटा सुरक्षित आहे)</string>
+    <string name="p9_sync_connect_google">Google खाते जोडा</string>
+    <string name="p9_sync_disconnect">डिस्कनेक्ट करा</string>
+    <string name="p9_sync_pending">प्रलंबित</string>
+    <string name="p9_sync_synced">सिंक झालेले</string>
+    <string name="p9_sync_failed">अयशस्वी</string>
+    <string name="p9_sync_conflicts">संघर्ष</string>
+    <string name="p9_sync_last_sync">शेवटचे यशस्वी सिंक: %1$s</string>
+    <string name="p9_sync_never">अद्याप नाही</string>
+    <string name="p9_sync_network_online">ऑनलाइन</string>
+    <string name="p9_sync_network_offline">ऑफलाइन</string>
+    <string name="p9_sync_auto_toggle">पार्श्वभूमी स्वयंचलित सिंक (Auto Sync)</string>
+    <string name="p9_sync_auto_desc">इंटरनेट उपलब्ध झाल्यावर WorkManager द्वारे आपोआप सिंक करा</string>
+    <string name="p9_sync_now_btn">आता सिंक करा</string>
+    <string name="p9_sync_retry_failed_btn">अयशस्वी पुन्हा प्रयत्न करा</string>
+    <string name="p9_sync_queue_title">सिंक रांग (Sync Queue)</string>
+    <string name="p9_sync_conflicts_title">सिंक संघर्ष (Conflicts)</string>
+    <string name="p9_sync_empty_queue">सिंक रांगेत कोणतीही नोंद नाही.</string>
+    <string name="p9_sync_resolve_btn">निराकरण करा</string>
+    <string name="p9_sync_conflict_dialog_title">सिंक संघर्ष निराकरण</string>
+    <string name="p9_sync_local_version">स्थानिक आवृत्ती (Local v%1$d)</string>
+    <string name="p9_sync_remote_version">क्लाउड आवृत्ती (Remote v%1$d)</string>
+    <string name="p9_sync_financial_warning">आर्थिक नोंदींसाठी क्लाउड डेटाने थेट स्थानिक नोंद बदलण्यास मनाई आहे. सुरक्षिततेसाठी स्थानिक नोंद ठेवा किंवा दुरुस्ती / रिव्हर्सल तयार करा.</string>
+    <string name="p9_sync_choice_keep_local">स्थानिक नोंद कायम ठेवा (Keep Local)</string>
+    <string name="p9_sync_choice_use_remote">क्लाउड नोंद वापरा (Use Remote - केवळ बिगर-आर्थिक)</string>
+    <string name="p9_sync_choice_correction">दुरुस्ती / रिव्हर्सल मार्ग निवडा</string>
+    <string name="p9_sync_msg_completed">सिंक पूर्ण: %1$d यशस्वी, %2$d अयशस्वी, %3$d संघर्ष</string>
+    <string name="p9_sync_msg_auth_required">क्लाउड सिंकसाठी कृपया Google खाते जोडा</string>
+    <string name="p9_sync_msg_conflict_resolved">सिंक संघर्ष सुरक्षितपणे सोडवला व ऑडिट नोंदवला</string>
+    <string name="p9_sync_status_pending">प्रलंबित</string>
+    <string name="p9_sync_status_syncing">सुरू आहे</string>
+    <string name="p9_sync_status_synced">सिंक पूर्ण</string>
+    <string name="p9_sync_status_failed">अयशस्वी</string>
+    <string name="p9_sync_status_conflict">संघर्ष</string>
+
+    <string name="p9_common_close">बंद करा</string>
+    <string name="p9_common_cancel">रद्द करा</string>
+    <string name="p9_common_confirm">पुष्टी करा</string>
+    <string name="p9_common_yes">होय</string>
+    <string name="p9_common_no">नाही</string>
 </resources>

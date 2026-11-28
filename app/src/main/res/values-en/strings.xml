@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- App Identity -->
-    <string name="app_name">Omkar Dairy Management</string>
+    <string name="app_name">Omkar Dairy</string>
     <string name="brand_wordmark">OMKAR DAIRY</string>
     <string name="brand_subtitle">Omkar Dairy Management</string>
     <string name="splash_tagline">Reliable Digital Dairy Collection &amp; Operations</string>
@@ -156,11 +156,11 @@
     <string name="theme_system">System Default</string>
     <string name="settings_section_data_security">Data &amp; Security</string>
     <string name="settings_backup">Backup Settings</string>
-    <string name="settings_backup_desc">Google Drive &amp; Firebase Cloud Backup (Upcoming)</string>
+    <string name="settings_backup_desc">Google Drive, Firebase &amp; Local Encrypted Backup</string>
     <string name="settings_privacy_security">Privacy &amp; Security</string>
     <string name="settings_privacy_security_desc">Auto-lock policy and recovery key management</string>
     <string name="settings_app_info">App Information</string>
-    <string name="settings_app_info_desc">Version 1.0 • Phase 1 Foundation</string>
+    <string name="settings_app_info_desc">Version 1.0 • Offline-First Dairy Suite</string>
     <string name="settings_logout">Logout</string>
     <string name="settings_logout_desc">Sign out of your owner session securely</string>
     <string name="logout_confirm_title">Logout?</string>
@@ -174,8 +174,13 @@
     <string name="label_auto_lock_timeout">Lock timeout: %1$d minutes</string>
     <string name="action_regenerate_recovery_key">Generate New Recovery Key</string>
     <string name="security_encryption_info">Passwords are hashed with PBKDF2-HMAC-SHA256 and session keys are protected by Android Keystore.</string>
-    <string name="backup_placeholder_note">In Phase 1, all data is persisted safely in the local Room database. Scheduled Google Drive and Firebase Cloud Backup will be enabled in a future phase.</string>
-    <string name="app_info_architecture">Single-Owner Offline-First Architecture (Room + Keystore)</string>
+    <string name="backup_placeholder_note">All business records are persisted in the local Room database and protected by AES-256-GCM encryption across Local, Google Drive, and Firebase backups.</string>
+    <string name="app_info_architecture">Single-Owner Offline-First Architecture (Room + Android Keystore + AES-256-GCM)</string>
+    <string name="about_version_label">Version: %1$s (Build %2$d)</string>
+    <string name="about_modules_summary">Customers, Cow &amp; Buffalo Milk Collection, Fat+SNF Rate Charts, Customer Ledger, Payments &amp; Advances, PDF Receipts &amp; WhatsApp/SMS Sharing, Analytics Reports, Encrypted Backup &amp; Restore, Audit History, Recycle Bin, and Offline Sync.</string>
+    <string name="about_contact_header">Contact &amp; Support</string>
+    <string name="about_support_email">Support Email: %1$s</string>
+    <string name="about_dairy_contact_line">Dairy Office: %1$s (%2$s)</string>
 
     <!-- Phase 2: Customer / Milk Producer Management -->
     <string name="customers_title">Milk Producers</string>
@@ -330,7 +335,7 @@
     <string name="rate_chart_unavailable">Rate chart unavailable</string>
     <string name="rate_status_pending">Rate Pending</string>
     <string name="rate_status_calculated">Rate Calculated</string>
-    <string name="rate_pending_info_note">Since no rate chart is configured yet, this entry will be saved as Rate Pending and finalized once Phase 4 rate charts are configured.</string>
+    <string name="rate_pending_info_note">No active rate entry matched this collection date, Fat, and SNF. Once a valid rate chart is configured, you can calculate pending records from Pending Rate Records.</string>
     <string name="rate_confirmed_note">Calculated from configured rate provider</string>
 
     <string name="collection_customer_search_hint">Search Customer ID, name, mobile, or village...</string>
@@ -383,4 +388,767 @@
     <string name="label_max_snf_limit">Maximum SNF Limit (Optional)</string>
     <string name="err_invalid_limit_range">Minimum limit cannot exceed maximum limit</string>
     <string name="msg_collection_rules_saved">Collection rules saved successfully</string>
+
+    <!-- Phase 4: Fat + SNF Rate Chart Management -->
+    <string name="rate_dashboard_title">Rate Chart Management</string>
+    <string name="rate_cow_chart_title">Cow Milk Rate Chart</string>
+    <string name="rate_buffalo_chart_title">Buffalo Milk Rate Chart</string>
+    <string name="rate_entry_add_title">Add Rate Entry</string>
+    <string name="rate_entry_edit_title">Edit Rate Entry</string>
+    <string name="rate_history_title">Rate Chart History &amp; Audit</string>
+    <string name="rate_preview_title">Rate Chart Preview</string>
+    <string name="pending_rates_title">Pending Rate Records</string>
+
+    <string name="action_create_rate_chart">New Rate Chart</string>
+    <string name="action_edit_chart_details">Edit Chart Info</string>
+    <string name="action_add_rate_entry">Add Rate Entry</string>
+    <string name="action_activate_chart">Activate Chart</string>
+    <string name="action_deactivate_chart">Deactivate Chart</string>
+    <string name="action_create_new_version">Create New Version</string>
+    <string name="action_preview_rates">Rate Preview</string>
+    <string name="action_view_rate_history">Rate History</string>
+    <string name="action_open_pending_rates">View Pending Records</string>
+    <string name="action_preview_recalculate">Recalculate Selected</string>
+    <string name="action_confirm_apply_rates">Confirm &amp; Apply Rates</string>
+    <string name="action_select_all_eligible">Select All Eligible</string>
+    <string name="action_clear_selection">Clear Selection</string>
+
+    <string name="label_chart_name">Rate Chart Name *</string>
+    <string name="label_effective_from">Effective From *</string>
+    <string name="label_effective_to">Effective To (Optional)</string>
+    <string name="label_ongoing">Ongoing (No end date)</string>
+    <string name="label_chart_version">Version</string>
+    <string name="label_chart_remarks">Remarks (Optional)</string>
+    <string name="label_entry_mode">Rate Rule Mode *</string>
+    <string name="rate_mode_exact">Exact Value (Fat + SNF)</string>
+    <string name="rate_mode_slab">Slab Range (Fat &amp; SNF Min-Max)</string>
+    <string name="label_fat_value">Fat Value *</string>
+    <string name="label_snf_value">SNF Value *</string>
+    <string name="label_fat_min">Min Fat *</string>
+    <string name="label_fat_max">Max Fat *</string>
+    <string name="label_snf_min">Min SNF *</string>
+    <string name="label_snf_max">Max SNF *</string>
+    <string name="label_rate_rupees">Rate per Liter (₹) *</string>
+    <string name="label_active_entries_count">Active Entries: %1$d</string>
+    <string name="label_total_entries_count">Total Entries: %1$d</string>
+    <string name="label_active_chart_badge">Active Chart</string>
+    <string name="label_draft_chart_badge">Draft</string>
+    <string name="label_inactive_chart_badge">Inactive</string>
+    <string name="label_archived_chart_badge">Archived (Historical)</string>
+    <string name="label_locked_used_badge">Used in Collections (Locked)</string>
+    <string name="label_rate_chart_version_short">Rate Chart Version</string>
+    <string name="label_pending_reason">Pending Reason</string>
+    <string name="label_old_status">Old Status</string>
+    <string name="label_new_rate">New Rate</string>
+    <string name="label_new_total_amount">New Total Amount</string>
+    <string name="label_applicable_chart">Applicable Rate Chart</string>
+    <string name="label_changed_by">Changed By</string>
+
+    <string name="rate_status_active_entry">Active</string>
+    <string name="rate_status_inactive_entry">Inactive</string>
+    <string name="rate_chart_none_active">No active rate chart configured</string>
+    <string name="rate_chart_empty_title">No Rate Charts Created Yet</string>
+    <string name="rate_chart_empty_desc">Tap the + button to create your dairy\'s actual rate chart. No sample or imaginary rates are prefilled.</string>
+    <string name="rate_entries_empty_title">No Rate Entries in This Chart</string>
+    <string name="rate_entries_empty_desc">Tap "Add Rate Entry" to configure exact Fat + SNF or slab range rates.</string>
+    <string name="rate_locked_info_banner">This rate chart is active or has been used in milk collections, so historical entries cannot be edited directly. Create a new version to make changes.</string>
+    <string name="rate_search_hint">Search Fat, SNF, or rate...</string>
+
+    <string name="pending_reason_unconfigured">Rate chart unavailable (no chart configured)</string>
+    <string name="pending_reason_no_active_chart">No active rate chart covers this collection date</string>
+    <string name="pending_reason_no_matching_entry">No active entry matches this Fat &amp; SNF combination</string>
+    <string name="pending_reason_ambiguous">Rate configuration error: multiple rate entries match ambiguously. Please correct the rate chart.</string>
+    <string name="rate_ready_to_apply_label">Ready to apply: %1$s (%2$s)</string>
+
+    <string name="pending_rates_empty_title">No Pending Rate Records</string>
+    <string name="pending_rates_empty_desc">All milk collection records currently have confirmed rates.</string>
+    <string name="pending_recalc_confirm_title">Confirm Rate Recalculation</string>
+    <string name="pending_recalc_confirm_desc">The following rates will be applied to the %1$d selected pending record(s). Previously confirmed records remain untouched.</string>
+    <string name="msg_recalc_success">Rates applied to %1$d pending record(s)</string>
+
+    <string name="confirm_activate_chart_title">Activate Rate Chart?</string>
+    <string name="confirm_activate_chart_message">This chart will apply from %1$s for matching milk collections of this milk type.</string>
+    <string name="confirm_deactivate_chart_title">Deactivate Rate Chart?</string>
+    <string name="confirm_deactivate_chart_message">Deactivating prevents future use while preserving all historical collection amounts.</string>
+    <string name="dialog_new_version_title">Create New Rate Chart Version</string>
+    <string name="dialog_new_version_desc">The existing chart remains preserved unchanged, and a new draft version is created with copied entries.</string>
+
+    <string name="section_rate_charts_list">Rate Charts</string>
+    <string name="section_rate_entries_list">Rate Entries</string>
+    <string name="section_rate_audit_history">Rate Change &amp; Audit History</string>
+    <string name="section_rate_table_preview">Active Rate Table Preview</string>
+    <string name="rate_preview_enter_hint">Enter Fat and SNF values to preview lookup</string>
+    <string name="rate_preview_liters_optional">Test Liters (Optional)</string>
+    <string name="rate_audit_empty">No rate chart audit events recorded yet.</string>
+
+    <!-- Phase 4 Validation Errors & Messages -->
+    <string name="err_rate_chart_name_required">Please enter a rate chart name</string>
+    <string name="err_rate_invalid_milk_type">Please select Cow or Buffalo milk type</string>
+    <string name="err_rate_invalid_effective_from">Please select a valid Effective From date</string>
+    <string name="err_rate_invalid_effective_to">Please select a valid Effective To date</string>
+    <string name="err_rate_effective_to_before_from">Effective To date cannot be earlier than Effective From date</string>
+    <string name="err_rate_overlapping_active_chart">Another active rate chart already overlaps this date range for the same milk type</string>
+    <string name="err_rate_chart_not_found">Rate chart not found</string>
+    <string name="err_rate_chart_locked">This chart is active or already used. Create a new version to update rates.</string>
+    <string name="err_rate_chart_no_active_entries">Add at least one active rate entry before activating the chart</string>
+    <string name="err_rate_chart_ambiguous_entries">This chart contains overlapping or ambiguous entries. Please resolve them first.</string>
+    <string name="err_rate_entry_not_found">Rate entry not found</string>
+    <string name="err_rate_invalid_fat">Please enter a valid Fat value</string>
+    <string name="err_rate_negative_fat">Fat value cannot be negative</string>
+    <string name="err_rate_invalid_fat_range">Minimum Fat cannot exceed Maximum Fat</string>
+    <string name="err_rate_invalid_snf">Please enter a valid SNF value</string>
+    <string name="err_rate_negative_snf">SNF value cannot be negative</string>
+    <string name="err_rate_invalid_snf_range">Minimum SNF cannot exceed Maximum SNF</string>
+    <string name="err_rate_invalid_value">Please enter a valid rate per liter</string>
+    <string name="err_rate_negative_or_zero">Rate per liter must be greater than zero</string>
+    <string name="err_rate_duplicate_entry">This Fat and SNF rate entry already exists in the chart</string>
+    <string name="err_rate_overlapping_range">This rate range overlaps an existing active entry in the chart</string>
+    <string name="err_rate_nothing_selected">Please select at least one eligible pending record to recalculate</string>
+    <string name="err_rate_ambiguous_for_pending">Selected record has an ambiguous rate match. Please fix the rate chart first.</string>
+
+    <string name="msg_rate_chart_created">Rate chart created successfully</string>
+    <string name="msg_rate_chart_updated">Rate chart details updated</string>
+    <string name="msg_rate_chart_activated">Rate chart activated</string>
+    <string name="msg_rate_chart_deactivated">Rate chart deactivated</string>
+    <string name="msg_rate_version_created">New rate chart version created</string>
+    <string name="msg_rate_entry_saved">Rate entry saved successfully</string>
+
+    <!-- Phase 5: Customer Ledger, Payment & Advance Management -->
+    <string name="ledger_list_title">Customer Ledger &amp; Billing</string>
+    <string name="ledger_detail_title">Customer Account Ledger</string>
+    <string name="ledger_monthly_title">Monthly &amp; Date-Wise Summary</string>
+    <string name="ledger_statement_title">Customer Financial Statement</string>
+    <string name="payment_entry_title">Record Payment</string>
+    <string name="payment_history_title">Payment History</string>
+    <string name="advance_entry_title">Give Advance</string>
+    <string name="advance_history_title">Advance Management</string>
+
+    <string name="ledger_search_hint">Search by name, ID code, or mobile...</string>
+    <string name="filter_village_all">All Villages</string>
+    <string name="filter_balance_all">All Accounts</string>
+    <string name="filter_balance_outstanding">Outstanding Only</string>
+    <string name="filter_balance_advance">With Advance</string>
+    <string name="filter_date_all">All Transactions</string>
+    <string name="filter_date_today">Today</string>
+    <string name="filter_date_this_week">This Week</string>
+    <string name="filter_date_this_month">This Month</string>
+    <string name="filter_date_previous_month">Previous Month</string>
+    <string name="filter_date_custom">Custom Date</string>
+
+    <string name="label_total_milk_bill">Total Milk Bill</string>
+    <string name="label_total_payments">Total Payments</string>
+    <string name="label_outstanding_balance">Outstanding Payable</string>
+    <string name="label_current_account_balance">Current Account Balance</string>
+    <string name="label_pending_rate_amount">Pending Rate Amount</string>
+    <string name="label_pending_entries_note">%1$d record(s) rate pending (%2$.2f L)</string>
+    <string name="label_opening_balance">Opening Balance</string>
+    <string name="label_total_advance_given">Total Advance Given</string>
+    <string name="label_total_advance_adjusted">Advance Adjusted</string>
+    <string name="label_total_advance_returned">Advance Returned</string>
+    <string name="label_remaining_advance">Remaining Advance</string>
+    <string name="label_net_after_advance">Net Payable After Advance</string>
+    <string name="label_manual_adjustments">Manual Adjustments</string>
+    <string name="label_ledger_start_date">Ledger Start Date</string>
+    <string name="label_last_tx_date">Last Transaction</string>
+
+    <string name="label_credit_short">Credit (+)</string>
+    <string name="label_debit_short">Debit (-)</string>
+    <string name="label_running_balance">Running Bal.</string>
+    <string name="label_advance_balance_short">Advance Bal.</string>
+    <string name="label_reference_no">Ref / Transaction No.</string>
+    <string name="label_reference_optional">Transaction ID / Reference No. (Optional)</string>
+    <string name="label_purpose_optional">Purpose (Optional)</string>
+    <string name="label_remarks_optional">Remarks (Optional)</string>
+    <string name="label_reason_required">Reason (Required)</string>
+
+    <string name="tx_type_milk_earning">Milk Earning</string>
+    <string name="tx_type_payment">Payment</string>
+    <string name="tx_type_advance_given">Advance Given</string>
+    <string name="tx_type_advance_adjustment">Advance Adjustment</string>
+    <string name="tx_type_advance_repayment">Advance Return</string>
+    <string name="tx_type_manual_credit">Manual Credit</string>
+    <string name="tx_type_manual_debit">Manual Debit</string>
+    <string name="tx_type_opening_balance">Opening Balance</string>
+    <string name="tx_type_feed_dues">Animal Feed Dues (Separate)</string>
+    <string name="tx_type_feed_adjustment">Feed Adjustment</string>
+    <string name="tx_type_reversal">Reversal</string>
+
+    <string name="tx_status_posted">Posted</string>
+    <string name="tx_status_reversed">Reversed</string>
+    <string name="tx_status_corrected">Corrected</string>
+
+    <string name="payment_type_label">Payment Type</string>
+    <string name="payment_type_regular">Regular Payment</string>
+    <string name="payment_type_bill_settlement">Bill Settlement</string>
+    <string name="payment_type_advance_return">Advance Return / Adjustment</string>
+
+    <string name="payment_mode_label">Payment Mode</string>
+    <string name="payment_mode_cash">Cash</string>
+    <string name="payment_mode_phonepe">PhonePe</string>
+    <string name="payment_mode_google_pay">Google Pay</string>
+    <string name="payment_mode_paytm">Paytm</string>
+    <string name="payment_mode_upi">UPI</string>
+    <string name="payment_mode_bank">Bank Transfer</string>
+    <string name="payment_mode_other">Other</string>
+
+    <string name="payment_manual_note">Manual dairy payment register only — no automatic payment gateway verification is claimed.</string>
+    <string name="payment_date_label">Payment Date</string>
+    <string name="payment_amount_label">Payment Amount (₹)</string>
+    <string name="select_customer_label">Select Customer</string>
+
+    <string name="advance_date_label">Advance Date</string>
+    <string name="advance_amount_label">Advance Amount (₹)</string>
+    <string name="advance_original_label">Original</string>
+    <string name="advance_remaining_label">Remaining</string>
+    <string name="advance_status_active">Active</string>
+    <string name="advance_status_partial">Partially Adjusted</string>
+    <string name="advance_status_full">Fully Adjusted</string>
+    <string name="advance_status_closed">Closed</string>
+
+    <string name="action_record_payment">Record Payment</string>
+    <string name="action_give_advance">Give Advance</string>
+    <string name="action_manage_advance">Manage Advances</string>
+    <string name="action_adjust_advance">Adjust Advance</string>
+    <string name="action_close_advance">Close Advance</string>
+    <string name="action_manual_adjustment">Manual Adjustment</string>
+    <string name="action_view_statement">Financial Statement</string>
+    <string name="action_monthly_summary">Monthly Summary</string>
+    <string name="action_payment_history">Payment History</string>
+    <string name="action_reverse_tx">Reverse Entry</string>
+    <string name="action_correct_tx">Correct Entry</string>
+
+    <string name="adj_type_credit">Credit Payable (+)</string>
+    <string name="adj_type_debit">Debit Payable (-)</string>
+    <string name="adj_type_opening">Set Opening Balance</string>
+
+    <string name="confirm_payment_title">Confirm Payment Entry</string>
+    <string name="confirm_payment_message">Customer: %1$s\nAmount: %2$s (%3$s)\nDate: %4$s\nSave this payment record?</string>
+    <string name="confirm_overpayment_title">Confirm Overpayment</string>
+    <string name="confirm_overpayment_message">Payment amount exceeds current payable balance and will result in a negative payable balance. Continue anyway?</string>
+
+    <string name="confirm_advance_title">Confirm Advance Entry</string>
+    <string name="confirm_advance_message">Customer: %1$s\nAdvance Amount: %2$s (%3$s)\nDate: %4$s\nSave this advance record?</string>
+    <string name="confirm_adjust_advance_title">Confirm Advance Adjustment</string>
+    <string name="confirm_adjust_advance_message">Adjust %1$s from remaining advance against the customer milk payable balance?</string>
+    <string name="confirm_over_payable_adjust_message">Adjustment exceeds current milk payable balance. Confirm adjusting this advance anyway?</string>
+    <string name="confirm_close_advance_title">Close Advance?</string>
+    <string name="confirm_close_advance_message">Closing stops further adjustments while preserving full advance and adjustment history.</string>
+
+    <string name="confirm_manual_adj_title">Confirm Manual Adjustment</string>
+    <string name="confirm_manual_adj_message">Save manual ledger adjustment of %2$s for %1$s?</string>
+    <string name="confirm_reverse_tx_title">Reverse Transaction?</string>
+    <string name="confirm_reverse_tx_message">Original records are never deleted. A reversal entry and full audit trail will be recorded instead.</string>
+
+    <string name="section_transactions_ledger">Transaction Ledger</string>
+    <string name="section_ledger_audit_trail">Ledger Audit History</string>
+    <string name="section_advance_adjustments_history">Advance Adjustment History</string>
+    <string name="section_monthly_customer_breakdown">Customer-Wise Summary</string>
+    <string name="statement_phase6_ready_note">Phase 6 PDF Export Ready: All verified figures above are prepared for PDF receipt and statement export.</string>
+    <string name="feed_module_separate_note">Animal Feed dues are tracked separately and never auto-deducted from milk bills without owner approval.</string>
+
+    <string name="ledger_empty_customers">No customer accounts match your search or filters.</string>
+    <string name="ledger_empty_transactions">No transactions recorded in this date period.</string>
+    <string name="advance_empty_list">No advance records found.</string>
+    <string name="payments_empty_list">No payments recorded yet.</string>
+
+    <!-- Phase 5 Validation Errors & Success Messages -->
+    <string name="err_ledger_customer_required">Please select a customer</string>
+    <string name="err_ledger_customer_not_found">Customer account not found</string>
+    <string name="err_ledger_invalid_amount">Please enter a valid amount</string>
+    <string name="err_ledger_amount_positive">Amount must be greater than zero</string>
+    <string name="err_ledger_invalid_date">Please select a valid date</string>
+    <string name="err_ledger_future_date">Future dates are not allowed</string>
+    <string name="err_ledger_invalid_date_range">Start date cannot be after end date</string>
+    <string name="err_ledger_payment_mode_required">Please select a payment mode</string>
+    <string name="err_ledger_duplicate_payment">An identical payment was just submitted moments ago</string>
+    <string name="err_ledger_no_active_advance">No active advance balance available to return</string>
+    <string name="err_ledger_return_exceeds_advance">Return amount exceeds remaining advance balance</string>
+    <string name="err_ledger_advance_not_found">Advance record not found</string>
+    <string name="err_ledger_advance_closed">This advance is already closed</string>
+    <string name="err_ledger_adjust_exceeds_advance">Adjustment amount cannot exceed remaining advance balance</string>
+    <string name="err_ledger_reason_required">Please enter a clear reason</string>
+    <string name="err_ledger_tx_not_found">Transaction record not found</string>
+    <string name="err_ledger_tx_already_reversed">This transaction has already been reversed</string>
+    <string name="err_ledger_cannot_reverse_milk">Milk collection earnings cannot be reversed directly; edit the milk collection record instead</string>
+    <string name="err_ledger_advance_has_adjustments">An advance with existing adjustments cannot be reversed directly</string>
+    <string name="err_database_generic">A database error occurred. Please try again.</string>
+
+    <string name="msg_payment_saved">Payment recorded successfully</string>
+    <string name="msg_advance_saved">Advance recorded successfully</string>
+    <string name="msg_advance_adjusted">Advance adjusted successfully</string>
+    <string name="msg_advance_closed">Advance closed</string>
+    <string name="msg_manual_adjustment_saved">Manual ledger adjustment saved</string>
+    <string name="msg_transaction_reversed">Transaction reversed with audit log</string>
+    <string name="msg_transaction_corrected">Transaction corrected successfully</string>
+
+    <!-- Phase 6: WhatsApp, SMS, PDF Receipts & Monthly Statements -->
+    <string name="title_receipt_history">Receipts &amp; Statements History</string>
+    <string name="title_pdf_preview">PDF Receipt Preview</string>
+    <string name="title_message_share_preview">Message Share Preview</string>
+    <string name="title_monthly_statement_generator">Monthly Customer Statement PDF</string>
+    <string name="subtitle_phase6_quick_hub">Receipts, WhatsApp, SMS &amp; Monthly PDF</string>
+
+    <string name="action_receipt_history">Receipt History</string>
+    <string name="action_monthly_statement_pdf">Monthly Statement PDF</string>
+    <string name="action_generate_receipt_pdf">Receipt PDF</string>
+    <string name="action_generate_statement_pdf">Generate Statement PDF</string>
+    <string name="action_generate_monthly_pdf">Generate Monthly Statement PDF</string>
+    <string name="action_share_sms">Send via SMS</string>
+    <string name="action_share_pdf">Share PDF</string>
+    <string name="action_share_via_chooser">Share via Android Sharesheet</string>
+    <string name="action_save_pdf">Save PDF Copy</string>
+    <string name="action_print_pdf">Print PDF</string>
+    <string name="action_regenerate_pdf">Regenerate PDF</string>
+    <string name="action_preview_pdf">Preview PDF</string>
+    <string name="action_share_summary">Share Summary</string>
+    <string name="action_load_monthly_data">Load Monthly Breakdown</string>
+
+    <string name="receipt_type_all">All Types</string>
+    <string name="receipt_type_milk">Milk Collection Receipt</string>
+    <string name="receipt_type_payment">Payment Receipt</string>
+    <string name="receipt_type_advance">Advance Receipt</string>
+    <string name="receipt_type_ledger_statement">Ledger Statement</string>
+    <string name="receipt_type_monthly_statement">Monthly Statement</string>
+
+    <string name="receipt_status_generated">Generated</string>
+    <string name="receipt_status_saved">Saved</string>
+    <string name="receipt_status_shared">Share Initiated</string>
+    <string name="receipt_status_regenerated">Regenerated</string>
+
+    <string name="label_receipt_number">Receipt No</string>
+    <string name="label_generated_at">Generated At</string>
+    <string name="label_file_name">File Name</string>
+    <string name="label_recipient_mobile">Customer Mobile Number</string>
+    <string name="label_message_language">Message Language</string>
+    <string name="label_editable_message">Review / Edit Message Before Sending</string>
+    <string name="label_sms_short_preview">Concise SMS Draft</string>
+    <string name="label_select_month">Select Month</string>
+    <string name="label_select_year">Select Year</string>
+    <string name="label_search_receipts">Search Receipt No, Customer Name or ID</string>
+    <string name="label_page_count_format">%1$d page(s)</string>
+
+    <string name="label_morning_cow">Morning Cow Collection</string>
+    <string name="label_evening_cow">Evening Cow Collection</string>
+    <string name="label_morning_buffalo">Morning Buffalo Collection</string>
+    <string name="label_evening_buffalo">Evening Buffalo Collection</string>
+    <string name="label_total_cow_liters">Total Cow Liters</string>
+    <string name="label_total_buffalo_liters">Total Buffalo Liters</string>
+    <string name="label_total_milk_liters">Total Milk Liters</string>
+    <string name="label_confirmed_milk_bill">Confirmed Milk Bill</string>
+
+    <string name="share_safety_disclosure_title">Important Notice (WhatsApp / SMS)</string>
+    <string name="share_safety_disclosure_body">• Tapping a share button only opens WhatsApp or your SMS app with a prepared draft.\n• The owner must review and confirm sending; this app never sends messages silently.\n• Standard carrier SMS charges may apply when sending SMS.\n• Automated bulk messaging in the future requires the official WhatsApp Business Platform.</string>
+    <string name="receipt_empty_history">No PDF receipts or statements have been generated yet.</string>
+    <string name="pdf_render_unavailable">Could not render PDF preview. You can regenerate or share the PDF.</string>
+    <string name="pdf_generating_label">Generating PDF receipt…</string>
+
+    <string name="err_receipt_customer_not_found">Customer account not found</string>
+    <string name="err_receipt_collection_not_found">Milk collection record not found</string>
+    <string name="err_receipt_payment_not_found">Payment transaction not found</string>
+    <string name="err_receipt_advance_not_found">Advance record not found</string>
+    <string name="err_receipt_not_found">Receipt record not found</string>
+    <string name="err_receipt_file_missing">PDF file not found; please regenerate</string>
+    <string name="err_receipt_pdf_failed">Failed to generate PDF document</string>
+    <string name="err_receipt_save_failed">Failed to save PDF copy to selected location</string>
+    <string name="err_receipt_invalid_month_year">Please select a valid month and year</string>
+
+    <string name="msg_receipt_generated">Receipt PDF generated</string>
+    <string name="msg_receipt_regenerated">Receipt PDF regenerated from live data</string>
+    <string name="msg_receipt_saved_copy">PDF copy saved successfully</string>
+    <string name="msg_share_opened">Selected app opened for sharing — please review and send</string>
+    <string name="msg_print_opened">Print preview opened</string>
+    <string name="msg_share_open_failed">Could not open share or print app</string>
+
+    <!-- Phase 7: Reports & Analytics -->
+    <string name="p7_reports_dashboard_title">Reports &amp; Analytics</string>
+    <string name="p7_reports_dashboard_subtitle">Accurate milk and financial reports from saved records</string>
+    <string name="p7_cat_daily">Daily Reports</string>
+    <string name="p7_cat_daily_sub">Date, session &amp; Cow/Buffalo totals</string>
+    <string name="p7_cat_monthly">Monthly Reports</string>
+    <string name="p7_cat_monthly_sub">Month &amp; day-wise summary</string>
+    <string name="p7_cat_yearly">Yearly Reports</string>
+    <string name="p7_cat_yearly_sub">Month-wise comparison &amp; charts</string>
+    <string name="p7_cat_customer">Customer-wise Reports</string>
+    <string name="p7_cat_customer_sub">Account, payments &amp; separate balances</string>
+    <string name="p7_cat_cow">Cow Milk Reports</string>
+    <string name="p7_cat_cow_sub">Cow liters, avg Fat &amp; SNF</string>
+    <string name="p7_cat_buffalo">Buffalo Milk Reports</string>
+    <string name="p7_cat_buffalo_sub">Buffalo liters, avg Fat &amp; SNF</string>
+    <string name="p7_cat_morning">Morning Collection</string>
+    <string name="p7_cat_morning_sub">Morning shift milk &amp; totals</string>
+    <string name="p7_cat_evening">Evening Collection</string>
+    <string name="p7_cat_evening_sub">Evening shift milk &amp; totals</string>
+    <string name="p7_cat_payment">Payment Reports</string>
+    <string name="p7_cat_payment_sub">Mode-wise &amp; date-wise payments</string>
+    <string name="p7_cat_advance">Advance Reports</string>
+    <string name="p7_cat_advance_sub">Given, adjusted &amp; remaining</string>
+    <string name="p7_cat_outstanding">Outstanding Reports</string>
+    <string name="p7_cat_outstanding_sub">Separate Milk Payable &amp; Advance</string>
+    <string name="p7_cat_financial">Financial Summary</string>
+    <string name="p7_cat_financial_sub">Verified milk, payments &amp; breakdown</string>
+    <string name="p7_recent_audit_title">Recent Report Activity</string>
+
+    <string name="p7_filter_today">Today</string>
+    <string name="p7_filter_yesterday">Yesterday</string>
+    <string name="p7_filter_this_week">This Week</string>
+    <string name="p7_filter_this_month">This Month</string>
+    <string name="p7_filter_prev_month">Previous Month</string>
+    <string name="p7_filter_this_year">This Year</string>
+    <string name="p7_filter_custom">Custom Range</string>
+    <string name="p7_from_date">From Date (YYYY-MM-DD)</string>
+    <string name="p7_to_date">To Date (YYYY-MM-DD)</string>
+    <string name="p7_apply_range">Apply Range</string>
+    <string name="p7_err_invalid_start_date">Please enter a valid From date (YYYY-MM-DD)</string>
+    <string name="p7_err_invalid_end_date">Please enter a valid To date (YYYY-MM-DD)</string>
+    <string name="p7_err_start_after_end">From date cannot be after To date</string>
+
+    <string name="p7_cow_morning">Cow Morning</string>
+    <string name="p7_cow_evening">Cow Evening</string>
+    <string name="p7_buffalo_morning">Buffalo Morning</string>
+    <string name="p7_buffalo_evening">Buffalo Evening</string>
+    <string name="p7_avg_fat">Avg Fat</string>
+    <string name="p7_avg_snf">Avg SNF</string>
+    <string name="p7_confirmed_amount">Confirmed Milk Amount</string>
+    <string name="p7_pending_records_note">Rate Pending records are excluded from confirmed financial totals</string>
+    <string name="p7_pending_records_count">Rate Pending Records</string>
+    <string name="p7_collection_count">Collection Count</string>
+    <string name="p7_payments_received">Total Payments</string>
+    <string name="p7_advance_given">Total Advance Given</string>
+    <string name="p7_advance_adjusted">Advance Adjusted</string>
+    <string name="p7_advance_returned">Advance Returned</string>
+    <string name="p7_remaining_advance">Advance Outstanding</string>
+    <string name="p7_milk_payable_balance">Milk Payable Balance</string>
+    <string name="p7_separate_balance_note">Milk Payable and Advance Outstanding are always shown separately.</string>
+    <string name="p7_advance_not_income_note">Note: Advance receipts are never treated as milk earnings.</string>
+
+    <string name="p7_section_milk_payable">A. Milk Payable</string>
+    <string name="p7_section_advance_outstanding">B. Advance Outstanding</string>
+    <string name="p7_section_payment_modes">Payment Mode Totals</string>
+    <string name="p7_section_payment_dates">Date-wise Payment Totals</string>
+    <string name="p7_section_adjustment_history">Advance Adjustment History</string>
+    <string name="p7_section_day_wise">Day-wise Collection Summary</string>
+    <string name="p7_section_month_wise">Month-wise Comparison</string>
+    <string name="p7_section_collection_details">Collection Details</string>
+
+    <string name="p7_total_expenses">Total Expenses</string>
+    <string name="p7_net_profit">Net Profit</string>
+    <string name="p7_unavailable">Unavailable</string>
+    <string name="p7_financial_disclaimer_title">Financial Summary Policy</string>
+    <string name="p7_financial_disclaimer_body">• Dairy Expenses &amp; Milk Sales modules are not implemented yet, so Total Expenses and Net Profit are shown as Unavailable.\n• Milk collection cost is never labeled as profit, and advances are never subtracted from milk income to invent profit.</string>
+
+    <string name="p7_chart_daily_trend">Daily Milk Collection Trend (Liters)</string>
+    <string name="p7_chart_monthly_trend">Monthly Milk Collection Trend (Liters)</string>
+    <string name="p7_chart_cow_vs_buffalo">Cow vs Buffalo Comparison</string>
+    <string name="p7_chart_morning_vs_evening">Morning vs Evening Comparison</string>
+    <string name="p7_chart_monthly_amount">Monthly Confirmed Milk Amount (₹)</string>
+    <string name="p7_chart_payment_modes">Payment Mode Distribution</string>
+    <string name="p7_empty_report">No records available in the selected date range.</string>
+    <string name="p7_empty_chart">No data records available to render this chart.</string>
+    <string name="p7_select_customer_prompt">Select a customer to view their report</string>
+
+    <string name="p7_action_export_pdf">PDF Report</string>
+    <string name="p7_action_customer_statement_pdf">Customer Statement PDF</string>
+    <string name="p7_pdf_preview_title">Report PDF Preview</string>
+    <string name="p7_pdf_generating">Generating report PDF…</string>
+    <string name="p7_msg_pdf_saved">Report PDF saved successfully</string>
+    <string name="p7_err_pdf_save">Could not save report PDF</string>
+
+    <!-- Phase 8: Backup & Restore -->
+    <string name="p8_backup_dashboard_title">Backup &amp; Restore</string>
+    <string name="p8_backup_dashboard_subtitle">Encrypted Google Drive, Firebase &amp; Local Backups</string>
+    <string name="p8_restore_title">Restore Backup</string>
+    <string name="p8_history_title">Backup History</string>
+    <string name="p8_settings_title">Backup Settings</string>
+
+    <string name="p8_label_last_backup_date">Last Successful Backup Date</string>
+    <string name="p8_label_last_backup_time">Last Successful Backup Time</string>
+    <string name="p8_label_last_location">Last Backup Location</string>
+    <string name="p8_label_file_size">Backup File Size</string>
+    <string name="p8_label_backup_status">Backup Status</string>
+    <string name="p8_label_next_scheduled">Next Scheduled Backup</string>
+    <string name="p8_label_pending_status">Pending Backup Status</string>
+    <string name="p8_never_backed_up">Never backed up</string>
+    <string name="p8_manual_only_schedule">Manual Only</string>
+    <string name="p8_pending_none">No pending backups</string>
+    <string name="p8_pending_count_format">%1$d pending</string>
+
+    <string name="p8_action_backup_now">Backup Now</string>
+    <string name="p8_action_restore_backup">Restore Backup</string>
+    <string name="p8_action_google_drive_backup">Google Drive Backup</string>
+    <string name="p8_action_firebase_backup">Firebase Backup</string>
+    <string name="p8_action_local_backup">Local Backup</string>
+    <string name="p8_action_local_export_saf">Save Copy to Device / Downloads</string>
+    <string name="p8_action_backup_history">Backup History</string>
+    <string name="p8_action_backup_settings">Backup Settings</string>
+    <string name="p8_action_open_backup_module">Open Backup &amp; Restore</string>
+    <string name="p8_action_select_backup_file">Select Backup File (.omkarbak)</string>
+    <string name="p8_action_fetch_drive_backups">Load Google Drive Backups</string>
+    <string name="p8_action_fetch_firebase_backups">Load Firebase Backups</string>
+    <string name="p8_action_view_details">View Details</string>
+    <string name="p8_action_restore">Restore</string>
+    <string name="p8_action_connect_google_drive">Connect Google Drive Account</string>
+    <string name="p8_action_disconnect">Disconnect</string>
+    <string name="p8_action_connect_firebase">Sign in with Google for Firebase</string>
+    <string name="p8_action_set_passphrase">Set Encryption Passphrase</string>
+    <string name="p8_action_change_passphrase">Change Recovery Passphrase</string>
+    <string name="p8_action_key_recovery_guide">Reinstall Key Recovery Info</string>
+    <string name="p8_action_confirm_restore">Confirm &amp; Restore</string>
+
+    <string name="p8_loc_local">Local Device</string>
+    <string name="p8_loc_google_drive">Google Drive</string>
+    <string name="p8_loc_firebase">Firebase Cloud</string>
+
+    <string name="p8_type_manual">Manual</string>
+    <string name="p8_type_automatic">Automatic</string>
+    <string name="p8_type_safety">Pre-Restore Safety</string>
+
+    <string name="p8_status_pending">Pending</string>
+    <string name="p8_status_in_progress">In Progress</string>
+    <string name="p8_status_successful">Successful</string>
+    <string name="p8_status_failed">Failed</string>
+
+    <string name="p8_freq_daily">Daily</string>
+    <string name="p8_freq_10_days">Every 10 Days</string>
+    <string name="p8_freq_monthly">Monthly</string>
+    <string name="p8_freq_yearly">Yearly</string>
+    <string name="p8_freq_manual">Manual Only</string>
+
+    <string name="p8_filter_all">All</string>
+    <string name="p8_filter_attention">Pending / Failed</string>
+
+    <string name="p8_setting_auto_backup">Auto Backup</string>
+    <string name="p8_setting_auto_backup_desc">Schedule encrypted background backups via WorkManager</string>
+    <string name="p8_setting_frequency">Backup Frequency</string>
+    <string name="p8_setting_drive_enable">Enable Google Drive Backup</string>
+    <string name="p8_setting_firebase_enable">Enable Firebase Cloud Backup</string>
+    <string name="p8_setting_wifi_only">Wi-Fi Only Cloud Upload</string>
+    <string name="p8_setting_wifi_only_desc">Upload to cloud only on unmetered Wi-Fi networks</string>
+    <string name="p8_setting_reminder">Backup Reminder</string>
+    <string name="p8_setting_reminder_desc">Show reminder when backup is overdue</string>
+    <string name="p8_connected_account">Connected: %1$s</string>
+    <string name="p8_not_connected">Not connected</string>
+    <string name="p8_passphrase_configured_badge">AES-256 Encryption Active</string>
+    <string name="p8_passphrase_missing_badge">Passphrase Required</string>
+    <string name="p8_reminder_banner">Take an encrypted backup regularly to protect your dairy records.</string>
+
+    <string name="p8_label_passphrase">Backup Recovery Passphrase (min 6 chars)</string>
+    <string name="p8_label_confirm_passphrase">Confirm Passphrase</string>
+    <string name="p8_label_passphrase_hint">Passphrase Hint (optional)</string>
+    <string name="p8_label_backup_id">Backup ID</string>
+    <string name="p8_label_version">Version</string>
+    <string name="p8_label_records_summary">Included Records</string>
+    <string name="p8_label_checksum">SHA-256 Checksum</string>
+    <string name="p8_label_error_details">Error Details</string>
+
+    <string name="p8_restore_confirm_title">Confirm Database Restore</string>
+    <string name="p8_restore_warning_body">• An automatic safety backup of your current database will be saved before restoring.\n• All customers, collections, rate charts, ledger entries, and receipts will be restored transactionally.\n• SHA-256 checksum and version compatibility are verified first.</string>
+    <string name="p8_restore_duplicate_warning">This exact backup has already been restored. Confirm explicitly if you intend to restore it again.</string>
+    <string name="p8_restore_duplicate_override">I confirm restoring this backup again</string>
+    <string name="p8_restore_success_title">Database Restored Successfully</string>
+    <string name="p8_restore_success_body">Restored %1$d records safely. Pre-restore safety backup ID: %2$s</string>
+
+    <string name="p8_key_recovery_title">Encryption &amp; Reinstall Key Recovery</string>
+    <string name="p8_key_recovery_body">• Backups are encrypted using AES-256-GCM with keys derived via PBKDF2-HMAC-SHA256.\n• Keys are never stored inside the Room database.\n• After app reinstall or on a new phone, you only need your Recovery Passphrase to decrypt backups from Local storage, Google Drive, or Firebase.\n• Keep your Recovery Passphrase stored safely offline.</string>
+
+    <string name="p8_empty_history">No backup history records yet.</string>
+    <string name="p8_empty_remote_list">No encrypted backups found in this cloud location.</string>
+
+    <string name="p8_op_backing_up_all">Creating encrypted backups…</string>
+    <string name="p8_op_local_backup">Saving encrypted local backup…</string>
+    <string name="p8_op_drive_backup">Uploading encrypted backup to Google Drive…</string>
+    <string name="p8_op_firebase_backup">Uploading encrypted backup to Firebase…</string>
+    <string name="p8_op_signing_in_firebase">Signing in with Google…</string>
+    <string name="p8_op_inspecting_backup">Inspecting backup header &amp; checksum…</string>
+    <string name="p8_op_downloading_backup">Downloading encrypted backup…</string>
+    <string name="p8_op_restoring_backup">Creating safety backup &amp; restoring database…</string>
+
+    <string name="p8_msg_backup_completed">Backup completed successfully</string>
+    <string name="p8_msg_local_backup_saved">Encrypted local backup saved</string>
+    <string name="p8_msg_drive_backup_saved">Backup uploaded to Google Drive</string>
+    <string name="p8_msg_firebase_backup_saved">Backup uploaded to Firebase Cloud</string>
+    <string name="p8_msg_restore_completed">Database restored successfully</string>
+    <string name="p8_msg_passphrase_saved">Recovery passphrase saved securely</string>
+    <string name="p8_msg_settings_saved">Backup settings updated</string>
+    <string name="p8_msg_drive_connected">Google Drive account connected</string>
+    <string name="p8_msg_drive_disconnected">Google Drive disconnected</string>
+    <string name="p8_msg_firebase_connected">Firebase account connected</string>
+    <string name="p8_msg_firebase_disconnected">Firebase account signed out</string>
+
+    <string name="p8_err_passphrase_required">Please set or enter your encryption recovery passphrase first</string>
+    <string name="p8_err_passphrase_short">Recovery passphrase must be at least 6 characters</string>
+    <string name="p8_err_passphrase_mismatch">Passphrases do not match</string>
+    <string name="p8_err_wrong_passphrase">Incorrect recovery passphrase — decryption failed</string>
+    <string name="p8_err_corrupted_file">Backup file is corrupted or invalid format</string>
+    <string name="p8_err_checksum_mismatch">SHA-256 integrity check failed — file may be altered</string>
+    <string name="p8_err_unsupported_version">Backup format or database version is not compatible</string>
+    <string name="p8_err_duplicate_restore">This backup was already restored (duplicate restore prevented)</string>
+    <string name="p8_err_integrity_failed">Referential integrity verification failed; database rolled back</string>
+    <string name="p8_err_auth_required">Please connect your Google account for cloud backup</string>
+    <string name="p8_err_auth_expired">Google session expired — please reconnect</string>
+    <string name="p8_err_network_unavailable">No internet connection — local backup saved, cloud upload queued as pending</string>
+    <string name="p8_err_cloud_not_configured">Cloud service unavailable — enable Drive API / Firebase Storage in Cloud Console</string>
+    <string name="p8_err_file_too_large">Backup file exceeds maximum supported size</string>
+    <string name="p8_err_file_missing">Backup file not found</string>
+    <string name="p8_err_io_generic">Backup or restore operation failed</string>
+
+    <!-- Phase 9: Audit History, Recycle Bin & Offline Sync -->
+    <string name="p9_governance_section_title">Audit, Recycle Bin &amp; Offline Sync</string>
+    <string name="p9_governance_section_desc">Inspect immutable activity logs, restore soft-deleted records, and monitor cloud sync</string>
+    <string name="p9_audit_history_title">Audit History</string>
+    <string name="p9_audit_history_subtitle">Immutable trail of customers, collections, rate charts, payments, advances &amp; settings</string>
+    <string name="p9_recycle_bin_title">Recycle Bin</string>
+    <string name="p9_recycle_bin_subtitle">Inspect, restore, or safely permanent-delete non-financial soft-deleted records</string>
+    <string name="p9_sync_status_title">Offline Sync &amp; Cloud Status</string>
+    <string name="p9_sync_status_subtitle">Pending sync queue, connectivity status &amp; conflict resolution</string>
+
+    <string name="p9_audit_total_count">Total Audit Records: %1$d</string>
+    <string name="p9_audit_search_hint">Search customer name, code, record ID, or changes…</string>
+    <string name="p9_audit_filter_date">Date Range</string>
+    <string name="p9_audit_filter_module">Module</string>
+    <string name="p9_audit_filter_action">Action</string>
+    <string name="p9_audit_date_all">All</string>
+    <string name="p9_audit_date_today">Today</string>
+    <string name="p9_audit_date_yesterday">Yesterday</string>
+    <string name="p9_audit_date_week">This Week</string>
+    <string name="p9_audit_date_month">This Month</string>
+    <string name="p9_audit_date_custom">Custom</string>
+    <string name="p9_audit_start_date">Start Date (YYYY-MM-DD)</string>
+    <string name="p9_audit_end_date">End Date (YYYY-MM-DD)</string>
+    <string name="p9_audit_empty">No audit history records match the selected filters.</string>
+    <string name="p9_audit_detail_title">Audit Record Details</string>
+    <string name="p9_audit_id">Audit ID</string>
+    <string name="p9_audit_module">Module</string>
+    <string name="p9_audit_record_id">Record ID</string>
+    <string name="p9_audit_action">Action Type</string>
+    <string name="p9_audit_date_time">Date &amp; Time</string>
+    <string name="p9_audit_performed_by">Performed By</string>
+    <string name="p9_audit_prev_value">Previous Value</string>
+    <string name="p9_audit_new_value">New Value</string>
+    <string name="p9_audit_diff_summary">Change Summary</string>
+    <string name="p9_audit_reason">Reason / Remark</string>
+    <string name="p9_audit_sync_status">Sync Status</string>
+    <string name="p9_audit_immutable_note">This audit log is immutable and cannot be edited or deleted.</string>
+
+    <string name="p9_mod_all">All Modules</string>
+    <string name="p9_mod_customer">Customer</string>
+    <string name="p9_mod_milk_collection">Milk Collection</string>
+    <string name="p9_mod_rate_chart">Rate Chart</string>
+    <string name="p9_mod_ledger">Ledger</string>
+    <string name="p9_mod_payment">Payment</string>
+    <string name="p9_mod_advance">Advance</string>
+    <string name="p9_mod_receipt">Receipt / PDF</string>
+    <string name="p9_mod_backup">Backup</string>
+    <string name="p9_mod_recycle_bin">Recycle Bin</string>
+    <string name="p9_mod_settings">Settings</string>
+    <string name="p9_mod_sync">Sync</string>
+
+    <string name="p9_act_all">All Actions</string>
+    <string name="p9_act_customer_created">Customer Created</string>
+    <string name="p9_act_customer_updated">Customer Updated</string>
+    <string name="p9_act_customer_deleted">Customer Moved to Bin</string>
+    <string name="p9_act_collection_created">Collection Created</string>
+    <string name="p9_act_collection_updated">Collection Updated</string>
+    <string name="p9_act_collection_deleted">Pending Collection Deleted</string>
+    <string name="p9_act_collection_reversed">Collection Reversed / Corrected</string>
+    <string name="p9_act_rate_created">Rate Chart Created</string>
+    <string name="p9_act_rate_updated">Rate Chart Updated</string>
+    <string name="p9_act_rate_deleted">Rate Chart Deleted</string>
+    <string name="p9_act_payment_created">Payment Created</string>
+    <string name="p9_act_payment_reversed">Payment Corrected / Reversed</string>
+    <string name="p9_act_advance_created">Advance Created</string>
+    <string name="p9_act_advance_adjusted">Advance Adjusted</string>
+    <string name="p9_act_ledger_adjustment">Ledger Adjustment</string>
+    <string name="p9_act_receipt_generated">Receipt Generated</string>
+    <string name="p9_act_backup_created">Backup Created</string>
+    <string name="p9_act_backup_restored">Backup Restored</string>
+    <string name="p9_act_restored_from_bin">Restored from Recycle Bin</string>
+    <string name="p9_act_permanently_deleted">Permanently Deleted</string>
+    <string name="p9_act_settings_updated">Important Settings Updated</string>
+    <string name="p9_act_conflict_resolved">Sync Conflict Resolved</string>
+
+    <string name="p9_bin_empty">Recycle Bin is empty.</string>
+    <string name="p9_bin_search_hint">Search deleted record title, code, or reason…</string>
+    <string name="p9_bin_cat_all">All</string>
+    <string name="p9_bin_cat_customer">Customers</string>
+    <string name="p9_bin_cat_collection">Pending Collections</string>
+    <string name="p9_bin_cat_rate_chart">Rate Charts</string>
+    <string name="p9_bin_cat_other">Other Records</string>
+    <string name="p9_bin_deleted_at">Deleted: %1$s %2$s</string>
+    <string name="p9_bin_deleted_by">Deleted by: %1$s</string>
+    <string name="p9_bin_reason">Reason: %1$s</string>
+    <string name="p9_bin_restore_btn">Restore</string>
+    <string name="p9_bin_perm_delete_btn">Delete Permanently</string>
+    <string name="p9_bin_view_snapshot_btn">View Snapshot</string>
+    <string name="p9_bin_snapshot_title">Deleted Record Snapshot</string>
+    <string name="p9_bin_restore_confirm_title">Restore Record?</string>
+    <string name="p9_bin_restore_confirm_msg">This record will be restored to active records with its original details.</string>
+    <string name="p9_bin_perm_delete_confirm_title">Confirm Permanent Delete</string>
+    <string name="p9_bin_perm_delete_confirm_msg">Warning: This permanently removes the underlying record (Audit History remains preserved). Permanent deletion is blocked if linked to any financial or historical records.</string>
+    <string name="p9_bin_msg_restored">Record restored successfully</string>
+    <string name="p9_bin_msg_perm_deleted">Record permanently deleted</string>
+    <string name="p9_bin_err_duplicate">Cannot restore: an active record with the same mobile/date/session already exists</string>
+    <string name="p9_bin_err_parent_missing">Parent customer is deleted or missing — please restore the customer first</string>
+    <string name="p9_bin_err_financial_protected">Confirmed financial records cannot be permanently deleted; use Reversal / Correction instead</string>
+    <string name="p9_bin_err_blocked_deps">Cannot permanently delete: linked collections, ledger entries, payments, advances, or receipts exist</string>
+    <string name="p9_bin_err_already_removed">Item was already restored or removed</string>
+    <string name="p9_bin_err_generic">Recycle Bin operation failed</string>
+
+    <string name="p9_action_move_to_bin">Move to Recycle Bin</string>
+    <string name="p9_dialog_soft_delete_title">Move Record to Recycle Bin</string>
+    <string name="p9_dialog_reason_label">Reason / Remark (required)</string>
+    <string name="p9_dialog_reason_required">Please enter a clear reason</string>
+    <string name="p9_err_customer_has_deps">Customer has linked collections or financial history and cannot be deleted (set Inactive instead)</string>
+    <string name="p9_msg_moved_to_bin">Record moved to Recycle Bin</string>
+    <string name="p9_action_reverse_correct_collection">Reverse / Correct Entry</string>
+    <string name="p9_dialog_reverse_collection_title">Reverse or Correct Confirmed Collection</string>
+    <string name="p9_dialog_reverse_only">Reverse Only (creates linked ledger reversal)</string>
+    <string name="p9_dialog_reverse_and_correct">Reverse &amp; Record Corrected Entry</string>
+    <string name="p9_msg_collection_reversed">Collection reversed and customer ledger updated</string>
+    <string name="p9_err_collection_confirmed_cannot_delete">Confirmed collections cannot be deleted — please use Reverse / Correct Entry</string>
+    <string name="p9_err_collection_already_reversed">This collection has already been reversed</string>
+    <string name="p9_err_rate_chart_used_or_active">Active or historically used rate charts cannot be deleted</string>
+    <string name="p9_status_reversed">REVERSED</string>
+
+    <string name="p9_sync_account_title">Google Cloud Sync Account</string>
+    <string name="p9_sync_signed_in_as">Signed in: %1$s</string>
+    <string name="p9_sync_not_signed_in">Not signed in to Google (offline data remains safe)</string>
+    <string name="p9_sync_connect_google">Connect Google Account</string>
+    <string name="p9_sync_disconnect">Disconnect</string>
+    <string name="p9_sync_pending">Pending</string>
+    <string name="p9_sync_synced">Synced</string>
+    <string name="p9_sync_failed">Failed</string>
+    <string name="p9_sync_conflicts">Conflicts</string>
+    <string name="p9_sync_last_sync">Last Successful Sync: %1$s</string>
+    <string name="p9_sync_never">Never</string>
+    <string name="p9_sync_network_online">Online</string>
+    <string name="p9_sync_network_offline">Offline</string>
+    <string name="p9_sync_auto_toggle">Background Auto-Sync</string>
+    <string name="p9_sync_auto_desc">Automatically sync pending changes via WorkManager when online</string>
+    <string name="p9_sync_now_btn">Sync Now</string>
+    <string name="p9_sync_retry_failed_btn">Retry Failed Sync</string>
+    <string name="p9_sync_queue_title">Sync Queue</string>
+    <string name="p9_sync_conflicts_title">Conflicts Requiring Review</string>
+    <string name="p9_sync_empty_queue">Sync queue is empty.</string>
+    <string name="p9_sync_resolve_btn">Resolve Conflict</string>
+    <string name="p9_sync_conflict_dialog_title">Resolve Sync Conflict</string>
+    <string name="p9_sync_local_version">Local Version (v%1$d)</string>
+    <string name="p9_sync_remote_version">Remote Cloud Version (v%1$d)</string>
+    <string name="p9_sync_financial_warning">Financial records cannot be silently overwritten by remote data. Choose Keep Local or Create Correction / Reversal.</string>
+    <string name="p9_sync_choice_keep_local">Keep Local Record</string>
+    <string name="p9_sync_choice_use_remote">Use Remote Record (non-financial only)</string>
+    <string name="p9_sync_choice_correction">Create Correction / Reversal Workflow</string>
+    <string name="p9_sync_msg_completed">Sync finished: %1$d synced, %2$d failed, %3$d conflicts</string>
+    <string name="p9_sync_msg_auth_required">Please connect your Google account to sync with cloud</string>
+    <string name="p9_sync_msg_conflict_resolved">Conflict resolved safely and logged in Audit History</string>
+    <string name="p9_sync_status_pending">Pending</string>
+    <string name="p9_sync_status_syncing">Syncing</string>
+    <string name="p9_sync_status_synced">Synced</string>
+    <string name="p9_sync_status_failed">Failed</string>
+    <string name="p9_sync_status_conflict">Conflict</string>
+
+    <string name="p9_common_close">Close</string>
+    <string name="p9_common_cancel">Cancel</string>
+    <string name="p9_common_confirm">Confirm</string>
+    <string name="p9_common_yes">Yes</string>
+    <string name="p9_common_no">No</string>
 </resources>

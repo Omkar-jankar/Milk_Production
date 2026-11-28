@@ -3,6 +3,7 @@ package com.omkar.dairy.data.repository
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
+import com.omkar.dairy.data.audit.AuditRecorder
 import com.omkar.dairy.data.entity.AppSettingsEntity
 import com.omkar.dairy.data.entity.ApplicationActivityEntity
 import com.omkar.dairy.data.entity.DairyProfileEntity
@@ -10,9 +11,13 @@ import com.omkar.dairy.data.entity.OwnerEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.PasswordHasher
 import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.sync.SyncQueueEnqueuer
+import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.ActivityLogItem
 import com.omkar.dairy.domain.model.AppLanguage
 import com.omkar.dairy.domain.model.AppSettings
+import com.omkar.dairy.domain.model.AuditActionType
+import com.omkar.dairy.domain.model.AuditModule
 import com.omkar.dairy.domain.model.AuthError
 import com.omkar.dairy.domain.model.AuthSessionDecision
 import com.omkar.dairy.domain.model.DairyProfile
@@ -20,6 +25,7 @@ import com.omkar.dairy.domain.model.DashboardCollectionSummary
 import com.omkar.dairy.domain.model.DomainResult
 import com.omkar.dairy.domain.model.OwnerAccount
 import com.omkar.dairy.domain.model.RegistrationSuccessPayload
+import com.omkar.dairy.domain.model.SyncRecordStatus
 import com.omkar.dairy.domain.model.ThemeMode
 import com.omkar.dairy.domain.repository.DairyProfileRepository
 import com.omkar.dairy.domain.repository.DashboardRepository
@@ -388,10 +394,44 @@ class DairyProfileRepositoryImpl(
                 state = state.trim(),
                 logoPath = logoPath?.takeIf { it.isNotBlank() },
                 createdAt = existing?.createdAt ?: now,
-                updatedAt = now
+                updatedAt = now,
+                recordVersion = (existing?.recordVersion ?: 0) + 1,
+                syncStatus = SyncRecordStatus.PENDING.name,
+                syncUuid = existing?.syncUuid?.takeIf { it.isNotBlank() } ?: SyncQueueEnqueuer.newSyncUuid("DAIRY")
             )
+            val prevMap = existing?.let {
+                mapOf(
+                    "dairyName" to it.dairyName,
+                    "dairyCode" to it.dairyCode,
+                    "ownerName" to it.ownerName,
+                    "mobileNumber" to it.mobileNumber,
+                    "village" to it.village,
+                    "taluka" to it.taluka,
+                    "district" to it.district,
+                    "state" to it.state,
+                    "address" to it.address
+                )
+            } ?: emptyMap()
+            val nextMap = mapOf(
+                "dairyName" to entity.dairyName,
+                "dairyCode" to entity.dairyCode,
+                "ownerName" to entity.ownerName,
+                "mobileNumber" to entity.mobileNumber,
+                "village" to entity.village,
+                "taluka" to entity.taluka,
+                "district" to entity.district,
+                "state" to entity.state,
+                "address" to entity.address
+            )
+            val diffs = AuditRecorder.computeFieldDiffs(prevMap, nextMap)
             database.withTransaction {
                 profileDao.upsertDairyProfile(entity)
+                SyncQueueEnqueuer.enqueueDairyProfile(
+                    database = database,
+                    entity = entity,
+                    operationType = if (existing == null) "CREATE" else "UPDATE",
+                    now = now
+                )
                 settingsDao.getSettings()?.let { settings ->
                     settingsDao.upsertSettings(
                         settings.copy(lastLocalBackupAt = now, updatedAt = now)
@@ -404,7 +444,21 @@ class DairyProfileRepositoryImpl(
                         createdAt = now
                     )
                 )
+                val auditEntry = AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.SETTINGS,
+                    action = AuditActionType.IMPORTANT_SETTINGS_UPDATED,
+                    recordId = "DAIRY_PROFILE_1",
+                    recordTitle = entity.dairyName,
+                    previousValue = if (existing == null) null else AuditRecorder.snapshotJson(prevMap),
+                    newValue = AuditRecorder.snapshotJson(nextMap),
+                    diffSummary = AuditRecorder.formatDiffSummary(diffs, "Dairy profile saved: ${entity.dairyName}"),
+                    performedByOverride = owner.ownerName,
+                    createdAtMillis = now
+                )
+                SyncQueueEnqueuer.enqueueAuditHistory(database, auditEntry, now)
             }
+            SyncScheduler.enqueueImmediateSync(context)
             DomainResult.Success(entity.toDomain())
         } catch (e: Exception) {
             DomainResult.Failure(AuthError.DATABASE_ERROR)
@@ -426,7 +480,8 @@ class DairyProfileRepositoryImpl(
 }
 
 class SettingsRepositoryImpl(
-    private val database: OmkarDairyDatabase
+    private val database: OmkarDairyDatabase,
+    private val context: Context? = null
 ) : SettingsRepository {
     private val settingsDao = database.appSettingsDao()
     private val activityDao = database.applicationActivityDao()
@@ -451,7 +506,10 @@ class SettingsRepositoryImpl(
             lastCloudBackupAt = null,
             cloudBackupStatus = null,
             createdAt = now,
-            updatedAt = now
+            updatedAt = now,
+            recordVersion = 1,
+            syncStatus = SyncRecordStatus.PENDING.name,
+            syncUuid = SyncQueueEnqueuer.newSyncUuid("SETTINGS")
         )
         settingsDao.upsertSettings(initial)
         initial.toDomain()
@@ -459,35 +517,109 @@ class SettingsRepositoryImpl(
 
     override suspend fun updateLanguage(language: AppLanguage) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val current = ensureEntity()
-        settingsDao.upsertSettings(current.copy(selectedLanguage = language.code, updatedAt = now))
-        activityDao.insertActivity(
-            ApplicationActivityEntity(
-                action = "LANGUAGE_CHANGED",
-                description = "App language changed to ${language.name}",
-                createdAt = now
+        database.withTransaction {
+            val current = ensureEntity()
+            val updated = current.copy(
+                selectedLanguage = language.code,
+                updatedAt = now,
+                recordVersion = current.recordVersion + 1,
+                syncStatus = SyncRecordStatus.PENDING.name,
+                syncUuid = current.syncUuid.ifBlank { "SETTINGS_${current.settingId}" }
             )
-        )
+            settingsDao.upsertSettings(updated)
+            SyncQueueEnqueuer.enqueueAppSettings(database, updated, "UPDATE", now)
+            activityDao.insertActivity(
+                ApplicationActivityEntity(
+                    action = "LANGUAGE_CHANGED",
+                    description = "App language changed to ${language.name}",
+                    createdAt = now
+                )
+            )
+            val auditEntry = AuditRecorder.recordInTransaction(
+                database = database,
+                module = AuditModule.SETTINGS,
+                action = AuditActionType.IMPORTANT_SETTINGS_UPDATED,
+                recordId = "APP_SETTINGS_LANGUAGE",
+                recordTitle = "App Language",
+                previousValue = "selectedLanguage: ${current.selectedLanguage}",
+                newValue = "selectedLanguage: ${language.code}",
+                diffSummary = "selectedLanguage: ${current.selectedLanguage} -> ${language.code}",
+                createdAtMillis = now
+            )
+            SyncQueueEnqueuer.enqueueAuditHistory(database, auditEntry, now)
+        }
+        SyncScheduler.enqueueImmediateSync(context)
         Unit
     }
 
     override suspend fun updateThemeMode(themeMode: ThemeMode) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val current = ensureEntity()
-        settingsDao.upsertSettings(current.copy(themeMode = themeMode.name, updatedAt = now))
+        database.withTransaction {
+            val current = ensureEntity()
+            val updated = current.copy(
+                themeMode = themeMode.name,
+                updatedAt = now,
+                recordVersion = current.recordVersion + 1,
+                syncStatus = SyncRecordStatus.PENDING.name,
+                syncUuid = current.syncUuid.ifBlank { "SETTINGS_${current.settingId}" }
+            )
+            settingsDao.upsertSettings(updated)
+            SyncQueueEnqueuer.enqueueAppSettings(database, updated, "UPDATE", now)
+            val auditEntry = AuditRecorder.recordInTransaction(
+                database = database,
+                module = AuditModule.SETTINGS,
+                action = AuditActionType.IMPORTANT_SETTINGS_UPDATED,
+                recordId = "APP_SETTINGS_THEME",
+                recordTitle = "Theme Mode",
+                previousValue = "themeMode: ${current.themeMode}",
+                newValue = "themeMode: ${themeMode.name}",
+                diffSummary = "themeMode: ${current.themeMode} -> ${themeMode.name}",
+                createdAtMillis = now
+            )
+            SyncQueueEnqueuer.enqueueAuditHistory(database, auditEntry, now)
+        }
+        SyncScheduler.enqueueImmediateSync(context)
         Unit
     }
 
     override suspend fun updateAutoLock(enabled: Boolean, timeoutMinutes: Int) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val current = ensureEntity()
-        settingsDao.upsertSettings(
-            current.copy(
+        val coercedMinutes = timeoutMinutes.coerceIn(1, 60)
+        database.withTransaction {
+            val current = ensureEntity()
+            val updated = current.copy(
                 autoLockEnabled = enabled,
-                autoLockTimeoutMinutes = timeoutMinutes.coerceIn(1, 60),
-                updatedAt = now
+                autoLockTimeoutMinutes = coercedMinutes,
+                updatedAt = now,
+                recordVersion = current.recordVersion + 1,
+                syncStatus = SyncRecordStatus.PENDING.name,
+                syncUuid = current.syncUuid.ifBlank { "SETTINGS_${current.settingId}" }
             )
-        )
+            settingsDao.upsertSettings(updated)
+            SyncQueueEnqueuer.enqueueAppSettings(database, updated, "UPDATE", now)
+            val prevMap = mapOf(
+                "autoLockEnabled" to current.autoLockEnabled,
+                "autoLockTimeoutMinutes" to current.autoLockTimeoutMinutes
+            )
+            val nextMap = mapOf(
+                "autoLockEnabled" to enabled,
+                "autoLockTimeoutMinutes" to coercedMinutes
+            )
+            val diffs = AuditRecorder.computeFieldDiffs(prevMap, nextMap)
+            val auditEntry = AuditRecorder.recordInTransaction(
+                database = database,
+                module = AuditModule.SETTINGS,
+                action = AuditActionType.IMPORTANT_SETTINGS_UPDATED,
+                recordId = "APP_SETTINGS_AUTOLOCK",
+                recordTitle = "Auto-Lock Security",
+                previousValue = AuditRecorder.snapshotJson(prevMap),
+                newValue = AuditRecorder.snapshotJson(nextMap),
+                diffSummary = AuditRecorder.formatDiffSummary(diffs, "Auto-lock settings updated"),
+                createdAtMillis = now
+            )
+            SyncQueueEnqueuer.enqueueAuditHistory(database, auditEntry, now)
+        }
+        SyncScheduler.enqueueImmediateSync(context)
         Unit
     }
 
@@ -499,24 +631,57 @@ class SettingsRepositoryImpl(
         maxSnfLimit: Double?
     ) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val current = ensureEntity()
-        settingsDao.upsertSettings(
-            current.copy(
+        database.withTransaction {
+            val current = ensureEntity()
+            val updated = current.copy(
                 allowFutureCollectionDate = allowFutureCollectionDate,
                 minFatLimit = minFatLimit,
                 maxFatLimit = maxFatLimit,
                 minSnfLimit = minSnfLimit,
                 maxSnfLimit = maxSnfLimit,
-                updatedAt = now
+                updatedAt = now,
+                recordVersion = current.recordVersion + 1,
+                syncStatus = SyncRecordStatus.PENDING.name,
+                syncUuid = current.syncUuid.ifBlank { "SETTINGS_${current.settingId}" }
             )
-        )
-        activityDao.insertActivity(
-            ApplicationActivityEntity(
-                action = "COLLECTION_RULES_UPDATED",
-                description = "Milk collection rules and validation limits updated",
-                createdAt = now
+            settingsDao.upsertSettings(updated)
+            SyncQueueEnqueuer.enqueueAppSettings(database, updated, "UPDATE", now)
+            activityDao.insertActivity(
+                ApplicationActivityEntity(
+                    action = "COLLECTION_RULES_UPDATED",
+                    description = "Milk collection rules and validation limits updated",
+                    createdAt = now
+                )
             )
-        )
+            val prevMap = mapOf(
+                "allowFutureCollectionDate" to current.allowFutureCollectionDate,
+                "minFatLimit" to current.minFatLimit,
+                "maxFatLimit" to current.maxFatLimit,
+                "minSnfLimit" to current.minSnfLimit,
+                "maxSnfLimit" to current.maxSnfLimit
+            )
+            val nextMap = mapOf(
+                "allowFutureCollectionDate" to allowFutureCollectionDate,
+                "minFatLimit" to minFatLimit,
+                "maxFatLimit" to maxFatLimit,
+                "minSnfLimit" to minSnfLimit,
+                "maxSnfLimit" to maxSnfLimit
+            )
+            val diffs = AuditRecorder.computeFieldDiffs(prevMap, nextMap)
+            val auditEntry = AuditRecorder.recordInTransaction(
+                database = database,
+                module = AuditModule.SETTINGS,
+                action = AuditActionType.IMPORTANT_SETTINGS_UPDATED,
+                recordId = "APP_SETTINGS_COLLECTION_RULES",
+                recordTitle = "Milk Collection Rules",
+                previousValue = AuditRecorder.snapshotJson(prevMap),
+                newValue = AuditRecorder.snapshotJson(nextMap),
+                diffSummary = AuditRecorder.formatDiffSummary(diffs, "Collection rules updated"),
+                createdAtMillis = now
+            )
+            SyncQueueEnqueuer.enqueueAuditHistory(database, auditEntry, now)
+        }
+        SyncScheduler.enqueueImmediateSync(context)
         Unit
     }
 

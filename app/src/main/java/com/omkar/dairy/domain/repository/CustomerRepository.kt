@@ -46,4 +46,9 @@ interface CustomerRepository {
         customerId: Long,
         newStatus: CustomerStatus
     ): CustomerResult<Unit>
+
+    suspend fun softDeleteCustomer(
+        customerId: Long,
+        reason: String
+    ): CustomerResult<Unit>
 }

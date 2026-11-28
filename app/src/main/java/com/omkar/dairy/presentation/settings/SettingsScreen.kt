@@ -22,6 +22,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Language
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -68,6 +71,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.R
 import com.omkar.dairy.domain.model.AppLanguage
 import com.omkar.dairy.domain.model.ThemeMode
@@ -81,6 +85,10 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
     onEditDairyProfile: () -> Unit,
+    onOpenBackup: () -> Unit = {},
+    onOpenAuditHistory: () -> Unit = {},
+    onOpenRecycleBin: () -> Unit = {},
+    onOpenSyncStatus: () -> Unit = {},
     onLoggedOut: () -> Unit
 ) {
     val data by viewModel.dataState.collectAsStateWithLifecycle()
@@ -209,8 +217,32 @@ fun SettingsScreen(
                             icon = Icons.Rounded.Backup,
                             title = appString(R.string.settings_backup),
                             subtitle = appString(R.string.settings_backup_desc),
-                            onClick = { viewModel.openDialog(SettingsActiveDialog.BACKUP_PLACEHOLDER) },
+                            onClick = onOpenBackup,
                             testTag = "settings_backup_item"
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        SettingsRowItem(
+                            icon = Icons.Rounded.History,
+                            title = appString(R.string.p9_audit_history_title),
+                            subtitle = appString(R.string.p9_audit_history_subtitle),
+                            onClick = onOpenAuditHistory,
+                            testTag = "settings_audit_history_item"
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        SettingsRowItem(
+                            icon = Icons.Rounded.DeleteOutline,
+                            title = appString(R.string.p9_recycle_bin_title),
+                            subtitle = appString(R.string.p9_recycle_bin_subtitle),
+                            onClick = onOpenRecycleBin,
+                            testTag = "settings_recycle_bin_item"
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        SettingsRowItem(
+                            icon = Icons.Rounded.Sync,
+                            title = appString(R.string.p9_sync_status_title),
+                            subtitle = appString(R.string.p9_sync_status_subtitle),
+                            onClick = onOpenSyncStatus,
+                            testTag = "settings_sync_status_item"
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                         SettingsRowItem(
@@ -635,17 +667,62 @@ fun SettingsScreen(
                 icon = { Icon(Icons.Rounded.Info, contentDescription = null) },
                 title = { Text(appString(R.string.app_name)) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(appString(R.string.settings_app_info_desc))
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.testTag("app_info_dialog")
+                    ) {
+                        Text(
+                            text = appString(
+                                R.string.about_version_label,
+                                BuildConfig.VERSION_NAME,
+                                BuildConfig.VERSION_CODE
+                            ),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = appString(R.string.about_modules_summary),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         Text(
                             text = appString(R.string.app_info_architecture),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                        Text(
+                            text = appString(R.string.about_contact_header),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        data.dairyProfile?.let { profile ->
+                            Text(
+                                text = appString(
+                                    R.string.about_dairy_contact_line,
+                                    profile.dairyName,
+                                    profile.mobileNumber
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        val contactEmail = data.owner?.email?.takeIf { it.isNotBlank() }
+                            ?: "omkarjankar0102@gmail.com"
+                        Text(
+                            text = appString(R.string.about_support_email, contactEmail),
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 },
                 confirmButton = {
-                    Button(onClick = viewModel::dismissDialog) {
+                    Button(
+                        onClick = viewModel::dismissDialog,
+                        modifier = Modifier.testTag("app_info_ok_button")
+                    ) {
                         Text(appString(R.string.action_ok))
                     }
                 }

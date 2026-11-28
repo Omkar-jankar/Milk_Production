@@ -13,18 +13,40 @@ data class RateLookupRequest(
     val snf: Double
 )
 
+enum class RatePendingReason {
+    UNCONFIGURED,
+    NO_ACTIVE_CHART_FOR_DATE,
+    NO_MATCHING_ENTRY,
+    AMBIGUOUS_CONFIGURATION;
+
+    companion object {
+        fun fromCode(code: String?): RatePendingReason? {
+            if (code.isNullOrBlank()) return null
+            return entries.firstOrNull { it.name == code }
+        }
+    }
+}
+
 sealed interface RateLookupResult {
-    data object Pending : RateLookupResult
+    data class Pending(
+        val reason: RatePendingReason = RatePendingReason.UNCONFIGURED,
+        val details: String? = null
+    ) : RateLookupResult
+
     data class Calculated(
         val ratePerLiter: BigDecimal,
         val rateSourceId: String,
-        val calculationVersion: String
+        val calculationVersion: String,
+        val chartId: Long? = null,
+        val chartName: String? = null,
+        val chartVersion: Int? = null,
+        val entryId: Long? = null
     ) : RateLookupResult
 }
 
 /**
- * Phase 4-ready abstraction for resolving milk collection rates.
- * Phase 3 injects [UnconfiguredRateProvider] so no fake rate charts or formulas are invented.
+ * Abstraction for resolving milk collection rates.
+ * Phase 4 provides [com.omkar.dairy.data.rate.RoomRateProvider] backed by offline Room rate charts.
  */
 interface RateProvider {
     suspend fun lookupRate(request: RateLookupRequest): RateLookupResult
@@ -32,7 +54,7 @@ interface RateProvider {
 
 class UnconfiguredRateProvider : RateProvider {
     override suspend fun lookupRate(request: RateLookupRequest): RateLookupResult {
-        return RateLookupResult.Pending
+        return RateLookupResult.Pending(RatePendingReason.UNCONFIGURED)
     }
 }
 

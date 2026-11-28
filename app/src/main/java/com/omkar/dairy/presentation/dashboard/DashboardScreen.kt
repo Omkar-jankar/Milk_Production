@@ -22,19 +22,25 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Upcoming
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Wifi
@@ -86,7 +92,17 @@ fun DashboardScreen(
     onOpenSettings: () -> Unit,
     onEditDairyProfile: () -> Unit,
     onOpenProducers: () -> Unit,
-    onOpenCollection: () -> Unit
+    onOpenCollection: () -> Unit,
+    onOpenRateChart: () -> Unit = {},
+    onOpenCustomerLedger: () -> Unit = {},
+    onOpenAdvances: () -> Unit = {},
+    onOpenReceiptHistory: () -> Unit = {},
+    onOpenMonthlyStatementPdf: () -> Unit = {},
+    onOpenReports: () -> Unit = {},
+    onOpenBackup: () -> Unit = {},
+    onOpenAuditHistory: () -> Unit = {},
+    onOpenRecycleBin: () -> Unit = {},
+    onOpenSyncStatus: () -> Unit = {}
 ) {
     val contentState by viewModel.contentState.collectAsStateWithLifecycle()
     val overlayState by viewModel.overlayState.collectAsStateWithLifecycle()
@@ -190,6 +206,10 @@ fun DashboardScreen(
                                             when (module.id) {
                                                 "collection" -> onOpenCollection()
                                                 "producers" -> onOpenProducers()
+                                                "rate_chart" -> onOpenRateChart()
+                                                "bill" -> onOpenCustomerLedger()
+                                                "advance" -> onOpenAdvances()
+                                                "reports" -> onOpenReports()
                                                 else -> viewModel.onModuleClicked(module)
                                             }
                                         },
@@ -202,6 +222,23 @@ fun DashboardScreen(
                             }
                         }
 
+                        // Phase 6 Quick Access: Receipts, PDF Statements, WhatsApp & SMS Share
+                        item {
+                            Phase6ReceiptsQuickCard(
+                                onOpenReceiptHistory = onOpenReceiptHistory,
+                                onOpenMonthlyStatementPdf = onOpenMonthlyStatementPdf
+                            )
+                        }
+
+                        // Phase 9 Quick Access: Audit History, Recycle Bin & Offline Sync
+                        item {
+                            Phase9GovernanceQuickCard(
+                                onOpenAuditHistory = onOpenAuditHistory,
+                                onOpenRecycleBin = onOpenRecycleBin,
+                                onOpenSyncStatus = onOpenSyncStatus
+                            )
+                        }
+
                         // E. Dashboard Footer
                         item {
                             DashboardFooterCard(
@@ -211,7 +248,8 @@ fun DashboardScreen(
                                 isOnline = state.isOnline,
                                 isRefreshing = overlayState.isRefreshing,
                                 languageCode = langCode,
-                                onRefresh = viewModel::refreshDashboard
+                                onRefresh = viewModel::refreshDashboard,
+                                onOpenBackup = onOpenBackup
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                         }
@@ -781,7 +819,8 @@ private fun DashboardFooterCard(
     isOnline: Boolean,
     isRefreshing: Boolean,
     languageCode: String,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onOpenBackup: () -> Unit = {}
 ) {
     val localText = if (lastLocalBackupAt != null) {
         DateTimeFormatterUtil.formatTimestamp(lastLocalBackupAt, languageCode)
@@ -870,6 +909,203 @@ private fun DashboardFooterCard(
                     text = "${appString(R.string.footer_cloud_backup_label)} $cloudText",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            OutlinedButton(
+                onClick = onOpenBackup,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("dashboard_backup_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Backup,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(appString(R.string.p8_action_open_backup_module))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Phase6ReceiptsQuickCard(
+    onOpenReceiptHistory: () -> Unit,
+    onOpenMonthlyStatementPdf: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = OmkarColors.MintSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dashboard_phase6_quick_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PictureAsPdf,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = appString(R.string.subtitle_phase6_quick_hub),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenReceiptHistory,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("dashboard_receipt_history_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ReceiptLong,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = appString(R.string.action_receipt_history),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Button(
+                    onClick = onOpenMonthlyStatementPdf,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("dashboard_monthly_pdf_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PictureAsPdf,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = appString(R.string.action_monthly_statement_pdf),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Phase9GovernanceQuickCard(
+    onOpenAuditHistory: () -> Unit,
+    onOpenRecycleBin: () -> Unit,
+    onOpenSyncStatus: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dashboard_phase9_governance_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.VerifiedUser,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = appString(R.string.p9_governance_section_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = OmkarColors.NavyInk
+                    )
+                    Text(
+                        text = appString(R.string.p9_governance_section_desc),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OmkarColors.NavyMuted
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenAuditHistory,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("dashboard_audit_history_button")
+                ) {
+                    Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = appString(R.string.p9_audit_history_title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = onOpenRecycleBin,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("dashboard_recycle_bin_button")
+                ) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = appString(R.string.p9_recycle_bin_title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Button(
+                onClick = onOpenSyncStatus,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("dashboard_sync_status_button")
+            ) {
+                Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = appString(R.string.p9_sync_status_title),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

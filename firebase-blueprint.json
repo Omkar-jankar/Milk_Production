@@ -1,0 +1,445 @@
+{
+  "entities": {
+    "OwnerBackupMetadata": {
+      "title": "OwnerBackupMetadata",
+      "description": "Metadata for an encrypted Omkar Dairy database backup stored in Firebase Cloud Storage.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the authenticated dairy owner."
+        },
+        "backupId": {
+          "type": "string",
+          "description": "Unique backup identifier matching the document ID."
+        },
+        "backupType": {
+          "type": "string",
+          "enum": ["MANUAL", "AUTOMATIC", "PRE_RESTORE_SAFETY"],
+          "description": "How the backup was triggered."
+        },
+        "location": {
+          "type": "string",
+          "enum": ["FIREBASE", "GOOGLE_DRIVE", "LOCAL"],
+          "description": "Storage location of the backup."
+        },
+        "storagePath": {
+          "type": "string",
+          "description": "Private Firebase Storage object path under backups/{userId}/{fileName}."
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Encrypted backup archive file name."
+        },
+        "fileSizeBytes": {
+          "type": "integer",
+          "description": "Encrypted archive size in bytes."
+        },
+        "formatVersion": {
+          "type": "integer",
+          "description": "Omkar encrypted backup container format version."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Room database schema version at export time."
+        },
+        "sha256Checksum": {
+          "type": "string",
+          "description": "SHA-256 hex digest of the decrypted backup snapshot."
+        },
+        "recordCountsSummary": {
+          "type": "string",
+          "description": "Human-readable count summary of backed-up entities."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "IN_PROGRESS", "SUCCESSFUL", "FAILED"],
+          "description": "Current upload/sync status."
+        },
+        "errorDetails": {
+          "type": "string",
+          "description": "Optional diagnostic message when status is FAILED."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "backupId",
+        "backupType",
+        "location",
+        "storagePath",
+        "fileName",
+        "fileSizeBytes",
+        "formatVersion",
+        "schemaVersion",
+        "sha256Checksum",
+        "recordCountsSummary",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BackupAccountSettings": {
+      "title": "BackupAccountSettings",
+      "description": "Cloud-synced backup preferences metadata for the authenticated dairy owner.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "autoBackupEnabled": {
+          "type": "boolean"
+        },
+        "frequency": {
+          "type": "string",
+          "enum": ["DAILY", "EVERY_10_DAYS", "MONTHLY", "YEARLY", "MANUAL_ONLY"]
+        },
+        "driveEnabled": {
+          "type": "boolean"
+        },
+        "firebaseEnabled": {
+          "type": "boolean"
+        },
+        "wifiOnly": {
+          "type": "boolean"
+        },
+        "lastBackupAtMillis": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "autoBackupEnabled",
+        "frequency",
+        "driveEnabled",
+        "firebaseEnabled",
+        "wifiOnly",
+        "updatedAt"
+      ]
+    },
+    "SyncedDomainRecord": {
+      "title": "SyncedDomainRecord",
+      "description": "Normalized offline-first dairy domain record synchronized from Room with optimistic version tracking.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the dairy owner."
+        },
+        "recordKey": {
+          "type": "string",
+          "description": "Deterministic key matching document ID (e.g., CUSTOMER_12)."
+        },
+        "entityType": {
+          "type": "string",
+          "enum": [
+            "CUSTOMER",
+            "MILK_COLLECTION",
+            "RATE_CHART",
+            "RATE_ENTRY",
+            "LEDGER_TRANSACTION",
+            "ADVANCE",
+            "ADVANCE_ADJUSTMENT",
+            "RECEIPT",
+            "DAIRY_PROFILE",
+            "APP_SETTINGS"
+          ]
+        },
+        "localRecordId": {
+          "type": "integer"
+        },
+        "syncUuid": {
+          "type": "string"
+        },
+        "recordVersion": {
+          "type": "integer"
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "financialProtected": {
+          "type": "boolean"
+        },
+        "checksumSha256": {
+          "type": "string"
+        },
+        "payloadJson": {
+          "type": "string"
+        },
+        "lastOperationId": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "recordKey",
+        "entityType",
+        "localRecordId",
+        "syncUuid",
+        "recordVersion",
+        "deleted",
+        "financialProtected",
+        "checksumSha256",
+        "payloadJson",
+        "lastOperationId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncOperationLog": {
+      "title": "SyncOperationLog",
+      "description": "Append-only idempotency marker preventing duplicate processing of retried offline sync operations.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        },
+        "operationId": {
+          "type": "string"
+        },
+        "entityType": {
+          "type": "string",
+          "enum": [
+            "CUSTOMER",
+            "MILK_COLLECTION",
+            "RATE_CHART",
+            "RATE_ENTRY",
+            "LEDGER_TRANSACTION",
+            "ADVANCE",
+            "ADVANCE_ADJUSTMENT",
+            "RECEIPT",
+            "DAIRY_PROFILE",
+            "APP_SETTINGS"
+          ]
+        },
+        "localRecordId": {
+          "type": "integer"
+        },
+        "syncUuid": {
+          "type": "string"
+        },
+        "operationType": {
+          "type": "string",
+          "enum": [
+            "CREATE",
+            "UPDATE",
+            "SOFT_DELETE",
+            "RESTORE",
+            "REVERSE_OR_CORRECT",
+            "CONFLICT_RESOLVED"
+          ]
+        },
+        "recordVersion": {
+          "type": "integer"
+        },
+        "appliedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "operationId",
+        "entityType",
+        "localRecordId",
+        "syncUuid",
+        "operationType",
+        "recordVersion",
+        "appliedAt"
+      ]
+    },
+    "AuditHistorySyncDoc": {
+      "title": "AuditHistorySyncDoc",
+      "description": "Immutable dairy audit trail entry synced to Firestore without exposing credentials or tokens.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        },
+        "auditUuid": {
+          "type": "string"
+        },
+        "auditId": {
+          "type": "integer"
+        },
+        "moduleName": {
+          "type": "string"
+        },
+        "recordId": {
+          "type": "string"
+        },
+        "actionType": {
+          "type": "string"
+        },
+        "actionDate": {
+          "type": "string"
+        },
+        "actionTime": {
+          "type": "string"
+        },
+        "performedBy": {
+          "type": "string"
+        },
+        "previousValue": {
+          "type": "string"
+        },
+        "newValue": {
+          "type": "string"
+        },
+        "diffSummary": {
+          "type": "string"
+        },
+        "reasonRemark": {
+          "type": "string"
+        },
+        "syncedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "auditUuid",
+        "auditId",
+        "moduleName",
+        "recordId",
+        "actionType",
+        "actionDate",
+        "actionTime",
+        "performedBy",
+        "syncedAt"
+      ]
+    },
+    "RecycleBinSyncDoc": {
+      "title": "RecycleBinSyncDoc",
+      "description": "Synced metadata entry for soft-deleted non-financial dairy records in the recycle bin.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        },
+        "recycleUuid": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["CUSTOMER", "MILK_COLLECTION", "RATE_CHART", "OTHER_MASTER", "NON_FINANCIAL"]
+        },
+        "entityType": {
+          "type": "string"
+        },
+        "originalRecordId": {
+          "type": "integer"
+        },
+        "displayTitle": {
+          "type": "string"
+        },
+        "displaySubtitle": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["IN_BIN", "RESTORED", "PERMANENTLY_DELETED"]
+        },
+        "deletedBy": {
+          "type": "string"
+        },
+        "deletionReason": {
+          "type": "string"
+        },
+        "deletedAtMillis": {
+          "type": "integer"
+        },
+        "restoredAtMillis": {
+          "type": "integer"
+        },
+        "permanentlyDeletedAtMillis": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "recycleUuid",
+        "category",
+        "entityType",
+        "originalRecordId",
+        "displayTitle",
+        "displaySubtitle",
+        "status",
+        "deletedBy",
+        "deletedAtMillis",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/backups/{backupId}": {
+      "schema": {
+        "$ref": "#/entities/OwnerBackupMetadata"
+      },
+      "description": "Per-owner encrypted cloud backup metadata records isolated under owner UID."
+    },
+    "/users/{userId}/settings/backup": {
+      "schema": {
+        "$ref": "#/entities/BackupAccountSettings"
+      },
+      "description": "Per-owner backup configuration snapshot isolated under owner UID."
+    },
+    "/users/{userId}/sync_records/{recordKey}": {
+      "schema": {
+        "$ref": "#/entities/SyncedDomainRecord"
+      },
+      "description": "Per-owner offline-first synced domain records for multi-device synchronization and conflict detection."
+    },
+    "/users/{userId}/sync_operations/{operationId}": {
+      "schema": {
+        "$ref": "#/entities/SyncOperationLog"
+      },
+      "description": "Per-owner append-only idempotency markers for queued sync operations."
+    },
+    "/users/{userId}/audit_history/{auditUuid}": {
+      "schema": {
+        "$ref": "#/entities/AuditHistorySyncDoc"
+      },
+      "description": "Per-owner immutable audit trail entries mirrored from local Room database."
+    },
+    "/users/{userId}/recycle_bin/{recycleUuid}": {
+      "schema": {
+        "$ref": "#/entities/RecycleBinSyncDoc"
+      },
+      "description": "Per-owner soft-deleted record recycle bin metadata mirrored from Room."
+    }
+  }
+}

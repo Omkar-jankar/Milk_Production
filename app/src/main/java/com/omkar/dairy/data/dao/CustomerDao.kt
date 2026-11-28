@@ -15,7 +15,8 @@ interface CustomerDao {
     @Query(
         """
         SELECT * FROM customers
-        WHERE (:statusFilter = 'ALL' OR status = :statusFilter)
+        WHERE isDeleted = 0
+          AND (:statusFilter = 'ALL' OR status = :statusFilter)
           AND (:milkTypeFilter = 'ALL' OR milkType = :milkTypeFilter)
           AND (
             :query = ''
@@ -44,7 +45,8 @@ interface CustomerDao {
     @Query(
         """
         SELECT COUNT(*) FROM customers
-        WHERE (:statusFilter = 'ALL' OR status = :statusFilter)
+        WHERE isDeleted = 0
+          AND (:statusFilter = 'ALL' OR status = :statusFilter)
           AND (:milkTypeFilter = 'ALL' OR milkType = :milkTypeFilter)
           AND (
             :query = ''
@@ -61,7 +63,7 @@ interface CustomerDao {
         milkTypeFilter: String
     ): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM customers")
+    @Query("SELECT COUNT(*) FROM customers WHERE isDeleted = 0")
     fun observeTotalCustomerCount(): Flow<Int>
 
     @Query("SELECT * FROM customers WHERE customerId = :customerId LIMIT 1")
@@ -106,6 +108,30 @@ interface CustomerDao {
     @Query("UPDATE customers SET status = :status, updatedAt = :updatedAt WHERE customerId = :customerId")
     suspend fun updateStatus(customerId: Long, status: String, updatedAt: Long)
 
-    @Query("SELECT * FROM customers WHERE status = 'ACTIVE' ORDER BY customerName COLLATE NOCASE ASC")
+    @Query("SELECT * FROM customers WHERE isDeleted = 0 AND status = 'ACTIVE' ORDER BY customerName COLLATE NOCASE ASC")
     fun observeActiveCustomersForCollection(): Flow<List<CustomerEntity>>
+
+    @Query("SELECT * FROM customers WHERE isDeleted = 0 ORDER BY customerName COLLATE NOCASE ASC")
+    fun observeAllCustomers(): Flow<List<CustomerEntity>>
+
+    @Query("SELECT * FROM customers ORDER BY customerName COLLATE NOCASE ASC")
+    fun observeAllCustomersIncludingDeleted(): Flow<List<CustomerEntity>>
+
+    @Query("SELECT COUNT(*) FROM milk_collections WHERE customerId = :customerId")
+    suspend fun countCollectionsForCustomer(customerId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM customer_ledger_transactions WHERE customerId = :customerId")
+    suspend fun countLedgerTransactionsForCustomer(customerId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM customer_advances WHERE customerId = :customerId")
+    suspend fun countAdvancesForCustomer(customerId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM advance_adjustments WHERE customerId = :customerId")
+    suspend fun countAdvanceAdjustmentsForCustomer(customerId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM receipts WHERE customerId = :customerId")
+    suspend fun countReceiptsForCustomer(customerId: Long): Int
+
+    @Query("DELETE FROM customers WHERE customerId = :customerId")
+    suspend fun deletePermanently(customerId: Long)
 }

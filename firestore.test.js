@@ -1,0 +1,318 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const { test, before, after, beforeEach } = require("node:test");
+const fs = require("node:fs");
+
+let testEnv;
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const ALICE_UID = "alice_owner_01";
+const BOB_UID = "bob_owner_02";
+const VALID_SHA256 = "a".repeat(64);
+
+const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
+before(async () => {
+  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules,
+      host: emulatorHost,
+      port: emulatorPort,
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+function buildValidBackupPayload(uid, backupId, status = "PENDING", now = new Date(Date.now() - 2000)) {
+  return {
+    userId: uid,
+    backupId: backupId,
+    backupType: "MANUAL",
+    location: "FIREBASE",
+    storagePath: `backups/${uid}/omkar_backup_${backupId}.omkarbak`,
+    fileName: `omkar_backup_${backupId}.omkarbak`,
+    fileSizeBytes: 4096,
+    formatVersion: 1,
+    schemaVersion: 9,
+    sha256Checksum: VALID_SHA256,
+    recordCountsSummary: "customers=12, collections=48",
+    status: status,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function buildValidSyncRecordPayload(uid, recordKey, financialProtected = false, version = 1, now = new Date(Date.now() - 2000)) {
+  return {
+    userId: uid,
+    recordKey: recordKey,
+    entityType: financialProtected ? "LEDGER_TRANSACTION" : "CUSTOMER",
+    localRecordId: 101,
+    syncUuid: `uuid_${recordKey}`,
+    recordVersion: version,
+    deleted: false,
+    financialProtected: financialProtected,
+    checksumSha256: VALID_SHA256,
+    payloadJson: '{"customerId":101,"customerName":"Ramesh Patil"}',
+    lastOperationId: "op_101_v1",
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function buildValidSyncOperationPayload(uid, operationId, now = new Date(Date.now() - 2000)) {
+  return {
+    userId: uid,
+    operationId: operationId,
+    entityType: "CUSTOMER",
+    localRecordId: 101,
+    syncUuid: "uuid_cust_101",
+    operationType: "CREATE",
+    recordVersion: 1,
+    appliedAt: now,
+  };
+}
+
+function buildValidAuditDocPayload(uid, auditUuid, now = new Date(Date.now() - 2000)) {
+  return {
+    userId: uid,
+    auditUuid: auditUuid,
+    auditId: 1,
+    moduleName: "CUSTOMER",
+    recordId: "101",
+    actionType: "CUSTOMER_CREATED",
+    actionDate: "2026-11-27",
+    actionTime: "09:15:00",
+    performedBy: "Omkar Jankar",
+    newValue: '{"customerCode":"C001","customerName":"Ramesh"}',
+    diffSummary: "Created customer C001",
+    syncedAt: now,
+  };
+}
+
+function buildValidRecycleDocPayload(uid, recycleUuid, status = "IN_BIN", now = new Date(Date.now() - 2000)) {
+  return {
+    userId: uid,
+    recycleUuid: recycleUuid,
+    category: "CUSTOMER",
+    entityType: "CUSTOMER",
+    originalRecordId: 101,
+    displayTitle: "Ramesh Patil (C001)",
+    displaySubtitle: "9876543210 • Shirur",
+    status: status,
+    deletedBy: "Omkar Jankar",
+    deletionReason: "Duplicate customer entry",
+    deletedAtMillis: 1732700000000,
+    updatedAt: now,
+  };
+}
+
+test("Unauthenticated users cannot read or write backups or settings", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/backups`).get());
+  await assertFails(
+    unauthDb.collection(`users/${ALICE_UID}/backups`).doc("BAK_001").set(
+      buildValidBackupPayload(ALICE_UID, "BAK_001")
+    )
+  );
+  await assertFails(unauthDb.doc(`users/${ALICE_UID}/settings/backup`).get());
+});
+
+test("Owner can create, update pending->successful, list, and delete own backups", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const docRef = aliceDb.collection(`users/${ALICE_UID}/backups`).doc("BAK_001");
+
+  await assertSucceeds(docRef.set(buildValidBackupPayload(ALICE_UID, "BAK_001", "PENDING", created)));
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/backups`).get());
+
+  await assertSucceeds(
+    docRef.update({
+      status: "SUCCESSFUL",
+      fileSizeBytes: 8192,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  await assertFails(
+    docRef.update({
+      status: "FAILED",
+      errorDetails: "Tampered",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/backups`).doc("BAK_002").set(
+      buildValidBackupPayload(ALICE_UID, "BAK_002", "PENDING", new Date(Date.now() + 60000))
+    )
+  );
+
+  await assertSucceeds(docRef.delete());
+});
+
+test("Cross-user access and shadow fields are strictly denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/backups`).doc("BAK_ALICE").set(
+      buildValidBackupPayload(ALICE_UID, "BAK_ALICE")
+    )
+  );
+
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/backups`).doc("BAK_ALICE").get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/backups`).get());
+  await assertFails(
+    bobDb.collection(`users/${ALICE_UID}/backups`).doc("BAK_ALICE").update({
+      status: "FAILED",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/backups`).doc("BAK_ALICE").delete());
+
+  const shadowPayload = {
+    ...buildValidBackupPayload(BOB_UID, "BAK_BOB"),
+    isAdmin: true,
+  };
+  await assertFails(bobDb.collection(`users/${BOB_UID}/backups`).doc("BAK_BOB").set(shadowPayload));
+});
+
+test("Backup settings doc allows owner write & blocks non-owner or invalid keys", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/settings/backup`).set({
+      userId: ALICE_UID,
+      autoBackupEnabled: true,
+      frequency: "DAILY",
+      driveEnabled: true,
+      firebaseEnabled: true,
+      wifiOnly: true,
+      lastBackupAtMillis: 1700000000000,
+      updatedAt: now,
+    })
+  );
+
+  await assertFails(bobDb.doc(`users/${ALICE_UID}/settings/backup`).get());
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/settings/other`).set({
+      userId: ALICE_UID,
+      autoBackupEnabled: true,
+      frequency: "DAILY",
+      driveEnabled: true,
+      firebaseEnabled: true,
+      wifiOnly: true,
+      updatedAt: now,
+    })
+  );
+});
+
+test("Phase 9 sync_records enforces owner isolation, version monotonicity, and financial delete guard", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const created = new Date(Date.now() - 10000);
+
+  const custRef = aliceDb.collection(`users/${ALICE_UID}/sync_records`).doc("CUSTOMER_101");
+  const ledgerRef = aliceDb.collection(`users/${ALICE_UID}/sync_records`).doc("LEDGER_TRANSACTION_201");
+
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/sync_records`).get());
+  await assertSucceeds(custRef.set(buildValidSyncRecordPayload(ALICE_UID, "CUSTOMER_101", false, 1, created)));
+  await assertSucceeds(ledgerRef.set(buildValidSyncRecordPayload(ALICE_UID, "LEDGER_TRANSACTION_201", true, 1, created)));
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/sync_records`).get());
+
+  // Cross-user isolation
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/sync_records`).get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/sync_records`).doc("CUSTOMER_101").get());
+
+  // Version monotonic update succeeds
+  await assertSucceeds(
+    custRef.update({
+      recordVersion: 2,
+      deleted: true,
+      lastOperationId: "op_101_v2",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Version downgrade rejected
+  await assertFails(
+    custRef.update({
+      recordVersion: 1,
+      lastOperationId: "op_101_downgrade",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Financial record delete rejected; non-financial permanent delete allowed
+  await assertFails(ledgerRef.delete());
+  await assertSucceeds(custRef.delete());
+});
+
+test("Phase 9 sync_operations and audit_history are strictly append-only and isolated", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  const opRef = aliceDb.collection(`users/${ALICE_UID}/sync_operations`).doc("op_101_v1");
+  await assertSucceeds(opRef.set(buildValidSyncOperationPayload(ALICE_UID, "op_101_v1")));
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/sync_operations`).get());
+  await assertFails(opRef.update({ recordVersion: 2, appliedAt: new Date(Date.now() - 1000) }));
+  await assertFails(opRef.delete());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/sync_operations`).doc("op_101_v1").get());
+
+  const auditRef = aliceDb.collection(`users/${ALICE_UID}/audit_history`).doc("audit_uuid_1");
+  await assertSucceeds(auditRef.set(buildValidAuditDocPayload(ALICE_UID, "audit_uuid_1")));
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/audit_history`).get());
+  await assertFails(auditRef.update({ reasonRemark: "Tampered" }));
+  await assertFails(auditRef.delete());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/audit_history`).get());
+});
+
+test("Phase 9 recycle_bin supports IN_BIN -> RESTORED/PERMANENTLY_DELETED once and forbids delete", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  const binRef = aliceDb.collection(`users/${ALICE_UID}/recycle_bin`).doc("rec_uuid_1");
+  await assertSucceeds(binRef.set(buildValidRecycleDocPayload(ALICE_UID, "rec_uuid_1", "IN_BIN")));
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/recycle_bin`).get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/recycle_bin`).doc("rec_uuid_1").get());
+
+  // Restore transition succeeds
+  await assertSucceeds(
+    binRef.update({
+      status: "RESTORED",
+      restoredAtMillis: 1732701000000,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Subsequent state mutation locked once out of IN_BIN
+  await assertFails(
+    binRef.update({
+      status: "PERMANENTLY_DELETED",
+      permanentlyDeletedAtMillis: 1732702000000,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  await assertFails(binRef.delete());
+});

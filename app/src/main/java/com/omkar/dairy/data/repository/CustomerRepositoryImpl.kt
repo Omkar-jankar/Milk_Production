@@ -1,11 +1,18 @@
 package com.omkar.dairy.data.repository
 
+import android.content.Context
 import androidx.room.withTransaction
+import com.omkar.dairy.data.audit.AuditRecorder
 import com.omkar.dairy.data.entity.ApplicationActivityEntity
 import com.omkar.dairy.data.entity.CustomerEntity
 import com.omkar.dairy.data.entity.CustomerSequenceEntity
+import com.omkar.dairy.data.entity.RecycleBinEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
+import com.omkar.dairy.data.sync.SyncQueueEnqueuer
+import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.ActivityLogItem
+import com.omkar.dairy.domain.model.AuditActionType
+import com.omkar.dairy.domain.model.AuditModule
 import com.omkar.dairy.domain.model.Customer
 import com.omkar.dairy.domain.model.CustomerError
 import com.omkar.dairy.domain.model.CustomerFilterOption
@@ -13,12 +20,17 @@ import com.omkar.dairy.domain.model.CustomerFilterQuery
 import com.omkar.dairy.domain.model.CustomerResult
 import com.omkar.dairy.domain.model.CustomerStatus
 import com.omkar.dairy.domain.model.MilkType
+import com.omkar.dairy.domain.model.RecycleBinCategory
+import com.omkar.dairy.domain.model.RecycleBinStatus
+import com.omkar.dairy.domain.model.SyncRecordStatus
 import com.omkar.dairy.domain.repository.CustomerRepository
 import com.omkar.dairy.domain.usecase.ValidationUseCases
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 private fun CustomerEntity.toDomain() = Customer(
@@ -38,12 +50,14 @@ private fun CustomerEntity.toDomain() = Customer(
 )
 
 class CustomerRepositoryImpl(
-    private val database: OmkarDairyDatabase
+    private val database: OmkarDairyDatabase,
+    private val context: Context? = null
 ) : CustomerRepository {
 
     private val customerDao = database.customerDao()
     private val settingsDao = database.appSettingsDao()
     private val activityDao = database.applicationActivityDao()
+    private val recycleBinDao = database.recycleBinDao()
 
     override fun observeCustomers(query: CustomerFilterQuery): Flow<List<Customer>> {
         val (statusFilter, milkFilter) = resolveFilters(query.filterOption)
@@ -136,7 +150,7 @@ class CustomerRepositoryImpl(
         }
 
         try {
-            database.withTransaction {
+            val result = database.withTransaction {
                 val existingByMobile = customerDao.findByNormalizedMobile(normalizedMobile)
                 if (existingByMobile != null) {
                     return@withTransaction CustomerResult.Failure(CustomerError.DUPLICATE_MOBILE)
@@ -144,6 +158,7 @@ class CustomerRepositoryImpl(
 
                 val code = allocateNextUniqueCustomerCodeLocked()
                 val now = System.currentTimeMillis()
+                val syncUuid = SyncQueueEnqueuer.newSyncUuid("CUST")
                 val entity = CustomerEntity(
                     customerCode = code,
                     customerName = cleanName,
@@ -156,10 +171,15 @@ class CustomerRepositoryImpl(
                     status = status.name,
                     remarks = remarks?.trim()?.takeIf { it.isNotEmpty() },
                     createdAt = now,
-                    updatedAt = now
+                    updatedAt = now,
+                    recordVersion = 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = syncUuid
                 )
                 val insertedId = customerDao.insertCustomer(entity)
+                val savedEntity = entity.copy(customerId = insertedId)
                 markLocalUpdateLocked(now)
+
                 activityDao.insertActivity(
                     ApplicationActivityEntity(
                         action = "CUSTOMER_CREATED",
@@ -168,8 +188,30 @@ class CustomerRepositoryImpl(
                         customerId = insertedId
                     )
                 )
-                CustomerResult.Success(entity.copy(customerId = insertedId).toDomain())
+
+                val newSnapshot = customerSnapshotJson(savedEntity)
+                val audit = AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.CUSTOMER,
+                    action = AuditActionType.CUSTOMER_CREATED,
+                    recordId = insertedId.toString(),
+                    recordTitle = "$code - $cleanName",
+                    previousValue = null,
+                    newValue = newSnapshot,
+                    diffSummary = "Created customer $code ($cleanName, $normalizedMobile, $cleanVillage, ${milkType.name})",
+                    customerId = insertedId,
+                    customerCodeSnapshot = code,
+                    createdAtMillis = now
+                )
+                SyncQueueEnqueuer.enqueueCustomer(database, savedEntity, "CREATE", now)
+                SyncQueueEnqueuer.enqueueAuditHistory(database, audit, now)
+
+                CustomerResult.Success(savedEntity.toDomain())
             }
+            if (result is CustomerResult.Success) {
+                SyncScheduler.enqueueImmediateSync(context)
+            }
+            result
         } catch (e: Exception) {
             CustomerResult.Failure(CustomerError.DATABASE_ERROR)
         }
@@ -201,9 +243,12 @@ class CustomerRepositoryImpl(
         }
 
         try {
-            database.withTransaction {
+            val result = database.withTransaction {
                 val existing = customerDao.getCustomerById(customerId)
                     ?: return@withTransaction CustomerResult.Failure(CustomerError.CUSTOMER_NOT_FOUND)
+                if (existing.isDeleted) {
+                    return@withTransaction CustomerResult.Failure(CustomerError.CUSTOMER_NOT_FOUND)
+                }
 
                 val duplicate = customerDao.findByNormalizedMobileExcludingId(
                     normalizedMobile = normalizedMobile,
@@ -224,7 +269,10 @@ class CustomerRepositoryImpl(
                     accountStartDate = accountStartDate.trim(),
                     status = status.name,
                     remarks = remarks?.trim()?.takeIf { it.isNotEmpty() },
-                    updatedAt = now
+                    updatedAt = now,
+                    recordVersion = existing.recordVersion + 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = existing.syncUuid.ifBlank { "CUST_${existing.customerId}" }
                 )
                 customerDao.updateCustomer(updated)
                 markLocalUpdateLocked(now)
@@ -246,8 +294,30 @@ class CustomerRepositoryImpl(
                         customerId = customerId
                     )
                 )
+
+                val diffs = AuditRecorder.computeFieldDiffs(customerMap(existing), customerMap(updated))
+                val audit = AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.CUSTOMER,
+                    action = AuditActionType.CUSTOMER_UPDATED,
+                    recordId = customerId.toString(),
+                    recordTitle = "${existing.customerCode} - $cleanName",
+                    previousValue = customerSnapshotJson(existing),
+                    newValue = customerSnapshotJson(updated),
+                    diffSummary = AuditRecorder.formatDiffSummary(diffs, details),
+                    customerId = customerId,
+                    customerCodeSnapshot = existing.customerCode,
+                    createdAtMillis = now
+                )
+                SyncQueueEnqueuer.enqueueCustomer(database, updated, "UPDATE", now)
+                SyncQueueEnqueuer.enqueueAuditHistory(database, audit, now)
+
                 CustomerResult.Success(updated.toDomain())
             }
+            if (result is CustomerResult.Success) {
+                SyncScheduler.enqueueImmediateSync(context)
+            }
+            result
         } catch (e: Exception) {
             CustomerResult.Failure(CustomerError.DATABASE_ERROR)
         }
@@ -258,14 +328,24 @@ class CustomerRepositoryImpl(
         newStatus: CustomerStatus
     ): CustomerResult<Unit> = withContext(Dispatchers.IO) {
         try {
-            database.withTransaction {
+            val result = database.withTransaction {
                 val existing = customerDao.getCustomerById(customerId)
                     ?: return@withTransaction CustomerResult.Failure(CustomerError.CUSTOMER_NOT_FOUND)
+                if (existing.isDeleted) {
+                    return@withTransaction CustomerResult.Failure(CustomerError.CUSTOMER_NOT_FOUND)
+                }
                 if (existing.status == newStatus.name) {
                     return@withTransaction CustomerResult.Success(Unit)
                 }
                 val now = System.currentTimeMillis()
-                customerDao.updateStatus(customerId, newStatus.name, now)
+                val updated = existing.copy(
+                    status = newStatus.name,
+                    updatedAt = now,
+                    recordVersion = existing.recordVersion + 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = existing.syncUuid.ifBlank { "CUST_${existing.customerId}" }
+                )
+                customerDao.updateCustomer(updated)
                 markLocalUpdateLocked(now)
                 val action = if (newStatus == CustomerStatus.ACTIVE) {
                     "CUSTOMER_ACTIVATED"
@@ -281,12 +361,150 @@ class CustomerRepositoryImpl(
                         customerId = customerId
                     )
                 )
+                val audit = AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.CUSTOMER,
+                    action = AuditActionType.CUSTOMER_UPDATED,
+                    recordId = customerId.toString(),
+                    recordTitle = "${existing.customerCode} - ${existing.customerName}",
+                    previousValue = customerSnapshotJson(existing),
+                    newValue = customerSnapshotJson(updated),
+                    diffSummary = "status: ${existing.status} -> ${newStatus.name}",
+                    customerId = customerId,
+                    customerCodeSnapshot = existing.customerCode,
+                    createdAtMillis = now
+                )
+                SyncQueueEnqueuer.enqueueCustomer(database, updated, "UPDATE", now)
+                SyncQueueEnqueuer.enqueueAuditHistory(database, audit, now)
                 CustomerResult.Success(Unit)
             }
+            if (result is CustomerResult.Success) {
+                SyncScheduler.enqueueImmediateSync(context)
+            }
+            result
         } catch (e: Exception) {
             CustomerResult.Failure(CustomerError.DATABASE_ERROR)
         }
     }
+
+    override suspend fun softDeleteCustomer(
+        customerId: Long,
+        reason: String
+    ): CustomerResult<Unit> = withContext(Dispatchers.IO) {
+        val cleanReason = reason.trim()
+        if (cleanReason.isEmpty()) {
+            return@withContext CustomerResult.Failure(CustomerError.REASON_REQUIRED)
+        }
+        try {
+            val result = database.withTransaction {
+                val existing = customerDao.getCustomerById(customerId)
+                    ?: return@withTransaction CustomerResult.Failure(CustomerError.CUSTOMER_NOT_FOUND)
+                if (existing.isDeleted) {
+                    return@withTransaction CustomerResult.Failure(CustomerError.CUSTOMER_NOT_FOUND)
+                }
+
+                val depCount = customerDao.countCollectionsForCustomer(customerId) +
+                    customerDao.countLedgerTransactionsForCustomer(customerId) +
+                    customerDao.countAdvancesForCustomer(customerId) +
+                    customerDao.countAdvanceAdjustmentsForCustomer(customerId) +
+                    customerDao.countReceiptsForCustomer(customerId)
+                if (depCount > 0) {
+                    return@withTransaction CustomerResult.Failure(CustomerError.CANNOT_DELETE_HAS_DEPENDENCIES)
+                }
+
+                val now = System.currentTimeMillis()
+                val actor = AuditRecorder.resolveActorName(database)
+                val snapshotJson = customerSnapshotJson(existing)
+                val updated = existing.copy(
+                    isDeleted = true,
+                    deletedAt = now,
+                    deletedBy = actor,
+                    deletionReason = cleanReason,
+                    updatedAt = now,
+                    recordVersion = existing.recordVersion + 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = existing.syncUuid.ifBlank { "CUST_${existing.customerId}" }
+                )
+                customerDao.updateCustomer(updated)
+                markLocalUpdateLocked(now)
+
+                val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
+                val timeStr = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(now))
+                val recycleEntity = RecycleBinEntity(
+                    recycleUuid = SyncQueueEnqueuer.newSyncUuid("REC"),
+                    category = RecycleBinCategory.CUSTOMER.name,
+                    entityTable = "customers",
+                    originalRecordId = customerId,
+                    recordCodeOrKey = existing.customerCode,
+                    displayTitle = "${existing.customerCode} • ${existing.customerName}",
+                    displaySubtitle = "${existing.mobileNumber} • ${existing.village}",
+                    snapshotJson = snapshotJson,
+                    deletedAt = now,
+                    deletedDate = dateStr,
+                    deletedTime = timeStr,
+                    deletedBy = actor,
+                    deletionReason = cleanReason,
+                    status = RecycleBinStatus.IN_BIN.name,
+                    syncStatus = SyncRecordStatus.PENDING.name
+                )
+                val recId = recycleBinDao.insert(recycleEntity)
+                val savedRecycle = recycleEntity.copy(recycleId = recId)
+
+                activityDao.insertActivity(
+                    ApplicationActivityEntity(
+                        action = "CUSTOMER_DELETED",
+                        description = "Customer moved to Recycle Bin: ${existing.customerCode} - ${existing.customerName}",
+                        createdAt = now,
+                        customerId = customerId,
+                        previousValue = snapshotJson,
+                        newValue = "Moved to Recycle Bin ($cleanReason)"
+                    )
+                )
+
+                val audit = AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.CUSTOMER,
+                    action = AuditActionType.CUSTOMER_DELETED,
+                    recordId = customerId.toString(),
+                    recordTitle = "${existing.customerCode} - ${existing.customerName}",
+                    previousValue = snapshotJson,
+                    newValue = "IN_RECYCLE_BIN",
+                    diffSummary = "isDeleted: false -> true",
+                    reasonOrRemark = cleanReason,
+                    customerId = customerId,
+                    customerCodeSnapshot = existing.customerCode,
+                    performedByOverride = actor,
+                    createdAtMillis = now
+                )
+
+                SyncQueueEnqueuer.enqueueCustomer(database, updated, "SOFT_DELETE", now)
+                SyncQueueEnqueuer.enqueueRecycleBin(database, savedRecycle, "CREATE", now)
+                SyncQueueEnqueuer.enqueueAuditHistory(database, audit, now)
+                CustomerResult.Success(Unit)
+            }
+            if (result is CustomerResult.Success) {
+                SyncScheduler.enqueueImmediateSync(context)
+            }
+            result
+        } catch (e: Exception) {
+            CustomerResult.Failure(CustomerError.DATABASE_ERROR)
+        }
+    }
+
+    private fun customerMap(entity: CustomerEntity): Map<String, Any?> = linkedMapOf(
+        "customerCode" to entity.customerCode,
+        "customerName" to entity.customerName,
+        "mobileNumber" to entity.mobileNumber,
+        "village" to entity.village,
+        "fullAddress" to entity.fullAddress,
+        "milkType" to entity.milkType,
+        "accountStartDate" to entity.accountStartDate,
+        "status" to entity.status,
+        "remarks" to entity.remarks
+    )
+
+    private fun customerSnapshotJson(entity: CustomerEntity): String =
+        AuditRecorder.snapshotJson(customerMap(entity))
 
     private suspend fun allocateNextUniqueCustomerCodeLocked(): String {
         val seq = customerDao.getSequence()?.lastNumber ?: 0L

@@ -26,11 +26,13 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Grass
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Upcoming
@@ -46,6 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -102,7 +105,12 @@ fun CustomerDetailsScreen(
     settings: AppSettings,
     onBack: () -> Unit,
     onEditCustomer: (Long) -> Unit,
-    onOpenCustomerCollectionHistory: (Long) -> Unit
+    onOpenCustomerCollectionHistory: (Long) -> Unit,
+    onOpenCustomerLedger: (Long) -> Unit = {},
+    onOpenCustomerAdvances: (Long) -> Unit = {},
+    onOpenCustomerPayments: (Long) -> Unit = {},
+    onOpenMonthlyStatementPdf: (Long) -> Unit = {},
+    onOpenCustomerReceipts: (Long) -> Unit = {}
 ) {
     val detailsFlow = remember(customerId) { viewModel.observeCustomerDetails(customerId) }
     val state by detailsFlow.collectAsStateWithLifecycle(initialValue = CustomerDetailsUiState())
@@ -115,6 +123,9 @@ fun CustomerDetailsScreen(
     var showStatusConfirmDialog by remember { mutableStateOf(false) }
     var showShareSheet by remember { mutableStateOf(false) }
     var selectedFutureSection by remember { mutableStateOf<FutureCustomerSection?>(null) }
+    var showSoftDeleteDialog by remember { mutableStateOf(false) }
+    var softDeleteReason by remember { mutableStateOf("") }
+    var softDeleteReasonError by remember { mutableStateOf(false) }
 
     val feedbackText = statusFeedback?.let { appString(it) }
     LaunchedEffect(feedbackText) {
@@ -285,6 +296,55 @@ fun CustomerDetailsScreen(
                                     )
                                 }
                             }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onOpenCustomerReceipts(customer.customerId) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("customer_details_receipts_button")
+                                ) {
+                                    Icon(Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(appString(R.string.action_receipt_history))
+                                }
+                                OutlinedButton(
+                                    onClick = { onOpenMonthlyStatementPdf(customer.customerId) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("customer_details_monthly_pdf_button")
+                                ) {
+                                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(appString(R.string.action_monthly_statement_pdf))
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    softDeleteReason = ""
+                                    softDeleteReasonError = false
+                                    showSoftDeleteDialog = true
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                ),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("customer_soft_delete_button")
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(appString(R.string.p9_action_move_to_bin))
+                            }
                         }
 
                         // Future Ledger & History Placeholders
@@ -308,10 +368,13 @@ fun CustomerDetailsScreen(
                                                 .fillMaxWidth()
                                                 .minimumInteractiveComponentSize()
                                                 .clickable {
-                                                    if (section.titleRes == R.string.future_milk_history) {
-                                                        onOpenCustomerCollectionHistory(customer.customerId)
-                                                    } else {
-                                                        selectedFutureSection = section
+                                                    when (section.titleRes) {
+                                                        R.string.future_milk_history -> onOpenCustomerCollectionHistory(customer.customerId)
+                                                        R.string.future_customer_ledger -> onOpenCustomerLedger(customer.customerId)
+                                                        R.string.future_advance_details -> onOpenCustomerAdvances(customer.customerId)
+                                                        R.string.future_payment_history -> onOpenCustomerPayments(customer.customerId)
+                                                        R.string.future_monthly_report -> onOpenMonthlyStatementPdf(customer.customerId)
+                                                        else -> selectedFutureSection = section
                                                     }
                                                 }
                                                 .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -524,6 +587,71 @@ fun CustomerDetailsScreen(
                             confirmButton = {
                                 Button(onClick = { selectedFutureSection = null }) {
                                     Text(appString(R.string.action_ok))
+                                }
+                            }
+                        )
+                    }
+
+                    if (showSoftDeleteDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showSoftDeleteDialog = false },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            title = { Text(appString(R.string.p9_dialog_soft_delete_title)) },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "${customer.customerCode} • ${customer.customerName}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    OutlinedTextField(
+                                        value = softDeleteReason,
+                                        onValueChange = {
+                                            softDeleteReason = it
+                                            softDeleteReasonError = false
+                                        },
+                                        label = { Text(appString(R.string.p9_dialog_reason_label)) },
+                                        isError = softDeleteReasonError,
+                                        supportingText = if (softDeleteReasonError) {
+                                            { Text(appString(R.string.p9_dialog_reason_required)) }
+                                        } else null,
+                                        maxLines = 3,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("customer_soft_delete_reason_input")
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        if (softDeleteReason.trim().isEmpty()) {
+                                            softDeleteReasonError = true
+                                        } else {
+                                            val clean = softDeleteReason.trim()
+                                            showSoftDeleteDialog = false
+                                            viewModel.softDeleteCustomer(customer.customerId, clean) {
+                                                onBack()
+                                            }
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error
+                                    ),
+                                    modifier = Modifier.testTag("confirm_customer_soft_delete_button")
+                                ) {
+                                    Text(appString(R.string.p9_common_confirm))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showSoftDeleteDialog = false }) {
+                                    Text(appString(R.string.p9_common_cancel))
                                 }
                             }
                         )

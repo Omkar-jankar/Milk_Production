@@ -48,4 +48,17 @@ interface MilkCollectionRepository {
         fat: Double,
         snf: Double
     ): CollectionResult<MilkCollection>
+
+    suspend fun softDeletePendingCollection(
+        collectionId: Long,
+        reason: String
+    ): CollectionResult<Unit>
+
+    suspend fun reverseOrCorrectCollection(
+        collectionId: Long,
+        reason: String,
+        correctedLiters: Double? = null,
+        correctedFat: Double? = null,
+        correctedSnf: Double? = null
+    ): CollectionResult<MilkCollection>
 }

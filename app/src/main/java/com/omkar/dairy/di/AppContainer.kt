@@ -1,23 +1,50 @@
 package com.omkar.dairy.di
 
 import android.content.Context
+import com.omkar.dairy.data.backup.BackupPreferences
+import com.omkar.dairy.data.backup.FirebaseBackupService
+import com.omkar.dairy.data.backup.GoogleDriveBackupService
+import com.omkar.dairy.data.backup.LocalBackupService
 import com.omkar.dairy.data.local.KeystoreCryptoManager
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.rate.RoomRateProvider
+import com.omkar.dairy.data.repository.AdvanceRepositoryImpl
+import com.omkar.dairy.data.repository.AuditRepositoryImpl
+import com.omkar.dairy.data.repository.BackupRepositoryImpl
+import com.omkar.dairy.data.repository.CustomerLedgerRepositoryImpl
 import com.omkar.dairy.data.repository.CustomerRepositoryImpl
 import com.omkar.dairy.data.repository.DairyProfileRepositoryImpl
 import com.omkar.dairy.data.repository.DashboardRepositoryImpl
 import com.omkar.dairy.data.repository.MilkCollectionRepositoryImpl
 import com.omkar.dairy.data.repository.OwnerRepositoryImpl
+import com.omkar.dairy.data.repository.PaymentRepositoryImpl
+import com.omkar.dairy.data.repository.RateRepositoryImpl
+import com.omkar.dairy.data.repository.ReceiptRepositoryImpl
+import com.omkar.dairy.data.repository.RecycleBinRepositoryImpl
+import com.omkar.dairy.data.repository.ReportRepositoryImpl
 import com.omkar.dairy.data.repository.SettingsRepositoryImpl
+import com.omkar.dairy.data.repository.SyncRepositoryImpl
+import com.omkar.dairy.data.sync.ConflictResolutionService
+import com.omkar.dairy.data.sync.FirestoreSyncService
+import com.omkar.dairy.data.sync.SyncPreferences
 import com.omkar.dairy.domain.rate.RateProvider
-import com.omkar.dairy.domain.rate.UnconfiguredRateProvider
+import com.omkar.dairy.domain.repository.AdvanceRepository
+import com.omkar.dairy.domain.repository.AuditRepository
+import com.omkar.dairy.domain.repository.BackupRepository
+import com.omkar.dairy.domain.repository.CustomerLedgerRepository
 import com.omkar.dairy.domain.repository.CustomerRepository
 import com.omkar.dairy.domain.repository.DairyProfileRepository
 import com.omkar.dairy.domain.repository.DashboardRepository
 import com.omkar.dairy.domain.repository.MilkCollectionRepository
 import com.omkar.dairy.domain.repository.OwnerRepository
+import com.omkar.dairy.domain.repository.PaymentRepository
+import com.omkar.dairy.domain.repository.RateRepository
+import com.omkar.dairy.domain.repository.ReceiptRepository
+import com.omkar.dairy.domain.repository.RecycleBinRepository
+import com.omkar.dairy.domain.repository.ReportRepository
 import com.omkar.dairy.domain.repository.SettingsRepository
+import com.omkar.dairy.domain.repository.SyncRepository
 import com.omkar.dairy.utils.ConnectivityMonitor
 
 class AppContainer(context: Context) {
@@ -44,7 +71,7 @@ class AppContainer(context: Context) {
     }
 
     val settingsRepository: SettingsRepository by lazy {
-        SettingsRepositoryImpl(database)
+        SettingsRepositoryImpl(database, appContext)
     }
 
     val dashboardRepository: DashboardRepository by lazy {
@@ -52,18 +79,106 @@ class AppContainer(context: Context) {
     }
 
     val customerRepository: CustomerRepository by lazy {
-        CustomerRepositoryImpl(database)
+        CustomerRepositoryImpl(database, appContext)
     }
 
     val rateProvider: RateProvider by lazy {
-        UnconfiguredRateProvider()
+        RoomRateProvider(database)
+    }
+
+    val rateRepository: RateRepository by lazy {
+        RateRepositoryImpl(database, rateProvider, appContext)
     }
 
     val milkCollectionRepository: MilkCollectionRepository by lazy {
-        MilkCollectionRepositoryImpl(database, rateProvider)
+        MilkCollectionRepositoryImpl(database, rateProvider, appContext)
+    }
+
+    val customerLedgerRepository: CustomerLedgerRepository by lazy {
+        CustomerLedgerRepositoryImpl(database, appContext)
+    }
+
+    val paymentRepository: PaymentRepository by lazy {
+        PaymentRepositoryImpl(database, appContext)
+    }
+
+    val advanceRepository: AdvanceRepository by lazy {
+        AdvanceRepositoryImpl(database, appContext)
+    }
+
+    val receiptRepository: ReceiptRepository by lazy {
+        ReceiptRepositoryImpl(appContext, database)
+    }
+
+    val reportRepository: ReportRepository by lazy {
+        ReportRepositoryImpl(appContext, database)
     }
 
     val connectivityMonitor: ConnectivityMonitor by lazy {
         ConnectivityMonitor(appContext)
+    }
+
+    val backupPreferences: BackupPreferences by lazy {
+        BackupPreferences(appContext, cryptoManager)
+    }
+
+    val localBackupService: LocalBackupService by lazy {
+        LocalBackupService(appContext)
+    }
+
+    val googleDriveBackupService: GoogleDriveBackupService by lazy {
+        GoogleDriveBackupService(appContext)
+    }
+
+    val firebaseBackupService: FirebaseBackupService by lazy {
+        FirebaseBackupService(appContext)
+    }
+
+    val backupRepository: BackupRepository by lazy {
+        BackupRepositoryImpl(
+            context = appContext,
+            database = database,
+            backupPreferences = backupPreferences,
+            localBackupService = localBackupService,
+            googleDriveBackupService = googleDriveBackupService,
+            firebaseBackupService = firebaseBackupService,
+            connectivityMonitor = connectivityMonitor
+        )
+    }
+
+    val syncPreferences: SyncPreferences by lazy {
+        SyncPreferences(appContext)
+    }
+
+    val firestoreSyncService: FirestoreSyncService by lazy {
+        FirestoreSyncService(
+            context = appContext,
+            database = database,
+            syncPreferences = syncPreferences,
+            connectivityMonitor = connectivityMonitor
+        )
+    }
+
+    val conflictResolutionService: ConflictResolutionService by lazy {
+        ConflictResolutionService(database)
+    }
+
+    val auditRepository: AuditRepository by lazy {
+        AuditRepositoryImpl(database)
+    }
+
+    val recycleBinRepository: RecycleBinRepository by lazy {
+        RecycleBinRepositoryImpl(database, appContext)
+    }
+
+    val syncRepository: SyncRepository by lazy {
+        SyncRepositoryImpl(
+            context = appContext,
+            database = database,
+            syncPreferences = syncPreferences,
+            connectivityMonitor = connectivityMonitor,
+            firestoreSyncService = firestoreSyncService,
+            conflictResolutionService = conflictResolutionService
+        )
     }
 }

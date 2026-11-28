@@ -1,0 +1,325 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidSyncEntityType(entityType) {
+      return entityType in [
+        'CUSTOMER',
+        'MILK_COLLECTION',
+        'RATE_CHART',
+        'RATE_ENTRY',
+        'LEDGER_TRANSACTION',
+        'ADVANCE',
+        'ADVANCE_ADJUSTMENT',
+        'RECEIPT',
+        'DAIRY_PROFILE',
+        'APP_SETTINGS'
+      ];
+    }
+
+    function isValidOwnerBackupMetadata(data, userId, backupId) {
+      return data.userId is string && data.userId == userId &&
+             data.backupId is string && data.backupId == backupId &&
+             data.backupType in ['MANUAL', 'AUTOMATIC', 'PRE_RESTORE_SAFETY'] &&
+             data.location in ['FIREBASE', 'GOOGLE_DRIVE', 'LOCAL'] &&
+             data.storagePath is string && data.storagePath.size() >= 1 && data.storagePath.size() <= 300 &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 180 &&
+             data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 104857600 &&
+             data.formatVersion is int && data.formatVersion >= 1 && data.formatVersion <= 100 &&
+             data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 1000 &&
+             data.sha256Checksum is string && data.sha256Checksum.size() == 64 &&
+             data.recordCountsSummary is string && data.recordCountsSummary.size() <= 500 &&
+             data.status in ['PENDING', 'IN_PROGRESS', 'SUCCESSFUL', 'FAILED'] &&
+             (!('errorDetails' in data) || data.errorDetails == null || (data.errorDetails is string && data.errorDetails.size() <= 500)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBackupAccountSettings(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.autoBackupEnabled is bool &&
+             data.frequency in ['DAILY', 'EVERY_10_DAYS', 'MONTHLY', 'YEARLY', 'MANUAL_ONLY'] &&
+             data.driveEnabled is bool &&
+             data.firebaseEnabled is bool &&
+             data.wifiOnly is bool &&
+             (!('lastBackupAtMillis' in data) || data.lastBackupAtMillis == null || (data.lastBackupAtMillis is int && data.lastBackupAtMillis >= 0)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSyncedDomainRecord(data, userId, recordKey) {
+      return data.userId is string && data.userId == userId &&
+             data.recordKey is string && data.recordKey == recordKey &&
+             data.entityType is string && isValidSyncEntityType(data.entityType) &&
+             data.localRecordId is int && data.localRecordId >= 0 &&
+             data.syncUuid is string && data.syncUuid.size() >= 1 && data.syncUuid.size() <= 128 &&
+             data.recordVersion is int && data.recordVersion >= 1 && data.recordVersion <= 100000000 &&
+             data.deleted is bool &&
+             data.financialProtected is bool &&
+             data.checksumSha256 is string && data.checksumSha256.size() == 64 &&
+             data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 65000 &&
+             data.lastOperationId is string && isValidId(data.lastOperationId) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSyncOperationLog(data, userId, operationId) {
+      return data.userId is string && data.userId == userId &&
+             data.operationId is string && data.operationId == operationId &&
+             data.entityType is string && isValidSyncEntityType(data.entityType) &&
+             data.localRecordId is int && data.localRecordId >= 0 &&
+             data.syncUuid is string && data.syncUuid.size() >= 1 && data.syncUuid.size() <= 128 &&
+             data.operationType in ['CREATE', 'UPDATE', 'SOFT_DELETE', 'RESTORE', 'REVERSE_OR_CORRECT', 'CONFLICT_RESOLVED'] &&
+             data.recordVersion is int && data.recordVersion >= 1 && data.recordVersion <= 100000000 &&
+             data.appliedAt is timestamp && data.appliedAt <= request.time;
+    }
+
+    function isValidAuditHistorySyncDoc(data, userId, auditUuid) {
+      return data.userId is string && data.userId == userId &&
+             data.auditUuid is string && data.auditUuid == auditUuid &&
+             data.auditId is int && data.auditId >= 1 &&
+             data.moduleName is string && data.moduleName.size() >= 1 && data.moduleName.size() <= 40 &&
+             data.recordId is string && data.recordId.size() >= 1 && data.recordId.size() <= 64 &&
+             data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 64 &&
+             data.actionDate is string && data.actionDate.size() >= 1 && data.actionDate.size() <= 20 &&
+             data.actionTime is string && data.actionTime.size() >= 1 && data.actionTime.size() <= 20 &&
+             data.performedBy is string && data.performedBy.size() >= 1 && data.performedBy.size() <= 80 &&
+             (!('previousValue' in data) || data.previousValue == null || (data.previousValue is string && data.previousValue.size() <= 16000)) &&
+             (!('newValue' in data) || data.newValue == null || (data.newValue is string && data.newValue.size() <= 16000)) &&
+             (!('diffSummary' in data) || data.diffSummary == null || (data.diffSummary is string && data.diffSummary.size() <= 4000)) &&
+             (!('reasonRemark' in data) || data.reasonRemark == null || (data.reasonRemark is string && data.reasonRemark.size() <= 500)) &&
+             data.syncedAt is timestamp && data.syncedAt <= request.time;
+    }
+
+    function isValidRecycleBinSyncDoc(data, userId, recycleUuid) {
+      return data.userId is string && data.userId == userId &&
+             data.recycleUuid is string && data.recycleUuid == recycleUuid &&
+             data.category in ['CUSTOMER', 'MILK_COLLECTION', 'RATE_CHART', 'OTHER_MASTER', 'NON_FINANCIAL'] &&
+             data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 40 &&
+             data.originalRecordId is int && data.originalRecordId >= 1 &&
+             data.displayTitle is string && data.displayTitle.size() >= 1 && data.displayTitle.size() <= 150 &&
+             data.displaySubtitle is string && data.displaySubtitle.size() <= 250 &&
+             data.status in ['IN_BIN', 'RESTORED', 'PERMANENTLY_DELETED'] &&
+             data.deletedBy is string && data.deletedBy.size() >= 1 && data.deletedBy.size() <= 80 &&
+             (!('deletionReason' in data) || data.deletionReason == null || (data.deletionReason is string && data.deletionReason.size() <= 500)) &&
+             data.deletedAtMillis is int && data.deletedAtMillis >= 0 &&
+             (!('restoredAtMillis' in data) || data.restoredAtMillis == null || (data.restoredAtMillis is int && data.restoredAtMillis >= 0)) &&
+             (!('permanentlyDeletedAtMillis' in data) || data.permanentlyDeletedAtMillis == null || (data.permanentlyDeletedAtMillis is int && data.permanentlyDeletedAtMillis >= 0)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/backups/{backupId} {
+      allow get: if isOwner(userId) && isValidId(backupId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(backupId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'backupId', 'backupType', 'location',
+                         'storagePath', 'fileName', 'fileSizeBytes',
+                         'formatVersion', 'schemaVersion', 'sha256Checksum',
+                         'recordCountsSummary', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'backupId', 'backupType', 'location',
+                         'storagePath', 'fileName', 'fileSizeBytes',
+                         'formatVersion', 'schemaVersion', 'sha256Checksum',
+                         'recordCountsSummary', 'status', 'errorDetails',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidOwnerBackupMetadata(incoming(), userId, backupId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(backupId) &&
+                       isValidOwnerBackupMetadata(incoming(), userId, backupId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().backupId == existing().backupId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().backupType == existing().backupType &&
+                       incoming().location == existing().location &&
+                       incoming().storagePath == existing().storagePath &&
+                       incoming().fileName == existing().fileName &&
+                       incoming().formatVersion == existing().formatVersion &&
+                       incoming().schemaVersion == existing().schemaVersion &&
+                       incoming().recordCountsSummary == existing().recordCountsSummary &&
+                       existing().status != 'SUCCESSFUL' &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'fileSizeBytes', 'sha256Checksum', 'errorDetails', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(backupId);
+    }
+
+    match /users/{userId}/settings/{settingDoc} {
+      allow get: if isOwner(userId) && settingDoc == 'backup';
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       settingDoc == 'backup' &&
+                       incoming().keys().hasAll([
+                         'userId', 'autoBackupEnabled', 'frequency',
+                         'driveEnabled', 'firebaseEnabled', 'wifiOnly', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'autoBackupEnabled', 'frequency',
+                         'driveEnabled', 'firebaseEnabled', 'wifiOnly',
+                         'lastBackupAtMillis', 'updatedAt'
+                       ]) &&
+                       isValidBackupAccountSettings(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       settingDoc == 'backup' &&
+                       isValidBackupAccountSettings(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'autoBackupEnabled', 'frequency', 'driveEnabled',
+                         'firebaseEnabled', 'wifiOnly', 'lastBackupAtMillis', 'updatedAt'
+                       ]);
+
+      allow delete: if false;
+    }
+
+    match /users/{userId}/sync_records/{recordKey} {
+      allow get: if isOwner(userId) && isValidId(recordKey);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(recordKey) &&
+                       incoming().keys().hasAll([
+                         'userId', 'recordKey', 'entityType', 'localRecordId',
+                         'syncUuid', 'recordVersion', 'deleted', 'financialProtected',
+                         'checksumSha256', 'payloadJson', 'lastOperationId',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'recordKey', 'entityType', 'localRecordId',
+                         'syncUuid', 'recordVersion', 'deleted', 'financialProtected',
+                         'checksumSha256', 'payloadJson', 'lastOperationId',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidSyncedDomainRecord(incoming(), userId, recordKey);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(recordKey) &&
+                       isValidSyncedDomainRecord(incoming(), userId, recordKey) &&
+                       incoming().userId == existing().userId &&
+                       incoming().recordKey == existing().recordKey &&
+                       incoming().entityType == existing().entityType &&
+                       incoming().localRecordId == existing().localRecordId &&
+                       incoming().syncUuid == existing().syncUuid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().recordVersion >= existing().recordVersion &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'recordVersion', 'deleted', 'financialProtected',
+                         'checksumSha256', 'payloadJson', 'lastOperationId', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) &&
+                       isValidId(recordKey) &&
+                       !existing().financialProtected;
+    }
+
+    match /users/{userId}/sync_operations/{operationId} {
+      allow get: if isOwner(userId) && isValidId(operationId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(operationId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'operationId', 'entityType', 'localRecordId',
+                         'syncUuid', 'operationType', 'recordVersion', 'appliedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'operationId', 'entityType', 'localRecordId',
+                         'syncUuid', 'operationType', 'recordVersion', 'appliedAt'
+                       ]) &&
+                       isValidSyncOperationLog(incoming(), userId, operationId);
+
+      allow update, delete: if false;
+    }
+
+    match /users/{userId}/audit_history/{auditUuid} {
+      allow get: if isOwner(userId) && isValidId(auditUuid);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(auditUuid) &&
+                       incoming().keys().hasAll([
+                         'userId', 'auditUuid', 'auditId', 'moduleName',
+                         'recordId', 'actionType', 'actionDate', 'actionTime',
+                         'performedBy', 'syncedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'auditUuid', 'auditId', 'moduleName',
+                         'recordId', 'actionType', 'actionDate', 'actionTime',
+                         'performedBy', 'previousValue', 'newValue', 'diffSummary',
+                         'reasonRemark', 'syncedAt'
+                       ]) &&
+                       isValidAuditHistorySyncDoc(incoming(), userId, auditUuid);
+
+      allow update, delete: if false;
+    }
+
+    match /users/{userId}/recycle_bin/{recycleUuid} {
+      allow get: if isOwner(userId) && isValidId(recycleUuid);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(recycleUuid) &&
+                       incoming().keys().hasAll([
+                         'userId', 'recycleUuid', 'category', 'entityType',
+                         'originalRecordId', 'displayTitle', 'displaySubtitle',
+                         'status', 'deletedBy', 'deletedAtMillis', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'recycleUuid', 'category', 'entityType',
+                         'originalRecordId', 'displayTitle', 'displaySubtitle',
+                         'status', 'deletedBy', 'deletionReason',
+                         'deletedAtMillis', 'restoredAtMillis',
+                         'permanentlyDeletedAtMillis', 'updatedAt'
+                       ]) &&
+                       isValidRecycleBinSyncDoc(incoming(), userId, recycleUuid);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(recycleUuid) &&
+                       isValidRecycleBinSyncDoc(incoming(), userId, recycleUuid) &&
+                       existing().status == 'IN_BIN' &&
+                       incoming().userId == existing().userId &&
+                       incoming().recycleUuid == existing().recycleUuid &&
+                       incoming().category == existing().category &&
+                       incoming().entityType == existing().entityType &&
+                       incoming().originalRecordId == existing().originalRecordId &&
+                       incoming().deletedBy == existing().deletedBy &&
+                       incoming().deletedAtMillis == existing().deletedAtMillis &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'restoredAtMillis', 'permanentlyDeletedAtMillis', 'updatedAt'
+                       ]);
+
+      allow delete: if false;
+    }
+  }
+}

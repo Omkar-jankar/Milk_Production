@@ -88,11 +88,13 @@ interface DashboardStatsDao {
             COALESCE(SUM(CASE WHEN session = 'MORNING' THEN liters ELSE 0.0 END), 0.0) AS morningLiters,
             COALESCE(SUM(CASE WHEN session = 'EVENING' THEN liters ELSE 0.0 END), 0.0) AS eveningLiters
         FROM milk_collections
-        WHERE collectionDate = :todayDate
+        WHERE isDeleted = 0
+          AND isReversed = 0
+          AND collectionDate = :todayDate
         """
     )
     fun observeTodayCollection(todayDate: String): Flow<TodayCollectionRow>
 
-    @Query("SELECT COUNT(*) FROM customers WHERE status = 'ACTIVE'")
+    @Query("SELECT COUNT(*) FROM customers WHERE isDeleted = 0 AND status = 'ACTIVE'")
     fun observeActiveProducerCount(): Flow<Int>
 }

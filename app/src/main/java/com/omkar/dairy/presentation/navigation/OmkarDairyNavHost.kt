@@ -20,10 +20,18 @@ import com.omkar.dairy.di.AppContainer
 import com.omkar.dairy.domain.model.AppSettings
 import com.omkar.dairy.domain.model.AuthSessionDecision
 import com.omkar.dairy.domain.model.CollectionSession
+import com.omkar.dairy.domain.model.MilkType
+import com.omkar.dairy.presentation.audit.AuditHistoryScreen
+import com.omkar.dairy.presentation.audit.AuditViewModel
 import com.omkar.dairy.presentation.auth.AuthViewModel
 import com.omkar.dairy.presentation.auth.ForgotPasswordScreen
 import com.omkar.dairy.presentation.auth.OwnerLoginScreen
 import com.omkar.dairy.presentation.auth.OwnerRegistrationScreen
+import com.omkar.dairy.presentation.backup.BackupDashboardScreen
+import com.omkar.dairy.presentation.backup.BackupHistoryScreen
+import com.omkar.dairy.presentation.backup.BackupRestoreScreen
+import com.omkar.dairy.presentation.backup.BackupSettingsScreen
+import com.omkar.dairy.presentation.backup.BackupViewModel
 import com.omkar.dairy.presentation.collection.CollectionDetailsScreen
 import com.omkar.dairy.presentation.collection.CollectionFilterScreen
 import com.omkar.dairy.presentation.collection.CollectionHistoryScreen
@@ -39,12 +47,53 @@ import com.omkar.dairy.presentation.customers.CustomerSearchFilterScreen
 import com.omkar.dairy.presentation.customers.CustomerViewModel
 import com.omkar.dairy.presentation.dashboard.DashboardScreen
 import com.omkar.dairy.presentation.dashboard.DashboardViewModel
+import com.omkar.dairy.presentation.ledger.AdvanceEntryScreen
+import com.omkar.dairy.presentation.ledger.AdvanceHistoryScreen
+import com.omkar.dairy.presentation.ledger.AdvanceViewModel
+import com.omkar.dairy.presentation.ledger.CustomerLedgerDetailScreen
+import com.omkar.dairy.presentation.ledger.CustomerLedgerListScreen
+import com.omkar.dairy.presentation.ledger.CustomerLedgerViewModel
+import com.omkar.dairy.presentation.ledger.CustomerStatementScreen
+import com.omkar.dairy.presentation.ledger.MonthlyLedgerSummaryScreen
+import com.omkar.dairy.presentation.ledger.PaymentEntryScreen
+import com.omkar.dairy.presentation.ledger.PaymentHistoryScreen
+import com.omkar.dairy.presentation.ledger.PaymentViewModel
 import com.omkar.dairy.presentation.profile.DairyProfileScreen
 import com.omkar.dairy.presentation.profile.DairyProfileViewModel
+import com.omkar.dairy.presentation.rates.PendingRateRecordsScreen
+import com.omkar.dairy.presentation.rates.RateChartByTypeScreen
+import com.omkar.dairy.presentation.rates.RateChartDashboardScreen
+import com.omkar.dairy.presentation.rates.RateChartHistoryScreen
+import com.omkar.dairy.presentation.rates.RateChartPreviewScreen
+import com.omkar.dairy.presentation.rates.RateEntryFormScreen
+import com.omkar.dairy.presentation.rates.RateViewModel
+import com.omkar.dairy.presentation.receipts.MessageSharePreviewScreen
+import com.omkar.dairy.presentation.receipts.MonthlyStatementGeneratorScreen
+import com.omkar.dairy.presentation.receipts.PdfPreviewScreen
+import com.omkar.dairy.presentation.receipts.ReceiptHistoryScreen
+import com.omkar.dairy.presentation.receipts.ReceiptViewModel
+import com.omkar.dairy.presentation.recyclebin.RecycleBinScreen
+import com.omkar.dairy.presentation.recyclebin.RecycleBinViewModel
+import com.omkar.dairy.presentation.reports.AdvanceReportScreen
+import com.omkar.dairy.presentation.reports.CustomerWiseReportScreen
+import com.omkar.dairy.presentation.reports.DailyReportScreen
+import com.omkar.dairy.presentation.reports.FinancialSummaryScreen
+import com.omkar.dairy.presentation.reports.MilkTypeReportScreen
+import com.omkar.dairy.presentation.reports.MonthlyReportScreen
+import com.omkar.dairy.presentation.reports.OutstandingReportScreen
+import com.omkar.dairy.presentation.reports.PaymentReportScreen
+import com.omkar.dairy.presentation.reports.ReportPdfPreviewScreen
+import com.omkar.dairy.presentation.reports.ReportViewModel
+import com.omkar.dairy.presentation.reports.ReportsDashboardScreen
+import com.omkar.dairy.presentation.reports.SessionReportScreen
+import com.omkar.dairy.presentation.reports.YearlyReportScreen
+import com.omkar.dairy.domain.model.ReportCategory
 import com.omkar.dairy.presentation.settings.SettingsScreen
 import com.omkar.dairy.presentation.settings.SettingsViewModel
 import com.omkar.dairy.presentation.splash.SplashScreen
 import com.omkar.dairy.presentation.splash.SplashViewModel
+import com.omkar.dairy.presentation.sync.SyncStatusScreen
+import com.omkar.dairy.presentation.sync.SyncViewModel
 import com.omkar.dairy.presentation.theme.OmkarDairyTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -75,6 +124,59 @@ object OmkarRoutes {
     const val COLLECTION_DETAILS = "collections/details/{collectionId}"
     const val COLLECTION_SUMMARY = "collections/summary?date={date}"
 
+    // Phase 4: Fat + SNF Rate Chart Management
+    const val RATE_DASHBOARD = "rates/dashboard"
+    const val RATE_COW_CHART = "rates/cow"
+    const val RATE_BUFFALO_CHART = "rates/buffalo"
+    const val RATE_ENTRY_ADD = "rates/entry/add/{rateChartId}"
+    const val RATE_ENTRY_EDIT = "rates/entry/edit/{rateEntryId}"
+    const val RATE_HISTORY = "rates/history"
+    const val RATE_PREVIEW = "rates/preview"
+    const val PENDING_RATES = "rates/pending"
+
+    // Phase 5: Customer Ledger, Payment & Advance Management
+    const val LEDGER_LIST = "ledger/list"
+    const val LEDGER_CUSTOMER_DETAIL = "ledger/customer/{customerId}"
+    const val LEDGER_MONTHLY_SUMMARY = "ledger/monthly"
+    const val LEDGER_CUSTOMER_STATEMENT = "ledger/statement/{customerId}"
+    const val PAYMENT_ENTRY = "ledger/payment/entry?customerId={customerId}"
+    const val PAYMENT_HISTORY = "ledger/payment/history?customerId={customerId}"
+    const val ADVANCE_ENTRY = "ledger/advance/entry?customerId={customerId}"
+    const val ADVANCE_HISTORY = "ledger/advance/history?customerId={customerId}"
+
+    // Phase 6: WhatsApp, SMS, PDF Receipts & Monthly Statements
+    const val RECEIPT_HISTORY = "receipts/history?customerId={customerId}"
+    const val PDF_PREVIEW = "receipts/pdf/{receiptId}"
+    const val MESSAGE_SHARE_PREVIEW = "receipts/share_preview"
+    const val MONTHLY_STATEMENT_GENERATOR = "receipts/monthly?customerId={customerId}"
+
+    // Phase 7: Reports & Analytics
+    const val REPORTS_DASHBOARD = "reports/dashboard"
+    const val REPORT_DAILY = "reports/daily"
+    const val REPORT_MONTHLY = "reports/monthly"
+    const val REPORT_YEARLY = "reports/yearly"
+    const val REPORT_CUSTOMER = "reports/customer"
+    const val REPORT_COW = "reports/cow"
+    const val REPORT_BUFFALO = "reports/buffalo"
+    const val REPORT_MORNING = "reports/morning"
+    const val REPORT_EVENING = "reports/evening"
+    const val REPORT_PAYMENT = "reports/payment"
+    const val REPORT_ADVANCE = "reports/advance"
+    const val REPORT_OUTSTANDING = "reports/outstanding"
+    const val REPORT_FINANCIAL = "reports/financial"
+    const val REPORT_PDF_PREVIEW = "reports/pdf_preview"
+
+    // Phase 8: Backup & Restore
+    const val BACKUP_DASHBOARD = "backup/dashboard"
+    const val BACKUP_RESTORE = "backup/restore"
+    const val BACKUP_HISTORY = "backup/history"
+    const val BACKUP_SETTINGS = "backup/settings"
+
+    // Phase 9: Audit History, Recycle Bin & Offline Sync
+    const val AUDIT_HISTORY = "audit/history"
+    const val RECYCLE_BIN = "recycle_bin"
+    const val SYNC_STATUS = "sync/status"
+
     fun loginRoute(lockedByInactivity: Boolean = false): String =
         "owner_login?locked=$lockedByInactivity"
 
@@ -87,6 +189,26 @@ object OmkarRoutes {
     fun collectionEditRoute(collectionId: Long): String = "collections/edit/$collectionId"
     fun collectionDetailsRoute(collectionId: Long): String = "collections/details/$collectionId"
     fun collectionSummaryRoute(dateIso: String): String = "collections/summary?date=$dateIso"
+
+    fun rateEntryAddRoute(rateChartId: Long): String = "rates/entry/add/$rateChartId"
+    fun rateEntryEditRoute(rateEntryId: Long): String = "rates/entry/edit/$rateEntryId"
+
+    fun ledgerCustomerDetailRoute(customerId: Long): String = "ledger/customer/$customerId"
+    fun ledgerStatementRoute(customerId: Long): String = "ledger/statement/$customerId"
+    fun paymentEntryRoute(customerId: Long? = null): String =
+        "ledger/payment/entry?customerId=${customerId ?: -1L}"
+    fun paymentHistoryRoute(customerId: Long? = null): String =
+        "ledger/payment/history?customerId=${customerId ?: -1L}"
+    fun advanceEntryRoute(customerId: Long? = null): String =
+        "ledger/advance/entry?customerId=${customerId ?: -1L}"
+    fun advanceHistoryRoute(customerId: Long? = null): String =
+        "ledger/advance/history?customerId=${customerId ?: -1L}"
+
+    fun receiptHistoryRoute(customerId: Long? = null): String =
+        "receipts/history?customerId=${customerId ?: -1L}"
+    fun pdfPreviewRoute(receiptId: Long): String = "receipts/pdf/$receiptId"
+    fun monthlyStatementRoute(customerId: Long? = null): String =
+        "receipts/monthly?customerId=${customerId ?: -1L}"
 }
 
 @Composable
@@ -126,6 +248,65 @@ fun OmkarDairyNavHost(
         )
     )
 
+    val rateViewModel: RateViewModel = viewModel(
+        factory = RateViewModel.Factory(container.rateRepository)
+    )
+
+    val customerLedgerViewModel: CustomerLedgerViewModel = viewModel(
+        factory = CustomerLedgerViewModel.Factory(container.customerLedgerRepository)
+    )
+
+    val paymentViewModel: PaymentViewModel = viewModel(
+        factory = PaymentViewModel.Factory(
+            paymentRepository = container.paymentRepository,
+            ledgerRepository = container.customerLedgerRepository,
+            customerRepository = container.customerRepository
+        )
+    )
+
+    val advanceViewModel: AdvanceViewModel = viewModel(
+        factory = AdvanceViewModel.Factory(
+            advanceRepository = container.advanceRepository,
+            ledgerRepository = container.customerLedgerRepository,
+            customerRepository = container.customerRepository
+        )
+    )
+
+    val receiptViewModel: ReceiptViewModel = viewModel(
+        factory = ReceiptViewModel.Factory(
+            receiptRepository = container.receiptRepository,
+            customerRepository = container.customerRepository,
+            settingsRepository = container.settingsRepository
+        )
+    )
+
+    val reportViewModel: ReportViewModel = viewModel(
+        factory = ReportViewModel.Factory(
+            reportRepository = container.reportRepository,
+            customerRepository = container.customerRepository,
+            settingsRepository = container.settingsRepository
+        )
+    )
+
+    val backupViewModel: BackupViewModel = viewModel(
+        factory = BackupViewModel.Factory(
+            backupRepository = container.backupRepository,
+            connectivityMonitor = container.connectivityMonitor
+        )
+    )
+
+    val auditViewModel: AuditViewModel = viewModel(
+        factory = AuditViewModel.Factory(container.auditRepository)
+    )
+
+    val recycleBinViewModel: RecycleBinViewModel = viewModel(
+        factory = RecycleBinViewModel.Factory(container.recycleBinRepository)
+    )
+
+    val syncViewModel: SyncViewModel = viewModel(
+        factory = SyncViewModel.Factory(container.syncRepository)
+    )
+
     val isProtectedRoute = currentRoute in setOf(
         OmkarRoutes.DASHBOARD,
         OmkarRoutes.SETTINGS,
@@ -142,7 +323,48 @@ fun OmkarDairyNavHost(
         OmkarRoutes.COLLECTION_HISTORY,
         OmkarRoutes.COLLECTION_FILTERS,
         OmkarRoutes.COLLECTION_DETAILS,
-        OmkarRoutes.COLLECTION_SUMMARY
+        OmkarRoutes.COLLECTION_SUMMARY,
+        OmkarRoutes.RATE_DASHBOARD,
+        OmkarRoutes.RATE_COW_CHART,
+        OmkarRoutes.RATE_BUFFALO_CHART,
+        OmkarRoutes.RATE_ENTRY_ADD,
+        OmkarRoutes.RATE_ENTRY_EDIT,
+        OmkarRoutes.RATE_HISTORY,
+        OmkarRoutes.RATE_PREVIEW,
+        OmkarRoutes.PENDING_RATES,
+        OmkarRoutes.LEDGER_LIST,
+        OmkarRoutes.LEDGER_CUSTOMER_DETAIL,
+        OmkarRoutes.LEDGER_MONTHLY_SUMMARY,
+        OmkarRoutes.LEDGER_CUSTOMER_STATEMENT,
+        OmkarRoutes.PAYMENT_ENTRY,
+        OmkarRoutes.PAYMENT_HISTORY,
+        OmkarRoutes.ADVANCE_ENTRY,
+        OmkarRoutes.ADVANCE_HISTORY,
+        OmkarRoutes.RECEIPT_HISTORY,
+        OmkarRoutes.PDF_PREVIEW,
+        OmkarRoutes.MESSAGE_SHARE_PREVIEW,
+        OmkarRoutes.MONTHLY_STATEMENT_GENERATOR,
+        OmkarRoutes.REPORTS_DASHBOARD,
+        OmkarRoutes.REPORT_DAILY,
+        OmkarRoutes.REPORT_MONTHLY,
+        OmkarRoutes.REPORT_YEARLY,
+        OmkarRoutes.REPORT_CUSTOMER,
+        OmkarRoutes.REPORT_COW,
+        OmkarRoutes.REPORT_BUFFALO,
+        OmkarRoutes.REPORT_MORNING,
+        OmkarRoutes.REPORT_EVENING,
+        OmkarRoutes.REPORT_PAYMENT,
+        OmkarRoutes.REPORT_ADVANCE,
+        OmkarRoutes.REPORT_OUTSTANDING,
+        OmkarRoutes.REPORT_FINANCIAL,
+        OmkarRoutes.REPORT_PDF_PREVIEW,
+        OmkarRoutes.BACKUP_DASHBOARD,
+        OmkarRoutes.BACKUP_RESTORE,
+        OmkarRoutes.BACKUP_HISTORY,
+        OmkarRoutes.BACKUP_SETTINGS,
+        OmkarRoutes.AUDIT_HISTORY,
+        OmkarRoutes.RECYCLE_BIN,
+        OmkarRoutes.SYNC_STATUS
     )
 
     // Enforce inactivity auto-lock on lifecycle resume and periodic checks while on protected screens
@@ -316,7 +538,32 @@ fun OmkarDairyNavHost(
                 onOpenSettings = { navController.navigate(OmkarRoutes.SETTINGS) },
                 onEditDairyProfile = { navController.navigate(OmkarRoutes.DAIRY_EDIT) },
                 onOpenProducers = { navController.navigate(OmkarRoutes.CUSTOMERS_LIST) },
-                onOpenCollection = { navController.navigate(OmkarRoutes.COLLECTIONS_TODAY) }
+                onOpenCollection = { navController.navigate(OmkarRoutes.COLLECTIONS_TODAY) },
+                onOpenRateChart = { navController.navigate(OmkarRoutes.RATE_DASHBOARD) },
+                onOpenCustomerLedger = { navController.navigate(OmkarRoutes.LEDGER_LIST) },
+                onOpenAdvances = { navController.navigate(OmkarRoutes.advanceHistoryRoute(null)) },
+                onOpenReceiptHistory = {
+                    receiptViewModel.resetHistoryFilters()
+                    navController.navigate(OmkarRoutes.receiptHistoryRoute(null))
+                },
+                onOpenMonthlyStatementPdf = {
+                    navController.navigate(OmkarRoutes.monthlyStatementRoute(null))
+                },
+                onOpenReports = {
+                    navController.navigate(OmkarRoutes.REPORTS_DASHBOARD)
+                },
+                onOpenBackup = {
+                    navController.navigate(OmkarRoutes.BACKUP_DASHBOARD)
+                },
+                onOpenAuditHistory = {
+                    navController.navigate(OmkarRoutes.AUDIT_HISTORY)
+                },
+                onOpenRecycleBin = {
+                    navController.navigate(OmkarRoutes.RECYCLE_BIN)
+                },
+                onOpenSyncStatus = {
+                    navController.navigate(OmkarRoutes.SYNC_STATUS)
+                }
             )
         }
 
@@ -332,6 +579,10 @@ fun OmkarDairyNavHost(
                 viewModel = vm,
                 onBack = { navController.popBackStack() },
                 onEditDairyProfile = { navController.navigate(OmkarRoutes.DAIRY_EDIT) },
+                onOpenBackup = { navController.navigate(OmkarRoutes.BACKUP_DASHBOARD) },
+                onOpenAuditHistory = { navController.navigate(OmkarRoutes.AUDIT_HISTORY) },
+                onOpenRecycleBin = { navController.navigate(OmkarRoutes.RECYCLE_BIN) },
+                onOpenSyncStatus = { navController.navigate(OmkarRoutes.SYNC_STATUS) },
                 onLoggedOut = {
                     navController.navigate(OmkarRoutes.loginRoute(lockedByInactivity = false)) {
                         popUpTo(0) { inclusive = true }
@@ -395,6 +646,24 @@ fun OmkarDairyNavHost(
                 onOpenCustomerCollectionHistory = { id ->
                     milkCollectionViewModel.openHistoryForCustomer(id)
                     navController.navigate(OmkarRoutes.COLLECTION_HISTORY)
+                },
+                onOpenCustomerLedger = { id ->
+                    customerLedgerViewModel.resetDetailDateFilter()
+                    navController.navigate(OmkarRoutes.ledgerCustomerDetailRoute(id))
+                },
+                onOpenCustomerAdvances = { id ->
+                    navController.navigate(OmkarRoutes.advanceHistoryRoute(id))
+                },
+                onOpenCustomerPayments = { id ->
+                    navController.navigate(OmkarRoutes.paymentHistoryRoute(id))
+                },
+                onOpenMonthlyStatementPdf = { id ->
+                    navController.navigate(OmkarRoutes.monthlyStatementRoute(id))
+                },
+                onOpenCustomerReceipts = { id ->
+                    receiptViewModel.resetHistoryFilters()
+                    receiptViewModel.updateHistoryCustomer(id)
+                    navController.navigate(OmkarRoutes.receiptHistoryRoute(id))
                 }
             )
         }
@@ -426,6 +695,9 @@ fun OmkarDairyNavHost(
                 },
                 onOpenSummary = { dateIso ->
                     navController.navigate(OmkarRoutes.collectionSummaryRoute(dateIso))
+                },
+                onOpenPendingRates = {
+                    navController.navigate(OmkarRoutes.PENDING_RATES)
                 }
             )
         }
@@ -507,6 +779,21 @@ fun OmkarDairyNavHost(
                 onBack = { navController.popBackStack() },
                 onEditCollection = { id ->
                     navController.navigate(OmkarRoutes.collectionEditRoute(id))
+                },
+                onGenerateReceiptPdf = { id ->
+                    receiptViewModel.openMilkCollectionPdf(id) { receiptId ->
+                        navController.navigate(OmkarRoutes.pdfPreviewRoute(receiptId))
+                    }
+                },
+                onShareCollection = { id ->
+                    receiptViewModel.prepareCollectionShareDraft(id) {
+                        navController.navigate(OmkarRoutes.MESSAGE_SHARE_PREVIEW)
+                    }
+                },
+                onOpenCorrectedCollection = { correctedId ->
+                    navController.navigate(OmkarRoutes.collectionDetailsRoute(correctedId)) {
+                        popUpTo(OmkarRoutes.COLLECTION_DETAILS) { inclusive = true }
+                    }
                 }
             )
         }
@@ -525,6 +812,603 @@ fun OmkarDairyNavHost(
             CollectionSummaryScreen(
                 viewModel = milkCollectionViewModel,
                 initialDateIso = dateArg,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        // Phase 4: Fat + SNF Rate Chart Management Routes
+        composable(OmkarRoutes.RATE_DASHBOARD) {
+            RateChartDashboardScreen(
+                viewModel = rateViewModel,
+                onBack = { navController.popBackStack() },
+                onOpenCowChart = { navController.navigate(OmkarRoutes.RATE_COW_CHART) },
+                onOpenBuffaloChart = { navController.navigate(OmkarRoutes.RATE_BUFFALO_CHART) },
+                onOpenPreview = { navController.navigate(OmkarRoutes.RATE_PREVIEW) },
+                onOpenHistory = { navController.navigate(OmkarRoutes.RATE_HISTORY) },
+                onOpenPendingRates = { navController.navigate(OmkarRoutes.PENDING_RATES) }
+            )
+        }
+
+        composable(OmkarRoutes.RATE_COW_CHART) {
+            RateChartByTypeScreen(
+                viewModel = rateViewModel,
+                milkType = MilkType.COW,
+                onBack = { navController.popBackStack() },
+                onAddEntry = { chartId -> navController.navigate(OmkarRoutes.rateEntryAddRoute(chartId)) },
+                onEditEntry = { entryId -> navController.navigate(OmkarRoutes.rateEntryEditRoute(entryId)) },
+                onOpenHistory = { navController.navigate(OmkarRoutes.RATE_HISTORY) }
+            )
+        }
+
+        composable(OmkarRoutes.RATE_BUFFALO_CHART) {
+            RateChartByTypeScreen(
+                viewModel = rateViewModel,
+                milkType = MilkType.BUFFALO,
+                onBack = { navController.popBackStack() },
+                onAddEntry = { chartId -> navController.navigate(OmkarRoutes.rateEntryAddRoute(chartId)) },
+                onEditEntry = { entryId -> navController.navigate(OmkarRoutes.rateEntryEditRoute(entryId)) },
+                onOpenHistory = { navController.navigate(OmkarRoutes.RATE_HISTORY) }
+            )
+        }
+
+        composable(
+            route = OmkarRoutes.RATE_ENTRY_ADD,
+            arguments = listOf(navArgument("rateChartId") { type = NavType.LongType })
+        ) { entry ->
+            val chartId = entry.arguments?.getLong("rateChartId") ?: return@composable
+            RateEntryFormScreen(
+                viewModel = rateViewModel,
+                rateChartId = chartId,
+                rateEntryId = null,
+                onBack = { navController.popBackStack() },
+                onSavedSuccess = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = OmkarRoutes.RATE_ENTRY_EDIT,
+            arguments = listOf(navArgument("rateEntryId") { type = NavType.LongType })
+        ) { entry ->
+            val entryId = entry.arguments?.getLong("rateEntryId") ?: return@composable
+            RateEntryFormScreen(
+                viewModel = rateViewModel,
+                rateChartId = null,
+                rateEntryId = entryId,
+                onBack = { navController.popBackStack() },
+                onSavedSuccess = { navController.popBackStack() }
+            )
+        }
+
+        composable(OmkarRoutes.RATE_HISTORY) {
+            RateChartHistoryScreen(
+                viewModel = rateViewModel,
+                settings = settings,
+                onBack = { navController.popBackStack() },
+                onOpenChart = { milkType, chartId ->
+                    rateViewModel.selectChart(milkType, chartId)
+                    val target = if (milkType == MilkType.COW) {
+                        OmkarRoutes.RATE_COW_CHART
+                    } else {
+                        OmkarRoutes.RATE_BUFFALO_CHART
+                    }
+                    navController.navigate(target)
+                }
+            )
+        }
+
+        composable(OmkarRoutes.RATE_PREVIEW) {
+            RateChartPreviewScreen(
+                viewModel = rateViewModel,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(OmkarRoutes.PENDING_RATES) {
+            PendingRateRecordsScreen(
+                viewModel = rateViewModel,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        // Phase 5: Customer Ledger, Payment & Advance Management Routes
+        composable(OmkarRoutes.LEDGER_LIST) {
+            CustomerLedgerListScreen(
+                viewModel = customerLedgerViewModel,
+                onBack = { navController.popBackStack() },
+                onOpenCustomerLedger = { customerId ->
+                    customerLedgerViewModel.resetDetailDateFilter()
+                    navController.navigate(OmkarRoutes.ledgerCustomerDetailRoute(customerId))
+                },
+                onOpenMonthlySummary = {
+                    navController.navigate(OmkarRoutes.LEDGER_MONTHLY_SUMMARY)
+                },
+                onOpenPaymentEntry = {
+                    navController.navigate(OmkarRoutes.paymentEntryRoute(null))
+                },
+                onOpenPaymentHistory = {
+                    navController.navigate(OmkarRoutes.paymentHistoryRoute(null))
+                },
+                onOpenAdvances = {
+                    navController.navigate(OmkarRoutes.advanceHistoryRoute(null))
+                },
+                onOpenReceiptHistory = {
+                    receiptViewModel.resetHistoryFilters()
+                    navController.navigate(OmkarRoutes.receiptHistoryRoute(null))
+                },
+                onOpenMonthlyStatementPdf = {
+                    navController.navigate(OmkarRoutes.monthlyStatementRoute(null))
+                }
+            )
+        }
+
+        composable(
+            route = OmkarRoutes.LEDGER_CUSTOMER_DETAIL,
+            arguments = listOf(navArgument("customerId") { type = NavType.LongType })
+        ) { entry ->
+            val customerId = entry.arguments?.getLong("customerId") ?: return@composable
+            CustomerLedgerDetailScreen(
+                viewModel = customerLedgerViewModel,
+                customerId = customerId,
+                settings = settings,
+                onBack = { navController.popBackStack() },
+                onRecordPayment = { id ->
+                    navController.navigate(OmkarRoutes.paymentEntryRoute(id))
+                },
+                onManageAdvances = { id ->
+                    navController.navigate(OmkarRoutes.advanceHistoryRoute(id))
+                },
+                onOpenStatement = { id ->
+                    navController.navigate(OmkarRoutes.ledgerStatementRoute(id))
+                },
+                onOpenStatementPdf = { id, startDate, endDate ->
+                    receiptViewModel.openCustomerStatementPdf(id, startDate, endDate) { receiptId ->
+                        navController.navigate(OmkarRoutes.pdfPreviewRoute(receiptId))
+                    }
+                },
+                onShareLedgerSummary = { id, startDate, endDate ->
+                    receiptViewModel.prepareLedgerSummaryShareDraft(id, startDate, endDate) {
+                        navController.navigate(OmkarRoutes.MESSAGE_SHARE_PREVIEW)
+                    }
+                },
+                onOpenMonthlyPdf = { id ->
+                    navController.navigate(OmkarRoutes.monthlyStatementRoute(id))
+                },
+                onOpenCollectionPdf = { colId ->
+                    receiptViewModel.openMilkCollectionPdf(colId) { receiptId ->
+                        navController.navigate(OmkarRoutes.pdfPreviewRoute(receiptId))
+                    }
+                },
+                onShareCollection = { colId ->
+                    receiptViewModel.prepareCollectionShareDraft(colId) {
+                        navController.navigate(OmkarRoutes.MESSAGE_SHARE_PREVIEW)
+                    }
+                },
+                onOpenPaymentPdf = { txId ->
+                    receiptViewModel.openPaymentPdf(txId) { receiptId ->
+                        navController.navigate(OmkarRoutes.pdfPreviewRoute(receiptId))
+                    }
+                },
+                onSharePayment = { txId ->
+                    receiptViewModel.preparePaymentShareDraft(txId) {
+                        navController.navigate(OmkarRoutes.MESSAGE_SHARE_PREVIEW)
+                    }
+                },
+                onOpenAdvancePdf = { advId ->
+                    receiptViewModel.openAdvancePdf(advId) { receiptId ->
+                        navController.navigate(OmkarRoutes.pdfPreviewRoute(receiptId))
+                    }
+                },
+                onShareAdvance = { advId ->
+                    receiptViewModel.prepareAdvanceShareDraft(advId) {
+                        navController.navigate(OmkarRoutes.MESSAGE_SHARE_PREVIEW)
+                    }
+                }
+            )
+        }
+
+        composable(OmkarRoutes.LEDGER_MONTHLY_SUMMARY) {
+            MonthlyLedgerSummaryScreen(
+                viewModel = customerLedgerViewModel,
+                onBack = { navController.popBackStack() },
+                onOpenCustomerLedger = { customerId ->
+                    customerLedgerViewModel.resetDetailDateFilter()
+                    navController.navigate(OmkarRoutes.ledgerCustomerDetailRoute(customerId))
+                }
+            )
+        }
+
+        composable(
+            route = OmkarRoutes.LEDGER_CUSTOMER_STATEMENT,
+            arguments = listOf(navArgument("customerId") { type = NavType.LongType })
+        ) { entry ->
+            val customerId = entry.arguments?.getLong("customerId") ?: return@composable
+            CustomerStatementScreen(
+                viewModel = customerLedgerViewModel,
+                customerId = customerId,
+                onBack = { navController.popBackStack() },
+                onGenerateStatementPdf = { id, startDate, endDate ->
+                    receiptViewModel.openCustomerStatementPdf(id, startDate, endDate) { receiptId ->
+                        navController.navigate(OmkarRoutes.pdfPreviewRoute(receiptId))
+                    }
+                },
+                onShareStatementSummary = { id, startDate, endDate ->
+                    receiptViewModel.prepareLedgerSummaryShareDraft(id, startDate, endDate) {
+                        navController.navigate(OmkarRoutes.MESSAGE_SHARE_PREVIEW)
+                    }
+                }
+            )
+        }
+
+        composable(
+            route = OmkarRoutes.PAYMENT_ENTRY,
+            arguments = listOf(
+                navArgument("customerId") {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                }
+            )
+        ) { entry ->
+            val rawId = entry.arguments?.getLong("customerId") ?: -1L
+            PaymentEntryScreen(
+                viewModel = paymentViewModel,
+                preselectedCustomerId = rawId.takeIf { it > 0L },
+                onBack = { navController.popBackStack() },
+                onSavedSuccess = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = OmkarRoutes.PAYMENT_HISTORY,
+            arguments = listOf(
+                navArgument("customerId") {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                }
+            )
+        ) { entry ->
+            val rawId = entry.arguments?.getLong("customerId") ?: -1L
+            PaymentHistoryScreen(
+                viewModel = paymentViewModel,
+                customerIdFilter = rawId.takeIf { it > 0L },
+                onBack = { navController.popBackStack() },
+                onAddPayment = { id ->
+                    navController.navigate(OmkarRoutes.paymentEntryRoute(id))
+                },
+                onOpenCustomerLedger = { id ->
+                    customerLedgerViewModel.resetDetailDateFilter()
+                    navController.navigate(OmkarRoutes.ledgerCustomerDetailRoute(id))
+                },
+                onGeneratePaymentReceipt = { txId ->
+                    receiptViewModel.openPaymentPdf(txId) { receiptId ->
+                        navController.navigate(OmkarRoutes.pdfPreviewRoute(receiptId))
+                    }
+                },
+                onSharePaymentReceipt = { txId ->
+                    receiptViewModel.preparePaymentShareDraft(txId) {
+                        navController.navigate(OmkarRoutes.MESSAGE_SHARE_PREVIEW)
+                    }
+                }
+            )
+        }
+
+        composable(
+            route = OmkarRoutes.ADVANCE_ENTRY,
+            arguments = listOf(
+                navArgument("customerId") {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                }
+            )
+        ) { entry ->
+            val rawId = entry.arguments?.getLong("customerId") ?: -1L
+            AdvanceEntryScreen(
+                viewModel = advanceViewModel,
+                preselectedCustomerId = rawId.takeIf { it > 0L },
+                onBack = { navController.popBackStack() },
+                onSavedSuccess = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = OmkarRoutes.ADVANCE_HISTORY,
+            arguments = listOf(
+                navArgument("customerId") {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                }
+            )
+        ) { entry ->
+            val rawId = entry.arguments?.getLong("customerId") ?: -1L
+            AdvanceHistoryScreen(
+                viewModel = advanceViewModel,
+                customerIdFilter = rawId.takeIf { it > 0L },
+                onBack = { navController.popBackStack() },
+                onGiveAdvance = { id ->
+                    navController.navigate(OmkarRoutes.advanceEntryRoute(id))
+                },
+                onGenerateAdvanceReceipt = { advId ->
+                    receiptViewModel.openAdvancePdf(advId) { receiptId ->
+                        navController.navigate(OmkarRoutes.pdfPreviewRoute(receiptId))
+                    }
+                },
+                onShareAdvanceReceipt = { advId ->
+                    receiptViewModel.prepareAdvanceShareDraft(advId) {
+                        navController.navigate(OmkarRoutes.MESSAGE_SHARE_PREVIEW)
+                    }
+                }
+            )
+        }
+
+        // Phase 6: WhatsApp, SMS, PDF Receipts & Monthly Statements Routes
+        composable(
+            route = OmkarRoutes.RECEIPT_HISTORY,
+            arguments = listOf(
+                navArgument("customerId") {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                }
+            )
+        ) { entry ->
+            val rawId = entry.arguments?.getLong("customerId") ?: -1L
+            LaunchedEffect(rawId) {
+                if (rawId > 0L) {
+                    receiptViewModel.updateHistoryCustomer(rawId)
+                }
+            }
+            ReceiptHistoryScreen(
+                viewModel = receiptViewModel,
+                onBack = { navController.popBackStack() },
+                onOpenPdfPreview = { receiptId ->
+                    navController.navigate(OmkarRoutes.pdfPreviewRoute(receiptId))
+                },
+                onOpenMonthlyGenerator = {
+                    navController.navigate(OmkarRoutes.monthlyStatementRoute(rawId.takeIf { it > 0L }))
+                },
+                onOpenShareDraft = {
+                    navController.navigate(OmkarRoutes.MESSAGE_SHARE_PREVIEW)
+                }
+            )
+        }
+
+        composable(
+            route = OmkarRoutes.PDF_PREVIEW,
+            arguments = listOf(navArgument("receiptId") { type = NavType.LongType })
+        ) { entry ->
+            val receiptId = entry.arguments?.getLong("receiptId") ?: return@composable
+            PdfPreviewScreen(
+                viewModel = receiptViewModel,
+                receiptId = receiptId,
+                onBack = { navController.popBackStack() },
+                onOpenSharePreview = { rId, channel ->
+                    receiptViewModel.prepareReceiptShareDraft(rId, channel) {
+                        navController.navigate(OmkarRoutes.MESSAGE_SHARE_PREVIEW)
+                    }
+                }
+            )
+        }
+
+        composable(OmkarRoutes.MESSAGE_SHARE_PREVIEW) {
+            MessageSharePreviewScreen(
+                viewModel = receiptViewModel,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = OmkarRoutes.MONTHLY_STATEMENT_GENERATOR,
+            arguments = listOf(
+                navArgument("customerId") {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                }
+            )
+        ) { entry ->
+            val rawId = entry.arguments?.getLong("customerId") ?: -1L
+            MonthlyStatementGeneratorScreen(
+                viewModel = receiptViewModel,
+                initialCustomerId = rawId.takeIf { it > 0L },
+                onBack = { navController.popBackStack() },
+                onPdfReady = { receiptId ->
+                    navController.navigate(OmkarRoutes.pdfPreviewRoute(receiptId))
+                },
+                onOpenSharePreview = {
+                    navController.navigate(OmkarRoutes.MESSAGE_SHARE_PREVIEW)
+                }
+            )
+        }
+
+        // Phase 7: Reports & Analytics Routes
+        composable(OmkarRoutes.REPORTS_DASHBOARD) {
+            ReportsDashboardScreen(
+                viewModel = reportViewModel,
+                onBack = { navController.popBackStack() },
+                onOpenCategory = { category ->
+                    val route = when (category) {
+                        ReportCategory.DAILY -> OmkarRoutes.REPORT_DAILY
+                        ReportCategory.MONTHLY -> OmkarRoutes.REPORT_MONTHLY
+                        ReportCategory.YEARLY -> OmkarRoutes.REPORT_YEARLY
+                        ReportCategory.CUSTOMER_WISE -> OmkarRoutes.REPORT_CUSTOMER
+                        ReportCategory.COW_MILK -> OmkarRoutes.REPORT_COW
+                        ReportCategory.BUFFALO_MILK -> OmkarRoutes.REPORT_BUFFALO
+                        ReportCategory.MORNING_COLLECTION -> OmkarRoutes.REPORT_MORNING
+                        ReportCategory.EVENING_COLLECTION -> OmkarRoutes.REPORT_EVENING
+                        ReportCategory.PAYMENT -> OmkarRoutes.REPORT_PAYMENT
+                        ReportCategory.ADVANCE -> OmkarRoutes.REPORT_ADVANCE
+                        ReportCategory.OUTSTANDING -> OmkarRoutes.REPORT_OUTSTANDING
+                        ReportCategory.FINANCIAL_SUMMARY -> OmkarRoutes.REPORT_FINANCIAL
+                    }
+                    navController.navigate(route)
+                }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_DAILY) {
+            DailyReportScreen(
+                viewModel = reportViewModel,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_MONTHLY) {
+            MonthlyReportScreen(
+                viewModel = reportViewModel,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_YEARLY) {
+            YearlyReportScreen(
+                viewModel = reportViewModel,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_CUSTOMER) {
+            CustomerWiseReportScreen(
+                viewModel = reportViewModel,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) },
+                onOpenCustomerStatementPdf = { custId, startDate, endDate ->
+                    receiptViewModel.openCustomerStatementPdf(custId, startDate, endDate) { receiptId ->
+                        navController.navigate(OmkarRoutes.pdfPreviewRoute(receiptId))
+                    }
+                }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_COW) {
+            MilkTypeReportScreen(
+                viewModel = reportViewModel,
+                milkType = MilkType.COW,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_BUFFALO) {
+            MilkTypeReportScreen(
+                viewModel = reportViewModel,
+                milkType = MilkType.BUFFALO,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_MORNING) {
+            SessionReportScreen(
+                viewModel = reportViewModel,
+                session = CollectionSession.MORNING,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_EVENING) {
+            SessionReportScreen(
+                viewModel = reportViewModel,
+                session = CollectionSession.EVENING,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_PAYMENT) {
+            PaymentReportScreen(
+                viewModel = reportViewModel,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_ADVANCE) {
+            AdvanceReportScreen(
+                viewModel = reportViewModel,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_OUTSTANDING) {
+            OutstandingReportScreen(
+                viewModel = reportViewModel,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_FINANCIAL) {
+            FinancialSummaryScreen(
+                viewModel = reportViewModel,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_PDF_PREVIEW) {
+            ReportPdfPreviewScreen(
+                viewModel = reportViewModel,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        // Phase 8: Backup & Restore Routes
+        composable(OmkarRoutes.BACKUP_DASHBOARD) {
+            BackupDashboardScreen(
+                viewModel = backupViewModel,
+                languageCode = settings.language.code,
+                onBack = { navController.popBackStack() },
+                onOpenRestore = { navController.navigate(OmkarRoutes.BACKUP_RESTORE) },
+                onOpenHistory = { navController.navigate(OmkarRoutes.BACKUP_HISTORY) },
+                onOpenSettings = { navController.navigate(OmkarRoutes.BACKUP_SETTINGS) }
+            )
+        }
+
+        composable(OmkarRoutes.BACKUP_RESTORE) {
+            BackupRestoreScreen(
+                viewModel = backupViewModel,
+                languageCode = settings.language.code,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(OmkarRoutes.BACKUP_HISTORY) {
+            BackupHistoryScreen(
+                viewModel = backupViewModel,
+                languageCode = settings.language.code,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(OmkarRoutes.BACKUP_SETTINGS) {
+            BackupSettingsScreen(
+                viewModel = backupViewModel,
+                languageCode = settings.language.code,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        // Phase 9: Audit History, Recycle Bin & Offline Sync Routes
+        composable(OmkarRoutes.AUDIT_HISTORY) {
+            AuditHistoryScreen(
+                viewModel = auditViewModel,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(OmkarRoutes.RECYCLE_BIN) {
+            RecycleBinScreen(
+                viewModel = recycleBinViewModel,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(OmkarRoutes.SYNC_STATUS) {
+            SyncStatusScreen(
+                viewModel = syncViewModel,
+                languageCode = settings.language.code,
                 onBack = { navController.popBackStack() }
             )
         }

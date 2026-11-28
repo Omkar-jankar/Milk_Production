@@ -1,5 +1,6 @@
 package com.omkar.dairy.domain.model
 
+import com.omkar.dairy.domain.rate.RatePendingReason
 import java.math.BigDecimal
 
 enum class CollectionSession {
@@ -59,8 +60,14 @@ data class MilkCollection(
     val rateStatus: RateStatus,
     val rateSourceId: String?,
     val calculationVersion: String?,
+    val pendingReason: RatePendingReason? = null,
     val createdAt: Long,
-    val modifiedAt: Long
+    val modifiedAt: Long,
+    val isDeleted: Boolean = false,
+    val isReversed: Boolean = false,
+    val reversedReason: String? = null,
+    val reversedAt: Long? = null,
+    val correctedFromId: Long? = null
 )
 
 data class CollectionSummary(
@@ -111,6 +118,9 @@ enum class CollectionError {
     SNF_OUT_OF_RANGE,
     DUPLICATE_ENTRY,
     RECORD_NOT_FOUND,
+    CANNOT_DELETE_CONFIRMED_COLLECTION,
+    ALREADY_REVERSED,
+    REASON_REQUIRED,
     DATABASE_ERROR
 }
 

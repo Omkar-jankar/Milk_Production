@@ -85,7 +85,8 @@ fun TodayCollectionScreen(
     onAddCollection: (String, CollectionSession) -> Unit,
     onOpenDetails: (Long) -> Unit,
     onOpenHistory: () -> Unit,
-    onOpenSummary: (String) -> Unit
+    onOpenSummary: (String) -> Unit,
+    onOpenPendingRates: () -> Unit = {}
 ) {
     val state by viewModel.todayUiState.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -366,12 +367,18 @@ fun TodayCollectionScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             if (state.summary.pendingRateCount > 0) {
-                                Text(
-                                    text = "${appString(R.string.rate_status_pending)}: ${state.summary.pendingRateCount}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = OmkarColors.WarningAmber,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                TextButton(
+                                    onClick = onOpenPendingRates,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.testTag("today_open_pending_rates_button")
+                                ) {
+                                    Text(
+                                        text = "${appString(R.string.rate_status_pending)}: ${state.summary.pendingRateCount}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = OmkarColors.WarningAmber,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }

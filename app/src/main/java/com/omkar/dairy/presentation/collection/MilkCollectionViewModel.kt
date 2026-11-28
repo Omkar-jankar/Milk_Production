@@ -99,7 +99,7 @@ data class CollectionFormUiState(
     val litersText: String = "",
     val fatText: String = "",
     val snfText: String = "",
-    val ratePreview: RateLookupResult = RateLookupResult.Pending,
+    val ratePreview: RateLookupResult = RateLookupResult.Pending(),
     val previewTotalAmount: BigDecimal? = null,
     @StringRes val customerError: Int? = null,
     @StringRes val dateError: Int? = null,
@@ -242,6 +242,13 @@ class MilkCollectionViewModel(
 
     private val _formState = MutableStateFlow(CollectionFormUiState())
     val formState: StateFlow<CollectionFormUiState> = _formState.asStateFlow()
+
+    @StringRes
+    private val _detailsFeedback = MutableStateFlow<Int?>(null)
+    val detailsFeedback: StateFlow<Int?> = _detailsFeedback.asStateFlow()
+
+    private val _detailsBusy = MutableStateFlow(false)
+    val detailsBusy: StateFlow<Boolean> = _detailsBusy.asStateFlow()
 
     // --- Today's Collection Actions ---
 
@@ -498,7 +505,7 @@ class MilkCollectionViewModel(
         val snf = CollectionValidation.parsePositiveDecimal(current.snfText)
         if (fat == null || snf == null) {
             _formState.update {
-                it.copy(ratePreview = RateLookupResult.Pending, previewTotalAmount = null)
+                it.copy(ratePreview = RateLookupResult.Pending(), previewTotalAmount = null)
             }
             return
         }
@@ -511,7 +518,7 @@ class MilkCollectionViewModel(
                 snf = snf
             )
             val total = when (result) {
-                RateLookupResult.Pending -> null
+                is RateLookupResult.Pending -> null
                 is RateLookupResult.Calculated -> {
                     if (liters != null) {
                         CollectionMoneyCalculator.calculateTotal(liters, result.ratePerLiter)
@@ -662,6 +669,113 @@ class MilkCollectionViewModel(
         }
     }
 
+    fun softDeletePendingCollection(
+        collectionId: Long,
+        reason: String,
+        onDeletedSuccess: () -> Unit = {}
+    ) {
+        val cleanReason = reason.trim()
+        if (cleanReason.isEmpty()) {
+            _detailsFeedback.value = R.string.p9_dialog_reason_required
+            return
+        }
+        if (_detailsBusy.value) return
+        viewModelScope.launch {
+            _detailsBusy.value = true
+            when (val res = collectionRepository.softDeletePendingCollection(collectionId, cleanReason)) {
+                is CollectionResult.Success -> {
+                    _detailsBusy.value = false
+                    _detailsFeedback.value = R.string.p9_msg_moved_to_bin
+                    onDeletedSuccess()
+                }
+                is CollectionResult.Failure -> {
+                    _detailsBusy.value = false
+                    _detailsFeedback.value = mapDetailsCollectionError(res.error)
+                }
+            }
+        }
+    }
+
+    fun reverseOrCorrectCollection(
+        collectionId: Long,
+        reason: String,
+        createCorrectionEntry: Boolean,
+        correctedLitersText: String = "",
+        correctedFatText: String = "",
+        correctedSnfText: String = "",
+        onReversedSuccess: (Long) -> Unit = {}
+    ) {
+        val cleanReason = reason.trim()
+        if (cleanReason.isEmpty()) {
+            _detailsFeedback.value = R.string.p9_dialog_reason_required
+            return
+        }
+        val liters: Double?
+        val fat: Double?
+        val snf: Double?
+        if (createCorrectionEntry) {
+            liters = CollectionValidation.parsePositiveDecimal(correctedLitersText)
+            fat = CollectionValidation.parsePositiveDecimal(correctedFatText)
+            snf = CollectionValidation.parsePositiveDecimal(correctedSnfText)
+            if (liters == null) {
+                _detailsFeedback.value = R.string.err_collection_liters_invalid
+                return
+            }
+            if (fat == null) {
+                _detailsFeedback.value = R.string.err_collection_fat_invalid
+                return
+            }
+            if (snf == null) {
+                _detailsFeedback.value = R.string.err_collection_snf_invalid
+                return
+            }
+        } else {
+            liters = null
+            fat = null
+            snf = null
+        }
+
+        if (_detailsBusy.value) return
+        viewModelScope.launch {
+            _detailsBusy.value = true
+            when (val res = collectionRepository.reverseOrCorrectCollection(
+                collectionId = collectionId,
+                reason = cleanReason,
+                correctedLiters = liters,
+                correctedFat = fat,
+                correctedSnf = snf
+            )) {
+                is CollectionResult.Success -> {
+                    _detailsBusy.value = false
+                    _detailsFeedback.value = R.string.p9_msg_collection_reversed
+                    onReversedSuccess(res.data.collectionId)
+                }
+                is CollectionResult.Failure -> {
+                    _detailsBusy.value = false
+                    _detailsFeedback.value = mapDetailsCollectionError(res.error)
+                }
+            }
+        }
+    }
+
+    fun consumeDetailsFeedback() {
+        _detailsFeedback.value = null
+    }
+
+    @StringRes
+    private fun mapDetailsCollectionError(error: CollectionError): Int = when (error) {
+        CollectionError.CANNOT_DELETE_CONFIRMED_COLLECTION -> R.string.p9_err_collection_confirmed_cannot_delete
+        CollectionError.ALREADY_REVERSED -> R.string.p9_err_collection_already_reversed
+        CollectionError.REASON_REQUIRED -> R.string.p9_dialog_reason_required
+        CollectionError.RECORD_NOT_FOUND -> R.string.err_collection_not_found
+        CollectionError.INVALID_LITERS -> R.string.err_collection_liters_invalid
+        CollectionError.INVALID_FAT -> R.string.err_collection_fat_invalid
+        CollectionError.FAT_OUT_OF_RANGE -> R.string.err_collection_fat_range
+        CollectionError.INVALID_SNF -> R.string.err_collection_snf_invalid
+        CollectionError.SNF_OUT_OF_RANGE -> R.string.err_collection_snf_range
+        else -> R.string.err_generic_db
+    }
+
     private fun applyCollectionError(error: CollectionError) {
         _formState.update { state ->
             when (error) {
@@ -689,6 +803,12 @@ class MilkCollectionViewModel(
                     state.copy(formError = R.string.err_collection_duplicate_entry)
                 CollectionError.RECORD_NOT_FOUND ->
                     state.copy(formError = R.string.err_collection_not_found)
+                CollectionError.CANNOT_DELETE_CONFIRMED_COLLECTION ->
+                    state.copy(formError = R.string.p9_err_collection_confirmed_cannot_delete)
+                CollectionError.ALREADY_REVERSED ->
+                    state.copy(formError = R.string.p9_err_collection_already_reversed)
+                CollectionError.REASON_REQUIRED ->
+                    state.copy(formError = R.string.p9_dialog_reason_required)
                 CollectionError.DATABASE_ERROR ->
                     state.copy(formError = R.string.err_generic_db)
             }
