@@ -65,7 +65,12 @@ class FirebaseBackupService(private val context: Context) {
 
     suspend fun signInWithGoogle(activity: Activity): BackupResult<FirebaseUser> {
         return try {
-            val webClientId = context.getString(R.string.default_web_client_id)
+            val webClientIdResId = context.resources.getIdentifier(
+                "default_web_client_id",
+                "string",
+                context.packageName
+            )
+            val webClientId = if (webClientIdResId != 0) context.getString(webClientIdResId) else ""
             if (webClientId.isBlank()) {
                 return BackupResult.Error(
                     BackupError.CLOUD_NOT_CONFIGURED,
