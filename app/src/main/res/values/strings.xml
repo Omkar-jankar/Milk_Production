@@ -1267,4 +1267,16 @@
     <string name="helper_item_settings_s2">भाषा (मराठी / English) आणि थीम बदलताच संपूर्ण अॅप लगेच अपडेट होते.</string>
     <string name="helper_item_settings_s3">निष्क्रियतेनंतर ऑटो-लॉक वेळ व पासवर्ड विसरल्यास लागणारी रिकव्हरी की येथून व्यवस्थापित करा.</string>
     <string name="helper_item_settings_caption">फक्त नोंदणीकृत मालकासाठी पासवर्ड व Keystore सुरक्षा.</string>
+
+    <!-- Helpline Support -->
+    <string name="helpline_number" translatable="false">8623010275</string>
+    <string name="helpline_title">हेल्पलाईन क्रमांक</string>
+    <string name="helpline_subtitle">अॅप वापरताना काही अडचण किंवा शंका असल्यास थेट संपर्क साधा.</string>
+    <string name="helpline_label_short">हेल्पलाईन: %1$s</string>
+    <string name="helpline_action_call">कॉल करा</string>
+    <string name="helpline_action_copy">कॉपी करा</string>
+    <string name="helpline_copied_msg">हेल्पलाईन क्रमांक %1$s कॉपी केला</string>
+    <string name="helpline_dial_error">कॉल अॅप उघडता आले नाही. क्रमांक: %1$s</string>
+    <string name="about_helpline_line">हेल्पलाईन क्रमांक: %1$s</string>
+    <string name="cd_call_helpline">हेल्पलाईन क्रमांकावर कॉल करा</string>
 </resources>

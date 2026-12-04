@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Upcoming
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -69,12 +71,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -86,8 +90,10 @@ import com.example.R
 import com.omkar.dairy.domain.model.DairyProfile
 import com.omkar.dairy.presentation.components.OmkarDairyLogo
 import com.omkar.dairy.presentation.components.appString
+import com.omkar.dairy.presentation.helper.dialHelplineNumber
 import com.omkar.dairy.presentation.theme.OmkarColors
 import com.omkar.dairy.utils.DateTimeFormatterUtil
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -112,7 +118,11 @@ fun DashboardScreen(
     val contentState by viewModel.contentState.collectAsStateWithLifecycle()
     val overlayState by viewModel.overlayState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val refreshedMsg = appString(R.string.msg_dashboard_refreshed)
+    val helplineNumber = appString(R.string.helpline_number)
+    val helplineDialErrorMsg = appString(R.string.helpline_dial_error, helplineNumber)
 
     LaunchedEffect(overlayState.showRefreshedSnackbar) {
         if (overlayState.showRefreshedSnackbar) {
@@ -231,7 +241,15 @@ fun DashboardScreen(
                         // App Helper & Visual Guide Card on Main Dashboard
                         item {
                             AppHelperDashboardCard(
-                                onOpenHelper = onOpenHelper
+                                helplineNumber = helplineNumber,
+                                onOpenHelper = onOpenHelper,
+                                onCallHelpline = {
+                                    if (!dialHelplineNumber(context, helplineNumber)) {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar(helplineDialErrorMsg)
+                                        }
+                                    }
+                                }
                             )
                         }
 
@@ -1140,7 +1158,9 @@ private fun Phase9GovernanceQuickCard(
 
 @Composable
 private fun AppHelperDashboardCard(
-    onOpenHelper: () -> Unit
+    helplineNumber: String,
+    onOpenHelper: () -> Unit,
+    onCallHelpline: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -1187,6 +1207,64 @@ private fun AppHelperDashboardCard(
                     )
                 }
             }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onCallHelpline)
+                    .testTag("dashboard_helpline_row")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SupportAgent,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = appString(R.string.helpline_label_short, helplineNumber),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onCallHelpline,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("dashboard_helpline_call_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Call,
+                            contentDescription = appString(R.string.cd_call_helpline),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = appString(R.string.helpline_action_call),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
             Button(
                 onClick = onOpenHelper,
                 shape = RoundedCornerShape(12.dp),

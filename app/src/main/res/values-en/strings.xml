@@ -1267,4 +1267,16 @@
     <string name="helper_item_settings_s2">Language &amp; theme changes apply immediately across every screen.</string>
     <string name="helper_item_settings_s3">Manage inactivity auto-lock duration and generate a new Recovery Key if needed.</string>
     <string name="helper_item_settings_caption">Single-owner PBKDF2 &amp; Android Keystore protection enabled.</string>
+
+    <!-- Helpline Support -->
+    <string name="helpline_number" translatable="false">8623010275</string>
+    <string name="helpline_title">Helpline Number</string>
+    <string name="helpline_subtitle">Need assistance using the app? Contact our support helpline directly.</string>
+    <string name="helpline_label_short">Helpline: %1$s</string>
+    <string name="helpline_action_call">Call</string>
+    <string name="helpline_action_copy">Copy</string>
+    <string name="helpline_copied_msg">Helpline number %1$s copied</string>
+    <string name="helpline_dial_error">Unable to open dialer. Number: %1$s</string>
+    <string name="about_helpline_line">Helpline Number: %1$s</string>
+    <string name="cd_call_helpline">Call helpline number</string>
 </resources>
