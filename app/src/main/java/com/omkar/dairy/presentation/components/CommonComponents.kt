@@ -184,13 +184,15 @@ fun DairyPasswordField(
     modifier: Modifier = Modifier,
     testTag: String,
     errorText: String? = null,
-    supportingHint: String? = null
+    supportingHint: String? = null,
+    enabled: Boolean = true
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             label = { Text(label) },
+            enabled = enabled,
             leadingIcon = {
                 Icon(
                     imageVector = leadingIcon,
@@ -201,6 +203,7 @@ fun DairyPasswordField(
             trailingIcon = {
                 IconButton(
                     onClick = onToggleVisibility,
+                    enabled = enabled,
                     modifier = Modifier.testTag("${testTag}_toggle_visibility")
                 ) {
                     Icon(
@@ -261,7 +264,17 @@ fun DairyPrimaryButton(
         shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = if (isLoading) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.90f)
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+            },
+            disabledContentColor = if (isLoading) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            }
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -272,7 +285,8 @@ fun DairyPrimaryButton(
             CircularProgressIndicator(
                 modifier = Modifier.size(22.dp),
                 strokeWidth = 2.5.dp,
-                color = MaterialTheme.colorScheme.onPrimary
+                color = MaterialTheme.colorScheme.onPrimary,
+                trackColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
             )
         } else {
             Text(

@@ -59,6 +59,8 @@
     <string name="cd_hide_password">Hide password</string>
     <string name="session_locked_inactivity">Session locked automatically after inactivity. Please sign in again.</string>
     <string name="single_owner_footer_note">Restricted access for the registered dairy owner only</string>
+    <string name="login_loading_title">Signing in…</string>
+    <string name="login_loading_subtitle">Verifying your credentials securely, please wait</string>
 
     <!-- Forgot Password / Recovery -->
     <string name="forgot_password_title">Password Recovery</string>
@@ -1151,4 +1153,118 @@
     <string name="p9_common_confirm">Confirm</string>
     <string name="p9_common_yes">Yes</string>
     <string name="p9_common_no">No</string>
+
+    <!-- App Helper & Visual Guide -->
+    <string name="cd_help_guide">App Helper &amp; User Guide</string>
+    <string name="helper_dashboard_title">App Helper &amp; Visual Guide</string>
+    <string name="helper_dashboard_desc">See what each option is for and how to use it with screen previews &amp; step-by-step explanations</string>
+    <string name="helper_dashboard_btn">Open Helper with Screenshots</string>
+    <string name="helper_screen_title">App Helper &amp; User Guide</string>
+    <string name="helper_hero_title">Omkar Dairy Complete Visual Guide</string>
+    <string name="helper_hero_subtitle">Understand what every screen and button does with clear visual previews and quick steps below.</string>
+    <string name="helper_search_hint">Search options (e.g. Milk, Rate, Ledger, Backup)…</string>
+    <string name="helper_empty_search">No matching guide options found for your search.</string>
+    <string name="helper_label_purpose">What is this option for?</string>
+    <string name="helper_label_how_to">How to use</string>
+    <string name="helper_label_screenshot_preview">Screenshot Preview (Tap to zoom)</string>
+    <string name="helper_badge_preview">Preview</string>
+    <string name="helper_btn_zoom">Zoom</string>
+    <string name="helper_btn_open_feature">Open Feature</string>
+    <string name="helper_zoom_close">Close</string>
+    <string name="helper_upcoming_title">Upcoming Phase Modules</string>
+    <string name="helper_upcoming_desc">Animal Feed, Milk Sales, Expenses, Notice Board, and Annual Bonus tiles are reserved for future updates.</string>
+
+    <string name="helper_cat_all">All</string>
+    <string name="helper_cat_daily">Daily Work</string>
+    <string name="helper_cat_rates_billing">Rates &amp; Bills</string>
+    <string name="helper_cat_reports_share">Reports &amp; PDF</string>
+    <string name="helper_cat_backup_safety">Backup &amp; Safety</string>
+
+    <!-- 1. Dashboard -->
+    <string name="helper_item_dashboard_title">1. Main Dashboard (Home)</string>
+    <string name="helper_item_dashboard_purpose">View today\'s Cow &amp; Buffalo milk totals, Morning/Evening metrics, total producers, and launch every dairy module from one place.</string>
+    <string name="helper_item_dashboard_s1">Top right icons open Activity Logs (🔔), Helper Guide (?), and Settings (⚙️).</string>
+    <string name="helper_item_dashboard_s2">The teal Dairy Card shows your dairy name &amp; location, with a pencil button to edit details.</string>
+    <string name="helper_item_dashboard_s3">Tap any module card below for Collection, Producers, Rate Chart, Ledger, Reports, or Backup.</string>
+    <string name="helper_item_dashboard_caption">Tip: Bottom card shows Online/Offline status and last update.</string>
+
+    <!-- 2. Milk Collection -->
+    <string name="helper_item_collection_title">2. Milk Collection</string>
+    <string name="helper_item_collection_purpose">Record daily Morning &amp; Evening Cow or Buffalo milk brought by farmers with Liters, Fat, and SNF measurements.</string>
+    <string name="helper_item_collection_s1">Choose Date and Session (Morning or Evening), then tap the + button.</string>
+    <string name="helper_item_collection_s2">Select a farmer, pick Milk Type (Cow/Buffalo), and enter Liters, Fat, and SNF.</string>
+    <string name="helper_item_collection_s3">Rate per liter and Total Amount auto-calculate from the active Rate Chart before saving.</string>
+    <string name="helper_item_collection_caption">If no chart is active yet, entries save safely as Pending Rate.</string>
+
+    <!-- 3. Producers / Customers -->
+    <string name="helper_item_producers_title">3. Milk Producers (Customers)</string>
+    <string name="helper_item_producers_purpose">Manage farmer profiles, 10-digit mobile numbers, village details, and allowed milk types (Cow, Buffalo, or Both).</string>
+    <string name="helper_item_producers_s1">Tap + to add Name, 10-digit Mobile, Village, and Milk Type.</string>
+    <string name="helper_item_producers_s2">Duplicate mobile numbers are automatically prevented to keep accounts clean.</string>
+    <string name="helper_item_producers_s3">Open any producer card to Call, Share on WhatsApp, Edit, or Activate/Deactivate.</string>
+    <string name="helper_item_producers_caption">Deactivating keeps all historical milk &amp; ledger records intact.</string>
+
+    <!-- 4. Rate Chart -->
+    <string name="helper_item_rates_title">4. Fat &amp; SNF Rate Chart</string>
+    <string name="helper_item_rates_purpose">Define separate Cow and Buffalo milk price charts by Fat &amp; SNF and preserve historical rates safely.</string>
+    <string name="helper_item_rates_s1">Choose Cow or Buffalo chart and create a chart with an effective start date.</string>
+    <string name="helper_item_rates_s2">Add rates using Exact Fat+SNF values or Slab Range min/max rules.</string>
+    <string name="helper_item_rates_s3">Activate the chart and use Pending Rates to calculate any earlier unrated entries.</string>
+    <string name="helper_item_rates_caption">Used rate charts stay locked so past bills never change unexpectedly.</string>
+
+    <!-- 5. Ledger & Payments -->
+    <string name="helper_item_ledger_title">5. Customer Ledger &amp; Payments</string>
+    <string name="helper_item_ledger_purpose">Track each farmer\'s milk earnings, payments made, advance deductions, and exact net payable or receivable balance.</string>
+    <string name="helper_item_ledger_s1">Pick any producer to open their detailed ledger summary and transaction timeline.</string>
+    <string name="helper_item_ledger_s2">Tap Record Payment and choose Cash, UPI/PhonePe/GPay, or Bank Transfer.</string>
+    <string name="helper_item_ledger_s3">Optionally adjust farmer Advances during payout and generate a payment receipt.</string>
+    <string name="helper_item_ledger_caption">All ledger math uses exact decimal precision.</string>
+
+    <!-- 6. Advances -->
+    <string name="helper_item_advance_title">6. Advance Management</string>
+    <string name="helper_item_advance_purpose">Record cash/UPI advances given to farmers and monitor recovered vs remaining advance balances.</string>
+    <string name="helper_item_advance_s1">Tap New Advance, select the producer, enter amount, date, and payment mode.</string>
+    <string name="helper_item_advance_s2">View issued, adjusted, and outstanding advance totals per farmer.</string>
+    <string name="helper_item_advance_s3">Advances can be settled during milk bill payments with full audit history.</string>
+    <string name="helper_item_advance_caption">Original advance entries remain protected from silent edits.</string>
+
+    <!-- 7. Receipts & WhatsApp/SMS -->
+    <string name="helper_item_receipts_title">7. PDF Receipts &amp; WhatsApp/SMS Sharing</string>
+    <string name="helper_item_receipts_purpose">Generate clean PDF milk bills, payment receipts, and monthly statements and share via WhatsApp or SMS.</string>
+    <string name="helper_item_receipts_s1">Open Receipt History or Monthly PDF Statement from the Dashboard quick card.</string>
+    <string name="helper_item_receipts_s2">Select the customer and date range to preview the generated PDF.</string>
+    <string name="helper_item_receipts_s3">Send formatted Marathi or English summaries via WhatsApp, SMS, or system share.</string>
+    <string name="helper_item_receipts_caption">Works offline for PDF creation and one-tap message sharing.</string>
+
+    <!-- 8. Reports -->
+    <string name="helper_item_reports_title">8. Reports &amp; Analytics</string>
+    <string name="helper_item_reports_purpose">Inspect Daily, Monthly, Yearly, Customer-wise, Milk-Type, Session, Payment, Advance, Outstanding &amp; Financial reports.</string>
+    <string name="helper_item_reports_s1">Open Reports and tap any category card (Daily, Monthly, Customer, Outstanding, etc.).</string>
+    <string name="helper_item_reports_s2">Filter by date range to see total liters, average Fat/SNF, and ₹ totals.</string>
+    <string name="helper_item_reports_s3">Tap Export PDF to save or share any report cleanly.</string>
+    <string name="helper_item_reports_caption">Every report is computed directly from your verified local database.</string>
+
+    <!-- 9. Backup & Restore -->
+    <string name="helper_item_backup_title">9. Backup &amp; Restore</string>
+    <string name="helper_item_backup_purpose">Keep all dairy records encrypted with AES-256-GCM locally, on Google Drive, or in Firebase Cloud Storage.</string>
+    <string name="helper_item_backup_s1">Tap Backup Now or connect Google Drive / Firebase in Backup Settings.</string>
+    <string name="helper_item_backup_s2">Backups are encrypted with your recovery passphrase before leaving the device.</string>
+    <string name="helper_item_backup_s3">Use Restore Backup when moving phones, or configure scheduled automatic backups.</string>
+    <string name="helper_item_backup_caption">Local encrypted backup works anytime, even without internet.</string>
+
+    <!-- 10. Audit, Recycle Bin & Sync -->
+    <string name="helper_item_governance_title">10. Audit History, Recycle Bin &amp; Offline Sync</string>
+    <string name="helper_item_governance_purpose">Track every change across the app, restore accidentally deleted records, and monitor offline cloud sync queues.</string>
+    <string name="helper_item_governance_s1">Audit History: See before/after values and timestamps for creates, edits, &amp; deletes.</string>
+    <string name="helper_item_governance_s2">Recycle Bin: Restore soft-deleted records back safely with one tap.</string>
+    <string name="helper_item_governance_s3">Offline Sync: Auto-sync queued changes when online while protecting financial totals.</string>
+    <string name="helper_item_governance_caption">Financial records cannot be silently overwritten by remote data.</string>
+
+    <!-- 11. Settings & Security -->
+    <string name="helper_item_settings_title">11. Settings, Language &amp; Security</string>
+    <string name="helper_item_settings_purpose">Switch Marathi/English language, Light/Dark theme, edit Dairy Profile, change password, or manage Auto-Lock.</string>
+    <string name="helper_item_settings_s1">Tap the gear icon (⚙️) on the top-right of the Main Dashboard.</string>
+    <string name="helper_item_settings_s2">Language &amp; theme changes apply immediately across every screen.</string>
+    <string name="helper_item_settings_s3">Manage inactivity auto-lock duration and generate a new Recovery Key if needed.</string>
+    <string name="helper_item_settings_caption">Single-owner PBKDF2 &amp; Android Keystore protection enabled.</string>
 </resources>

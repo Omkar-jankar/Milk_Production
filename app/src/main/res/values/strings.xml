@@ -59,6 +59,8 @@
     <string name="cd_hide_password">पासवर्ड लपवा</string>
     <string name="session_locked_inactivity">निष्क्रियतेमुळे सुरक्षिततेसाठी सत्र लॉक केले गेले आहे. कृपया पुन्हा लॉगिन करा.</string>
     <string name="single_owner_footer_note">फक्त नोंदणीकृत डेअरी मालकासाठी सुरक्षित प्रवेश</string>
+    <string name="login_loading_title">लॉगिन सुरू आहे…</string>
+    <string name="login_loading_subtitle">खाते सुरक्षितपणे तपासले जात आहे, कृपया प्रतीक्षा करा</string>
 
     <!-- Forgot Password / Recovery -->
     <string name="forgot_password_title">पासवर्ड पुनर्प्राप्ती</string>
@@ -1151,4 +1153,118 @@
     <string name="p9_common_confirm">पुष्टी करा</string>
     <string name="p9_common_yes">होय</string>
     <string name="p9_common_no">नाही</string>
+
+    <!-- App Helper & Visual Guide -->
+    <string name="cd_help_guide">अॅप मदत आणि मार्गदर्शक</string>
+    <string name="helper_dashboard_title">अॅप मदत व मार्गदर्शक (Helper)</string>
+    <string name="helper_dashboard_desc">कोणता पर्याय कशासाठी आहे आणि कसा वापरावा हे स्क्रीनशॉट आणि सोप्या माहितीसह पहा</string>
+    <string name="helper_dashboard_btn">स्क्रीनशॉटसह मार्गदर्शक पहा</string>
+    <string name="helper_screen_title">अॅप मदत व वापर मार्गदर्शक</string>
+    <string name="helper_hero_title">ओमकार डेअरी संपूर्ण मार्गदर्शक</string>
+    <string name="helper_hero_subtitle">अॅपमधील प्रत्येक पेज आणि बटण कशासाठी आहे ते खालील स्क्रीनशॉट आणि पायऱ्यांमधून सहज समजून घ्या.</string>
+    <string name="helper_search_hint">पर्याय किंवा सुविधा शोधा (उदा. दूध, दर, बिल, बॅकअप)…</string>
+    <string name="helper_empty_search">शोधलेल्या शब्दाशी जुळणारा कोणताही मार्गदर्शक पर्याय आढळला नाही.</string>
+    <string name="helper_label_purpose">हा पर्याय कशासाठी आहे?</string>
+    <string name="helper_label_how_to">कसे वापरावे?</string>
+    <string name="helper_label_screenshot_preview">स्क्रीनशॉट पूर्वावलोकन (मोठा पाहण्यासाठी टॅप करा)</string>
+    <string name="helper_badge_preview">पूर्वावलोकन</string>
+    <string name="helper_btn_zoom">मोठा पहा</string>
+    <string name="helper_btn_open_feature">हा पर्याय उघडा</string>
+    <string name="helper_zoom_close">बंद करा</string>
+    <string name="helper_upcoming_title">आगामी टप्प्यातील पर्याय</string>
+    <string name="helper_upcoming_desc">पशुखाद्य, दूध विक्री, डेअरी खर्च, सूचना फलक आणि वार्षिक बोनस हे विभाग पुढील अपडेटसाठी राखीव आहेत.</string>
+
+    <string name="helper_cat_all">सर्व</string>
+    <string name="helper_cat_daily">रोजचे काम</string>
+    <string name="helper_cat_rates_billing">दर व बिल</string>
+    <string name="helper_cat_reports_share">रिपोर्ट व पावती</string>
+    <string name="helper_cat_backup_safety">बॅकअप व सुरक्षा</string>
+
+    <!-- 1. Dashboard -->
+    <string name="helper_item_dashboard_title">१. मुख्य डॅशबोर्ड (Home Dashboard)</string>
+    <string name="helper_item_dashboard_purpose">आजचे गाय आणि म्हैस दूध संकलन, सकाळ/संध्याकाळची आकडेवारी, एकूण उत्पादक आणि सर्व मुख्य विभाग एकाच स्क्रीनवर पाहण्यासाठी.</string>
+    <string name="helper_item_dashboard_s1">वरती उजव्या कोपऱ्यात सूचना (🔔), मदत (?) आणि सेटिंग्ज (⚙️) बटणे आहेत.</string>
+    <string name="helper_item_dashboard_s2">हिरव्या कार्डवर डेअरीचे नाव व गाव दिसते आणि पेन्सिल चिन्हाने माहिती बदलता येते.</string>
+    <string name="helper_item_dashboard_s3">खालील विभागातून संकलन, उत्पादक, दर पत्रक, बिल, रिपोर्ट किंवा बॅकअप थेट उघडा.</string>
+    <string name="helper_item_dashboard_caption">टीप: तळाशी ऑनलाइन/ऑफलाइन स्थिती व शेवटचे अपडेट दिसते.</string>
+
+    <!-- 2. Milk Collection -->
+    <string name="helper_item_collection_title">२. दूध संकलन (Milk Collection)</string>
+    <string name="helper_item_collection_purpose">शेतकऱ्यांनी आणलेले रोजचे सकाळ व संध्याकाळचे गाय आणि म्हशीचे दूध, लिटर, Fat व SNF सह नोंदवण्यासाठी.</string>
+    <string name="helper_item_collection_s1">तारीख आणि सत्र (सकाळ किंवा संध्याकाळ) निवडा आणि + बटणावर टॅप करा.</string>
+    <string name="helper_item_collection_s2">ग्राहक निवडा, दूध प्रकार (गाय/म्हैस), लिटर, Fat आणि SNF प्रविष्ट करा.</string>
+    <string name="helper_item_collection_s3">सक्रिय दर पत्रकानुसार प्रति लिटर दर व एकूण रक्कम आपोआप मोजली जाते; नंतर सेव्ह करा.</string>
+    <string name="helper_item_collection_caption">दर तक्ता नसल्यास नोंद "दर प्रलंबित" मध्ये सुरक्षित राहते.</string>
+
+    <!-- 3. Producers / Customers -->
+    <string name="helper_item_producers_title">३. दूध उत्पादक (Producers / Customers)</string>
+    <string name="helper_item_producers_purpose">डेअरीला दूध घालणाऱ्या सर्व शेतकऱ्यांची नोंद, मोबाईल क्रमांक, गाव आणि दुधाचा प्रकार व्यवस्थापित करण्यासाठी.</string>
+    <string name="helper_item_producers_s1">+ बटणावरून उत्पादकाचे नाव, १० अंकी मोबाईल, गाव आणि दूध प्रकार (गाय/म्हैस/दोन्ही) भरा.</string>
+    <string name="helper_item_producers_s2">एकाच मोबाईल क्रमांकाची दुहेरी नोंद अॅप आपोआप थांबवते.</string>
+    <string name="helper_item_producers_s3">ग्राहक कार्डवर क्लिक करून कॉल, WhatsApp शेअर किंवा निष्क्रिय/सक्रिय करता येते.</string>
+    <string name="helper_item_producers_caption">जुना डेटा जपून ग्राहक सुरक्षितपणे निष्क्रिय करता येतो.</string>
+
+    <!-- 4. Rate Chart -->
+    <string name="helper_item_rates_title">४. Fat + SNF दर पत्रक (Rate Chart)</string>
+    <string name="helper_item_rates_purpose">गाय आणि म्हशीच्या दुधासाठी स्वतंत्र Fat आणि SNF नुसार प्रति लिटर दर ठरवण्यासाठी व लागू करण्यासाठी.</string>
+    <string name="helper_item_rates_s1">गाय किंवा म्हैस दरपत्रक निवडून लागू तारखेसह नवीन दर तक्ता तयार करा.</string>
+    <string name="helper_item_rates_s2">अचूक (Exact) किंवा स्लॅब (Slab Range) पद्धतीने Fat, SNF व दर (₹) जोडा.</string>
+    <string name="helper_item_rates_s3">तक्ता सक्रिय करा आणि "प्रलंबित नोंदी" मधून जुन्या विना-दर नोंदींची रक्कम मोजा.</string>
+    <string name="helper_item_rates_caption">वापरलेल्या जुन्या दर तक्त्यातील इतिहास सुरक्षित लॉक राहतो.</string>
+
+    <!-- 5. Ledger & Payments -->
+    <string name="helper_item_ledger_title">५. बिल व खातेवही (Ledger &amp; Payments)</string>
+    <string name="helper_item_ledger_purpose">प्रत्येक उत्पादकाची एकूण दूध रक्कम, दिलेले पेमेंट, अॅडव्हान्स वजावट आणि निव्वळ येणे-देणे बाकी पाहण्यासाठी.</string>
+    <string name="helper_item_ledger_s1">ग्राहकाचे नाव निवडून त्याचे संपूर्ण खातेवही कार्ड उघडा.</string>
+    <string name="helper_item_ledger_s2">"पेमेंट नोंदवा" वापरून रोख, UPI/PhonePe/GPay किंवा बँक ट्रान्सफरची नोंद करा.</string>
+    <string name="helper_item_ledger_s3">हवे असल्यास बिलातून अॅडव्हान्स रक्कम वजावट सेट करून पावती तयार करा.</string>
+    <string name="helper_item_ledger_caption">सर्व नोंदी अचूक गणितीय पद्धतीने सुरक्षित जतन होतात.</string>
+
+    <!-- 6. Advances -->
+    <string name="helper_item_advance_title">६. अॅडव्हान्स व्यवस्थापन (Advances)</string>
+    <string name="helper_item_advance_purpose">उत्पादकांना आगाऊ दिलेली उचल (Advance) नोंदवण्यासाठी आणि पगाराच्या/बिलाच्या वेळी शिल्लक हिशोब ठेवण्यासाठी.</string>
+    <string name="helper_item_advance_s1">"नवीन अॅडव्हान्स" वर क्लिक करून ग्राहक, रक्कम, दिनांक आणि देण्याची पद्धत निवडा.</string>
+    <string name="helper_item_advance_s2">प्रत्येक ग्राहकाची दिलेली रक्कम, कपात झालेली रक्कम आणि शिल्लक स्पष्ट दिसते.</string>
+    <string name="helper_item_advance_s3">पेमेंट करताना अॅडव्हान्स वजावट करता येते; मूळ नोंद डिलीट न करता सुरक्षित राहते.</string>
+    <string name="helper_item_advance_caption">उचल व वजावट यांची वेगळी स्वतंत्र नोंद ठेवली जाते.</string>
+
+    <!-- 7. Receipts & WhatsApp/SMS -->
+    <string name="helper_item_receipts_title">७. PDF पावती व WhatsApp/SMS शेअरिंग</string>
+    <string name="helper_item_receipts_purpose">दूध बिल, पेमेंट पावती आणि मासिक हिशोब पत्रक PDF स्वरूपात बनवून WhatsApp किंवा SMS द्वारे शेतकऱ्यांना पाठवण्यासाठी.</string>
+    <string name="helper_item_receipts_s1">डॅशबोर्डवरील "पावती इतिहास" किंवा "मासिक PDF पत्रक" पर्याय निवडा.</string>
+    <string name="helper_item_receipts_s2">ग्राहक व कालावधी निवडून PDF पावतीचे थेट पूर्वावलोकन (Preview) पहा.</string>
+    <string name="helper_item_receipts_s3">WhatsApp, SMS किंवा इतर शेअर बटणावरून पावती आणि संदेश थेट पाठवा.</string>
+    <string name="helper_item_receipts_caption">मराठी व इंग्लिश दोन्ही भाषांमध्ये व्यावसायिक PDF तयार होते.</string>
+
+    <!-- 8. Reports -->
+    <string name="helper_item_reports_title">८. रिपोर्ट आणि विश्लेषण (Reports)</string>
+    <string name="helper_item_reports_purpose">दैनिक, मासिक, वार्षिक, ग्राहकनिहाय, गाय/म्हैस, सकाळ/संध्याकाळ, थकीत आणि आर्थिक सारांश रिपोर्ट पाहण्यासाठी.</string>
+    <string name="helper_item_reports_s1">रिपोर्ट डॅशबोर्डमधून हवा असलेला रिपोर्ट प्रकार (उदा. मासिक किंवा ग्राहकनिहाय) निवडा.</string>
+    <string name="helper_item_reports_s2">दिनांक मर्यादा व फिल्टर लावून एकूण लिटर, सरासरी Fat/SNF आणि रक्कम तपासा.</string>
+    <string name="helper_item_reports_s3">"PDF एक्सपोर्ट" बटणाने कोणत्याही रिपोर्टची प्रिंट किंवा शेअर करण्यायोग्य PDF मिळवा.</string>
+    <string name="helper_item_reports_caption">सर्व रिपोर्ट स्थानिक डेटाबेसमधून ऑफलाइनही तयार होतात.</string>
+
+    <!-- 9. Backup & Restore -->
+    <string name="helper_item_backup_title">९. बॅकअप आणि रिस्टोअर (Backup &amp; Restore)</string>
+    <string name="helper_item_backup_purpose">तुमचा सर्व डेअरी डेटा एनक्रिप्ट करून फोनवर (Local), Google Drive वर किंवा Firebase क्लाउडवर सुरक्षित ठेवण्यासाठी.</string>
+    <string name="helper_item_backup_s1">"आता बॅकअप घ्या" दाबा किंवा Google Drive / Firebase खाते जोडून क्लाउड बॅकअप निवडा.</string>
+    <string name="helper_item_backup_s2">सर्व बॅकअप AES-256 ने पासवर्ड-संरक्षित राहतात जेणेकरून डेटा सुरक्षित राहील.</string>
+    <string name="helper_item_backup_s3">फोन बदलल्यास "बॅकअप रिस्टोअर" मधून जुना डेटा परत मिळवा किंवा ऑटो-बॅकअप वेळापत्रक लावा.</string>
+    <string name="helper_item_backup_caption">इंटरनेट नसतानाही स्थानिक एनक्रिप्टेड बॅकअप काम करतो.</string>
+
+    <!-- 10. Audit, Recycle Bin & Sync -->
+    <string name="helper_item_governance_title">१०. ऑडिट इतिहास, रिसायकल बिन व ऑफलाइन सिंक</string>
+    <string name="helper_item_governance_purpose">अॅपमधील प्रत्येक बदलाचा इतिहास तपासण्यासाठी, चुकून डिलीट झालेल्या नोंदी परत आणण्यासाठी आणि क्लाउड सिंक पाहण्यासाठी.</string>
+    <string name="helper_item_governance_s1">ऑडिट इतिहास: ग्राहक, संकलन, दर व पेमेंटमधील जुनी व नवीन किंमत वेळेसह पहा.</string>
+    <string name="helper_item_governance_s2">रिसायकल बिन: सॉफ्ट-डिलीट झालेली नोंद एका टॅपमध्ये सुरक्षितपणे रिस्टोअर करा.</string>
+    <string name="helper_item_governance_s3">ऑफलाइन सिंक: इंटरनेट येताच प्रलंबित नोंदी सिंक करा आणि आर्थिक नोंदींचे संरक्षण ठेवा.</string>
+    <string name="helper_item_governance_caption">महत्त्वाच्या आर्थिक नोंदी चुकीच्या ओव्हरराईटपासून सुरक्षित राहतात.</string>
+
+    <!-- 11. Settings & Security -->
+    <string name="helper_item_settings_title">११. सेटिंग्ज, भाषा व सुरक्षा (Settings)</string>
+    <string name="helper_item_settings_purpose">मराठी/English भाषा, लाईट/डार्क थीम, डेअरी प्रोफाइल, पासवर्ड बदलणे, ऑटो-लॉक आणि रिकव्हरी की व्यवस्थापनासाठी.</string>
+    <string name="helper_item_settings_s1">मुख्य डॅशबोर्डच्या वरच्या सेटिंग्ज (⚙️) चिन्हावरून सेटिंग्ज उघडा.</string>
+    <string name="helper_item_settings_s2">भाषा (मराठी / English) आणि थीम बदलताच संपूर्ण अॅप लगेच अपडेट होते.</string>
+    <string name="helper_item_settings_s3">निष्क्रियतेनंतर ऑटो-लॉक वेळ व पासवर्ड विसरल्यास लागणारी रिकव्हरी की येथून व्यवस्थापित करा.</string>
+    <string name="helper_item_settings_caption">फक्त नोंदणीकृत मालकासाठी पासवर्ड व Keystore सुरक्षा.</string>
 </resources>

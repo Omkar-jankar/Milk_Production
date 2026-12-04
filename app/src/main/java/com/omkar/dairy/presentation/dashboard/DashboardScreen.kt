@@ -1,6 +1,7 @@
 package com.omkar.dairy.presentation.dashboard
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CloudOff
@@ -72,7 +74,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -102,7 +106,8 @@ fun DashboardScreen(
     onOpenBackup: () -> Unit = {},
     onOpenAuditHistory: () -> Unit = {},
     onOpenRecycleBin: () -> Unit = {},
-    onOpenSyncStatus: () -> Unit = {}
+    onOpenSyncStatus: () -> Unit = {},
+    onOpenHelper: () -> Unit = {}
 ) {
     val contentState by viewModel.contentState.collectAsStateWithLifecycle()
     val overlayState by viewModel.overlayState.collectAsStateWithLifecycle()
@@ -152,11 +157,12 @@ fun DashboardScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        // A. Header: Logo, Dairy Name, Notifications, Settings
+                        // A. Header: Logo, Dairy Name, Notifications, Helper, Settings
                         item {
                             DashboardHeader(
                                 dairyProfile = state.dairyProfile,
                                 onNotificationClick = viewModel::openActivitySheet,
+                                onHelpClick = onOpenHelper,
                                 onSettingsClick = onOpenSettings
                             )
                         }
@@ -220,6 +226,13 @@ fun DashboardScreen(
                                     Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
+                        }
+
+                        // App Helper & Visual Guide Card on Main Dashboard
+                        item {
+                            AppHelperDashboardCard(
+                                onOpenHelper = onOpenHelper
+                            )
                         }
 
                         // Phase 6 Quick Access: Receipts, PDF Statements, WhatsApp & SMS Share
@@ -406,6 +419,7 @@ fun DashboardScreen(
 private fun DashboardHeader(
     dairyProfile: DairyProfile?,
     onNotificationClick: () -> Unit,
+    onHelpClick: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
     Surface(
@@ -440,6 +454,18 @@ private fun DashboardHeader(
                         imageVector = Icons.Rounded.NotificationsNone,
                         contentDescription = appString(R.string.cd_notifications),
                         tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                IconButton(
+                    onClick = onHelpClick,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("dashboard_help_header_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                        contentDescription = appString(R.string.cd_help_guide),
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
                 IconButton(
@@ -1104,6 +1130,80 @@ private fun Phase9GovernanceQuickCard(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = appString(R.string.p9_sync_status_title),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppHelperDashboardCard(
+    onOpenHelper: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        tonalElevation = 1.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dashboard_helper_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_helper_guide_banner),
+                    contentDescription = appString(R.string.cd_help_guide),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(58.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = appString(R.string.helper_dashboard_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = appString(R.string.helper_dashboard_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Button(
+                onClick = onOpenHelper,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("dashboard_open_helper_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = appString(R.string.helper_dashboard_btn),
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

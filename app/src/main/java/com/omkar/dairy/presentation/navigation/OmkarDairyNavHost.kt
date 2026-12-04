@@ -88,6 +88,8 @@ import com.omkar.dairy.presentation.reports.ReportsDashboardScreen
 import com.omkar.dairy.presentation.reports.SessionReportScreen
 import com.omkar.dairy.presentation.reports.YearlyReportScreen
 import com.omkar.dairy.domain.model.ReportCategory
+import com.omkar.dairy.presentation.helper.AppHelperScreen
+import com.omkar.dairy.presentation.helper.HelperTargetRoute
 import com.omkar.dairy.presentation.settings.SettingsScreen
 import com.omkar.dairy.presentation.settings.SettingsViewModel
 import com.omkar.dairy.presentation.splash.SplashScreen
@@ -176,6 +178,9 @@ object OmkarRoutes {
     const val AUDIT_HISTORY = "audit/history"
     const val RECYCLE_BIN = "recycle_bin"
     const val SYNC_STATUS = "sync/status"
+
+    // App Helper & Visual Guide
+    const val APP_HELPER = "helper/guide"
 
     fun loginRoute(lockedByInactivity: Boolean = false): String =
         "owner_login?locked=$lockedByInactivity"
@@ -563,6 +568,9 @@ fun OmkarDairyNavHost(
                 },
                 onOpenSyncStatus = {
                     navController.navigate(OmkarRoutes.SYNC_STATUS)
+                },
+                onOpenHelper = {
+                    navController.navigate(OmkarRoutes.APP_HELPER)
                 }
             )
         }
@@ -1410,6 +1418,31 @@ fun OmkarDairyNavHost(
                 viewModel = syncViewModel,
                 languageCode = settings.language.code,
                 onBack = { navController.popBackStack() }
+            )
+        }
+
+        // App Helper & Visual Guide Route
+        composable(OmkarRoutes.APP_HELPER) {
+            AppHelperScreen(
+                onBack = { navController.popBackStack() },
+                onOpenFeature = { target ->
+                    when (target) {
+                        HelperTargetRoute.NONE -> navController.popBackStack()
+                        HelperTargetRoute.COLLECTION -> navController.navigate(OmkarRoutes.COLLECTIONS_TODAY)
+                        HelperTargetRoute.PRODUCERS -> navController.navigate(OmkarRoutes.CUSTOMERS_LIST)
+                        HelperTargetRoute.RATE_CHART -> navController.navigate(OmkarRoutes.RATE_DASHBOARD)
+                        HelperTargetRoute.LEDGER -> navController.navigate(OmkarRoutes.LEDGER_LIST)
+                        HelperTargetRoute.ADVANCES -> navController.navigate(OmkarRoutes.advanceHistoryRoute(null))
+                        HelperTargetRoute.RECEIPTS -> {
+                            receiptViewModel.resetHistoryFilters()
+                            navController.navigate(OmkarRoutes.receiptHistoryRoute(null))
+                        }
+                        HelperTargetRoute.REPORTS -> navController.navigate(OmkarRoutes.REPORTS_DASHBOARD)
+                        HelperTargetRoute.BACKUP -> navController.navigate(OmkarRoutes.BACKUP_DASHBOARD)
+                        HelperTargetRoute.AUDIT_HISTORY -> navController.navigate(OmkarRoutes.AUDIT_HISTORY)
+                        HelperTargetRoute.SETTINGS -> navController.navigate(OmkarRoutes.SETTINGS)
+                    }
+                }
             )
         }
     }

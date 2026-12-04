@@ -160,6 +160,7 @@ class AuthViewModel(
 
     fun submitLogin() {
         val s = _loginState.value
+        if (s.isLoading) return
         val mobileErr = if (ValidationUseCases.validateMobileNumber(s.mobileNumber)) null else R.string.err_mobile_invalid
         val passErr = if (s.password.isNotEmpty()) null else R.string.err_invalid_credentials
 
