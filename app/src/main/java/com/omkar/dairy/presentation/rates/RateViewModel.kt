@@ -516,6 +516,107 @@ class RateViewModel(
         _actionState.update { it.copy(snackbarMessageRes = null, snackbarFormatArg = null, createdChartId = null) }
     }
 
+    // --- 2D Rate Matrix Actions ---
+
+    fun saveMatrixCell(
+        rateChartId: Long,
+        fat: BigDecimal,
+        snf: BigDecimal,
+        rateRaw: String
+    ) {
+        if (_actionState.value.isSubmitting) return
+        val parsedRate = RateValidation.parseDecimal(rateRaw)
+        if (parsedRate == null) {
+            _actionState.update { it.copy(errorMessageRes = R.string.err_rate_invalid_value) }
+            return
+        }
+        if (parsedRate <= BigDecimal.ZERO) {
+            _actionState.update { it.copy(errorMessageRes = R.string.err_rate_negative_or_zero) }
+            return
+        }
+        viewModelScope.launch {
+            _actionState.update { it.copy(isSubmitting = true, errorMessageRes = null) }
+            when (val res = rateRepository.upsertMatrixCell(rateChartId, fat, snf, parsedRate)) {
+                is RateResult.Success -> {
+                    _actionState.update {
+                        it.copy(isSubmitting = false, snackbarMessageRes = R.string.msg_rate_entry_saved)
+                    }
+                }
+                is RateResult.Failure -> {
+                    _actionState.update {
+                        it.copy(isSubmitting = false, errorMessageRes = mapRateError(res.error))
+                    }
+                }
+            }
+        }
+    }
+
+    fun generateRateMatrix(
+        rateChartId: Long,
+        baseRateRaw: String,
+        fatStartRaw: String,
+        fatEndRaw: String,
+        snfStartRaw: String,
+        snfEndRaw: String,
+        fatStepIncRaw: String,
+        snfStepIncRaw: String
+    ) {
+        if (_actionState.value.isSubmitting) return
+        val baseRate = RateValidation.parseDecimal(baseRateRaw)
+        val fatStart = RateValidation.parseDecimal(fatStartRaw)
+        val fatEnd = RateValidation.parseDecimal(fatEndRaw)
+        val snfStart = RateValidation.parseDecimal(snfStartRaw)
+        val snfEnd = RateValidation.parseDecimal(snfEndRaw)
+        val fatStepInc = RateValidation.parseDecimal(fatStepIncRaw) ?: BigDecimal.ZERO
+        val snfStepInc = RateValidation.parseDecimal(snfStepIncRaw) ?: BigDecimal.ZERO
+
+        val validationErr = when {
+            baseRate == null -> R.string.err_rate_invalid_value
+            baseRate <= BigDecimal.ZERO -> R.string.err_rate_negative_or_zero
+            fatStart == null || fatEnd == null -> R.string.err_rate_invalid_fat
+            fatStart < BigDecimal.ZERO || fatEnd < BigDecimal.ZERO -> R.string.err_rate_negative_fat
+            fatStart > fatEnd -> R.string.err_rate_invalid_fat_range
+            snfStart == null || snfEnd == null -> R.string.err_rate_invalid_snf
+            snfStart < BigDecimal.ZERO || snfEnd < BigDecimal.ZERO -> R.string.err_rate_negative_snf
+            snfStart > snfEnd -> R.string.err_rate_invalid_snf_range
+            else -> null
+        }
+        if (validationErr != null) {
+            _actionState.update { it.copy(errorMessageRes = validationErr) }
+            return
+        }
+
+        viewModelScope.launch {
+            _actionState.update { it.copy(isSubmitting = true, errorMessageRes = null) }
+            val res = rateRepository.generateRateMatrix(
+                rateChartId = rateChartId,
+                fatStart = fatStart!!,
+                fatEnd = fatEnd!!,
+                snfStart = snfStart!!,
+                snfEnd = snfEnd!!,
+                baseRate = baseRate!!,
+                fatStepInc = fatStepInc,
+                snfStepInc = snfStepInc
+            )
+            when (res) {
+                is RateResult.Success -> {
+                    _actionState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            snackbarMessageRes = R.string.msg_rate_matrix_saved,
+                            snackbarFormatArg = res.data
+                        )
+                    }
+                }
+                is RateResult.Failure -> {
+                    _actionState.update {
+                        it.copy(isSubmitting = false, errorMessageRes = mapRateError(res.error))
+                    }
+                }
+            }
+        }
+    }
+
     // --- Rate Entry Form ---
 
     fun prepareAddEntry(rateChartId: Long) {

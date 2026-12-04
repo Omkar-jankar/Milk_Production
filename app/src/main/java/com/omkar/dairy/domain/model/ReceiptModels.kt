@@ -92,6 +92,82 @@ data class MonthlyCustomerStatementData(
     val generatedAtMillis: Long
 )
 
+enum class TenDayCycle {
+    CYCLE_1_TO_10,
+    CYCLE_11_TO_20,
+    CYCLE_21_TO_END,
+    FULL_MONTH
+}
+
+data class TenDaySessionMetrics(
+    val liters: Double,
+    val avgFat: Double,
+    val avgSnf: Double,
+    val ratePerLiter: BigDecimal?,
+    val amount: BigDecimal,
+    val hasPendingRate: Boolean
+)
+
+data class TenDayDailyMilkRow(
+    val dateIso: String,
+    val dayLabel: String,
+    val milkType: MilkType,
+    val morning: TenDaySessionMetrics?,
+    val evening: TenDaySessionMetrics?
+)
+
+data class TenDayTotals(
+    val morningLiters: Double,
+    val morningAvgFat: Double,
+    val morningAvgSnf: Double,
+    val morningAvgRate: BigDecimal?,
+    val morningAmount: BigDecimal,
+    val eveningLiters: Double,
+    val eveningAvgFat: Double,
+    val eveningAvgSnf: Double,
+    val eveningAvgRate: BigDecimal?,
+    val eveningAmount: BigDecimal,
+    val combinedLiters: Double,
+    val combinedAvgFat: Double,
+    val combinedAvgSnf: Double,
+    val combinedAvgRate: BigDecimal?,
+    val combinedAmount: BigDecimal
+)
+
+enum class TenDayDeductionKind {
+    PAYMENTS_OTHER,
+    FEED,
+    ADVANCE
+}
+
+data class TenDayDeductionRow(
+    val kind: TenDayDeductionKind,
+    val previousBalance: BigDecimal,
+    val deducted: BigDecimal,
+    val remainingBalance: BigDecimal,
+    val currentAdditions: BigDecimal
+)
+
+data class TenDayMilkSlipData(
+    val billNumber: String,
+    val dairyProfile: DairyProfile?,
+    val customer: Customer,
+    val startDate: String,
+    val endDate: String,
+    val dailyRows: List<TenDayDailyMilkRow>,
+    val totals: TenDayTotals,
+    val pendingRateCount: Int,
+    val feedTransactions: List<LedgerTransaction>,
+    val deductionRows: List<TenDayDeductionRow>,
+    val openingPayableBalance: BigDecimal,
+    val periodMilkAmount: BigDecimal,
+    val totalDeductions: BigDecimal,
+    val periodNetPayable: BigDecimal,
+    val closingOutstandingPayable: BigDecimal,
+    val remainingAdvanceBalance: BigDecimal,
+    val generatedAtMillis: Long
+)
+
 data class ShareMessageDraft(
     val channel: ShareChannel,
     val customerId: Long,

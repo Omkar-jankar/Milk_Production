@@ -113,7 +113,8 @@ fun DashboardScreen(
     onOpenAuditHistory: () -> Unit = {},
     onOpenRecycleBin: () -> Unit = {},
     onOpenSyncStatus: () -> Unit = {},
-    onOpenHelper: () -> Unit = {}
+    onOpenHelper: () -> Unit = {},
+    onOpenTenDaySlip: () -> Unit = {}
 ) {
     val contentState by viewModel.contentState.collectAsStateWithLifecycle()
     val overlayState by viewModel.overlayState.collectAsStateWithLifecycle()
@@ -257,7 +258,8 @@ fun DashboardScreen(
                         item {
                             Phase6ReceiptsQuickCard(
                                 onOpenReceiptHistory = onOpenReceiptHistory,
-                                onOpenMonthlyStatementPdf = onOpenMonthlyStatementPdf
+                                onOpenMonthlyStatementPdf = onOpenMonthlyStatementPdf,
+                                onOpenTenDaySlip = onOpenTenDaySlip
                             )
                         }
 
@@ -979,7 +981,8 @@ private fun DashboardFooterCard(
 @Composable
 private fun Phase6ReceiptsQuickCard(
     onOpenReceiptHistory: () -> Unit,
-    onOpenMonthlyStatementPdf: () -> Unit
+    onOpenMonthlyStatementPdf: () -> Unit,
+    onOpenTenDaySlip: () -> Unit = {}
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -1052,6 +1055,26 @@ private fun Phase6ReceiptsQuickCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+            Button(
+                onClick = onOpenTenDaySlip,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("dashboard_ten_day_slip_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ReceiptLong,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = appString(R.string.action_ten_day_salary_slip),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

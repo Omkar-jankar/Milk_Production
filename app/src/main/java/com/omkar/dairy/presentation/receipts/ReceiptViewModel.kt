@@ -17,6 +17,8 @@ import com.omkar.dairy.domain.model.ReceiptResult
 import com.omkar.dairy.domain.model.ReceiptType
 import com.omkar.dairy.domain.model.ShareChannel
 import com.omkar.dairy.domain.model.ShareMessageDraft
+import com.omkar.dairy.domain.model.TenDayCycle
+import com.omkar.dairy.domain.model.TenDayMilkSlipData
 import com.omkar.dairy.domain.repository.CustomerRepository
 import com.omkar.dairy.domain.repository.ReceiptRepository
 import com.omkar.dairy.domain.repository.SettingsRepository
@@ -82,6 +84,53 @@ data class MonthlyStatementUiState(
     val isLoading: Boolean = false
 )
 
+data class TenDaySlipUiState(
+    val selectedCustomerId: Long? = null,
+    val month: Int = Calendar.getInstance().get(Calendar.MONTH) + 1,
+    val year: Int = Calendar.getInstance().get(Calendar.YEAR),
+    val cycle: TenDayCycle = currentDefaultTenDayCycle(),
+    val startDate: String = computeCycleDates(
+        Calendar.getInstance().get(Calendar.YEAR),
+        Calendar.getInstance().get(Calendar.MONTH) + 1,
+        currentDefaultTenDayCycle()
+    ).first,
+    val endDate: String = computeCycleDates(
+        Calendar.getInstance().get(Calendar.YEAR),
+        Calendar.getInstance().get(Calendar.MONTH) + 1,
+        currentDefaultTenDayCycle()
+    ).second,
+    val data: TenDayMilkSlipData? = null,
+    val generatedReceipt: ReceiptRecord? = null,
+    val isLoading: Boolean = false
+)
+
+fun currentDefaultTenDayCycle(): TenDayCycle {
+    val day = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
+    return when {
+        day <= 10 -> TenDayCycle.CYCLE_1_TO_10
+        day <= 20 -> TenDayCycle.CYCLE_11_TO_20
+        else -> TenDayCycle.CYCLE_21_TO_END
+    }
+}
+
+fun computeCycleDates(year: Int, month: Int, cycle: TenDayCycle): Pair<String, String> {
+    val cal = Calendar.getInstance().apply {
+        set(Calendar.YEAR, year)
+        set(Calendar.MONTH, (month - 1).coerceIn(0, 11))
+        set(Calendar.DAY_OF_MONTH, 1)
+    }
+    val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+    val (startDay, endDay) = when (cycle) {
+        TenDayCycle.CYCLE_1_TO_10 -> 1 to 10.coerceAtMost(maxDay)
+        TenDayCycle.CYCLE_11_TO_20 -> 11 to 20.coerceAtMost(maxDay)
+        TenDayCycle.CYCLE_21_TO_END -> 21 to maxDay
+        TenDayCycle.FULL_MONTH -> 1 to maxDay
+    }
+    val startIso = String.format(Locale.US, "%04d-%02d-%02d", year, month, startDay)
+    val endIso = String.format(Locale.US, "%04d-%02d-%02d", year, month, endDay)
+    return startIso to endIso
+}
+
 class ReceiptViewModel(
     private val receiptRepository: ReceiptRepository,
     private val customerRepository: CustomerRepository,
@@ -136,6 +185,9 @@ class ReceiptViewModel(
 
     private val _monthlyState = MutableStateFlow(MonthlyStatementUiState())
     val monthlyState: StateFlow<MonthlyStatementUiState> = _monthlyState.asStateFlow()
+
+    private val _tenDaySlipState = MutableStateFlow(TenDaySlipUiState())
+    val tenDaySlipState: StateFlow<TenDaySlipUiState> = _tenDaySlipState.asStateFlow()
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
@@ -471,6 +523,84 @@ class ReceiptViewModel(
             val data = receiptRepository.getMonthlyStatementData(customerId, month, year)
             _monthlyState.update {
                 it.copy(data = data, isLoading = false)
+            }
+        }
+    }
+
+    fun selectTenDayCustomerAndPeriod(
+        customerId: Long?,
+        month: Int,
+        year: Int,
+        cycle: TenDayCycle
+    ) {
+        val (startIso, endIso) = computeCycleDates(year, month, cycle)
+        _tenDaySlipState.update {
+            it.copy(
+                selectedCustomerId = customerId,
+                month = month,
+                year = year,
+                cycle = cycle,
+                startDate = startIso,
+                endDate = endIso,
+                generatedReceipt = null
+            )
+        }
+        if (customerId != null) {
+            loadTenDaySlip(customerId, startIso, endIso)
+        }
+    }
+
+    fun loadTenDaySlip(customerId: Long, startDate: String, endDate: String) {
+        viewModelScope.launch {
+            _tenDaySlipState.update {
+                it.copy(
+                    selectedCustomerId = customerId,
+                    startDate = startDate,
+                    endDate = endDate,
+                    isLoading = true
+                )
+            }
+            val data = receiptRepository.getTenDayMilkSlipData(customerId, startDate, endDate)
+            _tenDaySlipState.update {
+                it.copy(data = data, isLoading = false)
+            }
+        }
+    }
+
+    fun ensureTenDaySlipPdf(onReady: (ReceiptRecord) -> Unit) {
+        val current = _tenDaySlipState.value
+        val custId = current.selectedCustomerId ?: return
+        val cached = current.generatedReceipt
+        if (cached != null &&
+            cached.customerId == custId &&
+            cached.periodStartDate == current.startDate &&
+            cached.periodEndDate == current.endDate &&
+            cached.fileUri?.let { File(it).exists() } == true
+        ) {
+            onReady(cached)
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            val lang = settingsRepository.observeSettings().first().language
+            when (
+                val res = receiptRepository.generateTenDayMilkSlipReceipt(
+                    customerId = custId,
+                    startDate = current.startDate,
+                    endDate = current.endDate,
+                    language = lang
+                )
+            ) {
+                is ReceiptResult.Success -> {
+                    _isBusy.value = false
+                    _tenDaySlipState.update { it.copy(generatedReceipt = res.data) }
+                    onReady(res.data)
+                }
+
+                is ReceiptResult.Failure -> {
+                    _isBusy.value = false
+                    _errorRes.value = res.error.toStringRes()
+                }
             }
         }
     }

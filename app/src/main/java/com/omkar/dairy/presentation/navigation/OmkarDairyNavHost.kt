@@ -72,6 +72,7 @@ import com.omkar.dairy.presentation.receipts.MonthlyStatementGeneratorScreen
 import com.omkar.dairy.presentation.receipts.PdfPreviewScreen
 import com.omkar.dairy.presentation.receipts.ReceiptHistoryScreen
 import com.omkar.dairy.presentation.receipts.ReceiptViewModel
+import com.omkar.dairy.presentation.receipts.TenDaySalarySlipScreen
 import com.omkar.dairy.presentation.recyclebin.RecycleBinScreen
 import com.omkar.dairy.presentation.recyclebin.RecycleBinViewModel
 import com.omkar.dairy.presentation.reports.AdvanceReportScreen
@@ -151,6 +152,7 @@ object OmkarRoutes {
     const val PDF_PREVIEW = "receipts/pdf/{receiptId}"
     const val MESSAGE_SHARE_PREVIEW = "receipts/share_preview"
     const val MONTHLY_STATEMENT_GENERATOR = "receipts/monthly?customerId={customerId}"
+    const val TEN_DAY_SALARY_SLIP = "receipts/ten_day_slip?customerId={customerId}"
 
     // Phase 7: Reports & Analytics
     const val REPORTS_DASHBOARD = "reports/dashboard"
@@ -214,6 +216,8 @@ object OmkarRoutes {
     fun pdfPreviewRoute(receiptId: Long): String = "receipts/pdf/$receiptId"
     fun monthlyStatementRoute(customerId: Long? = null): String =
         "receipts/monthly?customerId=${customerId ?: -1L}"
+    fun tenDaySalarySlipRoute(customerId: Long? = null): String =
+        "receipts/ten_day_slip?customerId=${customerId ?: -1L}"
 }
 
 @Composable
@@ -240,6 +244,8 @@ fun OmkarDairyNavHost(
     val scope = rememberCoroutineScope()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    val activeDairyProfile by container.dairyProfileRepository.observeDairyProfile()
+        .collectAsStateWithLifecycle(initialValue = null)
 
     val customerViewModel: CustomerViewModel = viewModel(
         factory = CustomerViewModel.Factory(container.customerRepository)
@@ -349,6 +355,7 @@ fun OmkarDairyNavHost(
         OmkarRoutes.PDF_PREVIEW,
         OmkarRoutes.MESSAGE_SHARE_PREVIEW,
         OmkarRoutes.MONTHLY_STATEMENT_GENERATOR,
+        OmkarRoutes.TEN_DAY_SALARY_SLIP,
         OmkarRoutes.REPORTS_DASHBOARD,
         OmkarRoutes.REPORT_DAILY,
         OmkarRoutes.REPORT_MONTHLY,
@@ -571,6 +578,9 @@ fun OmkarDairyNavHost(
                 },
                 onOpenHelper = {
                     navController.navigate(OmkarRoutes.APP_HELPER)
+                },
+                onOpenTenDaySlip = {
+                    navController.navigate(OmkarRoutes.tenDaySalarySlipRoute(null))
                 }
             )
         }
@@ -844,7 +854,8 @@ fun OmkarDairyNavHost(
                 onBack = { navController.popBackStack() },
                 onAddEntry = { chartId -> navController.navigate(OmkarRoutes.rateEntryAddRoute(chartId)) },
                 onEditEntry = { entryId -> navController.navigate(OmkarRoutes.rateEntryEditRoute(entryId)) },
-                onOpenHistory = { navController.navigate(OmkarRoutes.RATE_HISTORY) }
+                onOpenHistory = { navController.navigate(OmkarRoutes.RATE_HISTORY) },
+                dairyName = activeDairyProfile?.dairyName
             )
         }
 
@@ -855,7 +866,8 @@ fun OmkarDairyNavHost(
                 onBack = { navController.popBackStack() },
                 onAddEntry = { chartId -> navController.navigate(OmkarRoutes.rateEntryAddRoute(chartId)) },
                 onEditEntry = { entryId -> navController.navigate(OmkarRoutes.rateEntryEditRoute(entryId)) },
-                onOpenHistory = { navController.navigate(OmkarRoutes.RATE_HISTORY) }
+                onOpenHistory = { navController.navigate(OmkarRoutes.RATE_HISTORY) },
+                dairyName = activeDairyProfile?.dairyName
             )
         }
 
@@ -1010,6 +1022,9 @@ fun OmkarDairyNavHost(
                     receiptViewModel.prepareAdvanceShareDraft(advId) {
                         navController.navigate(OmkarRoutes.MESSAGE_SHARE_PREVIEW)
                     }
+                },
+                onOpenTenDaySlip = { id ->
+                    navController.navigate(OmkarRoutes.tenDaySalarySlipRoute(id))
                 }
             )
         }
@@ -1222,6 +1237,24 @@ fun OmkarDairyNavHost(
                 onOpenSharePreview = {
                     navController.navigate(OmkarRoutes.MESSAGE_SHARE_PREVIEW)
                 }
+            )
+        }
+
+        composable(
+            route = OmkarRoutes.TEN_DAY_SALARY_SLIP,
+            arguments = listOf(
+                navArgument("customerId") {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                }
+            )
+        ) { entry ->
+            val rawId = entry.arguments?.getLong("customerId") ?: -1L
+            TenDaySalarySlipScreen(
+                viewModel = receiptViewModel,
+                initialCustomerId = rawId.takeIf { it > 0L },
+                dairyName = activeDairyProfile?.dairyName,
+                onBack = { navController.popBackStack() }
             )
         }
 

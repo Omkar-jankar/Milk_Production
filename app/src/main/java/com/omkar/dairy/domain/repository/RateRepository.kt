@@ -13,6 +13,7 @@ import com.omkar.dairy.domain.model.RateResult
 import com.omkar.dairy.domain.model.RecalculationPreviewItem
 import com.omkar.dairy.domain.rate.RateLookupResult
 import kotlinx.coroutines.flow.Flow
+import java.math.BigDecimal
 
 interface RateRepository {
     fun observeChartSummaries(): Flow<List<RateChartSummary>>
@@ -82,6 +83,24 @@ interface RateRepository {
         remarks: String?,
         status: RateEntryStatus
     ): RateResult<RateEntry>
+
+    suspend fun upsertMatrixCell(
+        rateChartId: Long,
+        fat: BigDecimal,
+        snf: BigDecimal,
+        ratePerLiter: BigDecimal
+    ): RateResult<RateEntry>
+
+    suspend fun generateRateMatrix(
+        rateChartId: Long,
+        fatStart: BigDecimal,
+        fatEnd: BigDecimal,
+        snfStart: BigDecimal,
+        snfEnd: BigDecimal,
+        baseRate: BigDecimal,
+        fatStepInc: BigDecimal,
+        snfStepInc: BigDecimal
+    ): RateResult<Int>
 
     suspend fun previewLookup(
         milkType: MilkType,

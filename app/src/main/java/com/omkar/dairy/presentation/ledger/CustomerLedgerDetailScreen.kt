@@ -97,7 +97,8 @@ fun CustomerLedgerDetailScreen(
     onOpenPaymentPdf: (Long) -> Unit = {},
     onSharePayment: (Long) -> Unit = {},
     onOpenAdvancePdf: (Long) -> Unit = {},
-    onShareAdvance: (Long) -> Unit = {}
+    onShareAdvance: (Long) -> Unit = {},
+    onOpenTenDaySlip: (Long) -> Unit = {}
 ) {
     val summaryFlow = remember(customerId) { viewModel.observeCustomerSummary(customerId) }
     val txFlow = remember(customerId) { viewModel.observeCustomerTransactions(customerId) }
@@ -420,6 +421,17 @@ fun CustomerLedgerDetailScreen(
                                 Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.size(6.dp))
                                 Text(appString(R.string.action_share_summary))
+                            }
+                            Button(
+                                onClick = { onOpenTenDaySlip(customerId) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("detail_ten_day_slip_button")
+                            ) {
+                                Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.size(6.dp))
+                                Text(appString(R.string.action_ten_day_salary_slip))
                             }
                         }
                     }

@@ -31,6 +31,12 @@ import com.omkar.dairy.domain.model.ReceiptStatus
 import com.omkar.dairy.domain.model.ReceiptType
 import com.omkar.dairy.domain.model.ShareChannel
 import com.omkar.dairy.domain.model.ShareMessageDraft
+import com.omkar.dairy.domain.model.TenDayDailyMilkRow
+import com.omkar.dairy.domain.model.TenDayDeductionKind
+import com.omkar.dairy.domain.model.TenDayDeductionRow
+import com.omkar.dairy.domain.model.TenDayMilkSlipData
+import com.omkar.dairy.domain.model.TenDaySessionMetrics
+import com.omkar.dairy.domain.model.TenDayTotals
 import com.omkar.dairy.domain.rate.CollectionMoneyCalculator
 import com.omkar.dairy.domain.repository.ReceiptRepository
 import com.omkar.dairy.domain.usecase.LedgerValidation
@@ -284,6 +290,265 @@ class ReceiptRepositoryImpl(
             collections = monthColl,
             transactions = monthTxRows,
             generatedAtMillis = System.currentTimeMillis()
+        )
+    }
+
+    override suspend fun getTenDayMilkSlipData(
+        customerId: Long,
+        startDate: String,
+        endDate: String
+    ): TenDayMilkSlipData? = withContext(Dispatchers.IO) {
+        if (!DateTimeFormatterUtil.isValidIsoDate(startDate) ||
+            !DateTimeFormatterUtil.isValidIsoDate(endDate) ||
+            startDate > endDate
+        ) {
+            return@withContext null
+        }
+
+        val custEntity = customerDao.getCustomerById(customerId) ?: return@withContext null
+        val customer = custEntity.toLedgerCustomerDomain()
+
+        val allColl = collectionDao.observeCollectionsForCustomer(customerId).first()
+            .map { it.toLedgerCollectionDomain() }
+        val periodColl = allColl
+            .filter { it.collectionDate in startDate..endDate }
+            .sortedWith(
+                compareBy<com.omkar.dairy.domain.model.MilkCollection> { it.collectionDate }
+                    .thenBy { it.milkType.name }
+                    .thenBy { it.session.name }
+            )
+
+        val groupedByDateAndType = periodColl.groupBy { it.collectionDate to it.milkType }
+        val dailyRows = groupedByDateAndType.entries.map { (key, entries) ->
+            val (dateIso, mType) = key
+            val dayLabel = dateIso.substringAfterLast("-", dateIso).trimStart('0').ifEmpty { "0" }
+            val morningList = entries.filter { it.session == CollectionSession.MORNING }
+            val eveningList = entries.filter { it.session == CollectionSession.EVENING }
+            TenDayDailyMilkRow(
+                dateIso = dateIso,
+                dayLabel = dayLabel,
+                milkType = mType,
+                morning = summarizeSessionMetrics(morningList),
+                evening = summarizeSessionMetrics(eveningList)
+            )
+        }
+
+        val morningAll = periodColl.filter { it.session == CollectionSession.MORNING }
+        val eveningAll = periodColl.filter { it.session == CollectionSession.EVENING }
+        val morningSummary = summarizeSessionMetrics(morningAll)
+        val eveningSummary = summarizeSessionMetrics(eveningAll)
+        val combinedSummary = summarizeSessionMetrics(periodColl)
+
+        val totals = TenDayTotals(
+            morningLiters = morningSummary?.liters ?: 0.0,
+            morningAvgFat = morningSummary?.avgFat ?: 0.0,
+            morningAvgSnf = morningSummary?.avgSnf ?: 0.0,
+            morningAvgRate = morningSummary?.ratePerLiter,
+            morningAmount = morningSummary?.amount ?: LedgerValidation.ZERO,
+            eveningLiters = eveningSummary?.liters ?: 0.0,
+            eveningAvgFat = eveningSummary?.avgFat ?: 0.0,
+            eveningAvgSnf = eveningSummary?.avgSnf ?: 0.0,
+            eveningAvgRate = eveningSummary?.ratePerLiter,
+            eveningAmount = eveningSummary?.amount ?: LedgerValidation.ZERO,
+            combinedLiters = combinedSummary?.liters ?: 0.0,
+            combinedAvgFat = combinedSummary?.avgFat ?: 0.0,
+            combinedAvgSnf = combinedSummary?.avgSnf ?: 0.0,
+            combinedAvgRate = combinedSummary?.ratePerLiter,
+            combinedAmount = combinedSummary?.amount ?: LedgerValidation.ZERO
+        )
+
+        val pendingRateCount = periodColl.count {
+            it.rateStatus != RateStatus.CALCULATED || it.totalAmount == null
+        }
+
+        val allTx = ledgerDao.getTransactionsForCustomer(customerId).map { it.toDomain() }
+        val allAdv = advanceDao.observeAdvancesForCustomer(customerId).first()
+            .map { it.toDomain(customer.customerName, customer.customerCode) }
+        val fullSummary = LedgerValidation.computeFinancialSummary(customer, allTx, allAdv, allColl)
+        val runningAll = LedgerValidation.computeRunningBalances(allTx)
+
+        val openingPayableBalance = runningAll
+            .lastOrNull { it.transaction.transactionDate < startDate }
+            ?.runningPayableBalance ?: LedgerValidation.ZERO
+        val closingPayableBalance = runningAll
+            .lastOrNull { it.transaction.transactionDate <= endDate }
+            ?.runningPayableBalance ?: openingPayableBalance
+
+        val periodTx = runningAll
+            .map { it.transaction }
+            .filter { it.transactionDate in startDate..endDate && it.status != LedgerTransactionStatus.REVERSED }
+
+        var paymentsInPeriod = LedgerValidation.ZERO
+        var manualDebitsInPeriod = LedgerValidation.ZERO
+        var manualCreditsInPeriod = LedgerValidation.ZERO
+        var feedAdjustedInPeriod = LedgerValidation.ZERO
+        var advAdjustedInPeriod = LedgerValidation.ZERO
+        var advReturnedInPeriod = LedgerValidation.ZERO
+        val feedTransactions = mutableListOf<com.omkar.dairy.domain.model.LedgerTransaction>()
+
+        for (tx in periodTx) {
+            when (tx.transactionType) {
+                LedgerTransactionType.PAYMENT -> {
+                    paymentsInPeriod = paymentsInPeriod.add(tx.debitAmount)
+                }
+                LedgerTransactionType.MANUAL_DEBIT_ADJUSTMENT -> {
+                    manualDebitsInPeriod = manualDebitsInPeriod.add(tx.debitAmount)
+                }
+                LedgerTransactionType.MANUAL_CREDIT_ADJUSTMENT -> {
+                    manualCreditsInPeriod = manualCreditsInPeriod.add(tx.creditAmount)
+                }
+                LedgerTransactionType.ANIMAL_FEED_DUES -> {
+                    feedTransactions.add(tx)
+                }
+                LedgerTransactionType.ANIMAL_FEED_ADJUSTMENT -> {
+                    feedAdjustedInPeriod = feedAdjustedInPeriod.add(tx.debitAmount)
+                    feedTransactions.add(tx)
+                }
+                LedgerTransactionType.ADVANCE_ADJUSTMENT -> {
+                    advAdjustedInPeriod = advAdjustedInPeriod.add(tx.debitAmount)
+                }
+                LedgerTransactionType.ADVANCE_REPAYMENT -> {
+                    advReturnedInPeriod = advReturnedInPeriod.add(tx.creditAmount)
+                }
+                else -> Unit
+            }
+        }
+
+        val feedDuesBeforeEnd = allTx
+            .filter {
+                it.status != LedgerTransactionStatus.REVERSED &&
+                    it.transactionDate <= endDate &&
+                    it.transactionType == LedgerTransactionType.ANIMAL_FEED_DUES
+            }
+            .fold(LedgerValidation.ZERO) { acc, t -> acc.add(t.debitAmount) }
+        val feedAdjBeforeStart = allTx
+            .filter {
+                it.status != LedgerTransactionStatus.REVERSED &&
+                    it.transactionDate < startDate &&
+                    it.transactionType == LedgerTransactionType.ANIMAL_FEED_ADJUSTMENT
+            }
+            .fold(LedgerValidation.ZERO) { acc, t -> acc.add(t.debitAmount) }
+        val feedOpeningDue = feedDuesBeforeEnd.subtract(feedAdjBeforeStart).max(LedgerValidation.ZERO)
+        val feedRemaining = feedOpeningDue.subtract(feedAdjustedInPeriod).max(LedgerValidation.ZERO)
+
+        val reversedAdvIds = allTx.filter {
+            it.transactionType == LedgerTransactionType.ADVANCE_GIVEN &&
+                it.status == LedgerTransactionStatus.REVERSED &&
+                it.sourceId != null
+        }.mapNotNull { it.sourceId }.toSet()
+
+        val advGivenInPeriod = allAdv
+            .filter { it.advanceDate in startDate..endDate && it.advanceId !in reversedAdvIds }
+            .fold(LedgerValidation.ZERO) { acc, adv -> acc.add(adv.originalAmount) }
+            .setScale(2, RoundingMode.HALF_UP)
+        val advBeforeStart = runningAll
+            .lastOrNull { it.transaction.transactionDate < startDate }
+            ?.runningAdvanceBalance ?: LedgerValidation.ZERO
+        val advDeducted = advAdjustedInPeriod.add(advReturnedInPeriod).setScale(2, RoundingMode.HALF_UP)
+        val advRemainingAtEnd = runningAll
+            .lastOrNull { it.transaction.transactionDate <= endDate }
+            ?.runningAdvanceBalance ?: fullSummary.remainingAdvanceBalance
+
+        val paymentsOtherDeducted = paymentsInPeriod.add(manualDebitsInPeriod).setScale(2, RoundingMode.HALF_UP)
+        val totalDeductions = paymentsOtherDeducted
+            .add(feedAdjustedInPeriod)
+            .add(advAdjustedInPeriod)
+            .setScale(2, RoundingMode.HALF_UP)
+
+        val periodMilkAmount = totals.combinedAmount.setScale(2, RoundingMode.HALF_UP)
+        val periodNetPayable = periodMilkAmount.subtract(totalDeductions).setScale(2, RoundingMode.HALF_UP)
+
+        val deductionRows = listOf(
+            TenDayDeductionRow(
+                kind = TenDayDeductionKind.PAYMENTS_OTHER,
+                previousBalance = openingPayableBalance.setScale(2, RoundingMode.HALF_UP),
+                deducted = paymentsOtherDeducted,
+                remainingBalance = closingPayableBalance.setScale(2, RoundingMode.HALF_UP),
+                currentAdditions = manualCreditsInPeriod.setScale(2, RoundingMode.HALF_UP)
+            ),
+            TenDayDeductionRow(
+                kind = TenDayDeductionKind.FEED,
+                previousBalance = feedOpeningDue.setScale(2, RoundingMode.HALF_UP),
+                deducted = feedAdjustedInPeriod.setScale(2, RoundingMode.HALF_UP),
+                remainingBalance = feedRemaining.setScale(2, RoundingMode.HALF_UP),
+                currentAdditions = LedgerValidation.ZERO
+            ),
+            TenDayDeductionRow(
+                kind = TenDayDeductionKind.ADVANCE,
+                previousBalance = advBeforeStart.setScale(2, RoundingMode.HALF_UP),
+                deducted = advDeducted,
+                remainingBalance = advRemainingAtEnd.setScale(2, RoundingMode.HALF_UP),
+                currentAdditions = advGivenInPeriod
+            )
+        )
+
+        val existingReceipt = receiptDao.observeReceiptsForCustomer(customerId).first()
+            .firstOrNull {
+                it.periodStartDate == startDate &&
+                    it.periodEndDate == endDate &&
+                    it.fileName.startsWith("TenDaySlip_")
+            }
+        val billNo = existingReceipt?.receiptNumber
+            ?: "${customer.customerCode}-${endDate.replace("-", "").takeLast(4)}"
+
+        val dairyProfile = dairyProfileDao.getDairyProfile()?.toDomain()
+
+        TenDayMilkSlipData(
+            billNumber = billNo,
+            dairyProfile = dairyProfile,
+            customer = customer,
+            startDate = startDate,
+            endDate = endDate,
+            dailyRows = dailyRows,
+            totals = totals,
+            pendingRateCount = pendingRateCount,
+            feedTransactions = feedTransactions,
+            deductionRows = deductionRows,
+            openingPayableBalance = openingPayableBalance.setScale(2, RoundingMode.HALF_UP),
+            periodMilkAmount = periodMilkAmount,
+            totalDeductions = totalDeductions,
+            periodNetPayable = periodNetPayable,
+            closingOutstandingPayable = closingPayableBalance.setScale(2, RoundingMode.HALF_UP),
+            remainingAdvanceBalance = fullSummary.remainingAdvanceBalance.setScale(2, RoundingMode.HALF_UP),
+            generatedAtMillis = System.currentTimeMillis()
+        )
+    }
+
+    private fun summarizeSessionMetrics(
+        entries: List<com.omkar.dairy.domain.model.MilkCollection>
+    ): TenDaySessionMetrics? {
+        if (entries.isEmpty()) return null
+        val totalLiters = entries.sumOf { it.liters }
+        val avgFat = if (totalLiters > 0.0) {
+            entries.sumOf { it.fat * it.liters } / totalLiters
+        } else {
+            entries.map { it.fat }.average()
+        }
+        val avgSnf = if (totalLiters > 0.0) {
+            entries.sumOf { it.snf * it.liters } / totalLiters
+        } else {
+            entries.map { it.snf }.average()
+        }
+        val confirmedList = entries.filter { it.rateStatus == RateStatus.CALCULATED && it.totalAmount != null }
+        val confirmedAmount = confirmedList
+            .mapNotNull { it.totalAmount }
+            .fold(LedgerValidation.ZERO) { acc, v -> acc.add(v) }
+            .setScale(2, RoundingMode.HALF_UP)
+        val confirmedLiters = confirmedList.sumOf { it.liters }
+        val avgRate = when {
+            confirmedList.size == 1 -> confirmedList.first().ratePerLiter?.setScale(2, RoundingMode.HALF_UP)
+            confirmedLiters > 0.0 && confirmedAmount > BigDecimal.ZERO ->
+                confirmedAmount.divide(BigDecimal.valueOf(confirmedLiters), 2, RoundingMode.HALF_UP)
+            else -> null
+        }
+        val hasPending = entries.any { it.rateStatus != RateStatus.CALCULATED || it.ratePerLiter == null }
+        return TenDaySessionMetrics(
+            liters = totalLiters,
+            avgFat = avgFat,
+            avgSnf = avgSnf,
+            ratePerLiter = avgRate,
+            amount = confirmedAmount,
+            hasPendingRate = hasPending
         )
     }
 
@@ -778,6 +1043,86 @@ class ReceiptRepositoryImpl(
         }
     }
 
+    override suspend fun generateTenDayMilkSlipReceipt(
+        customerId: Long,
+        startDate: String,
+        endDate: String,
+        language: AppLanguage
+    ): ReceiptResult<ReceiptRecord> = withContext(Dispatchers.IO) {
+        val slip = getTenDayMilkSlipData(customerId, startDate, endDate)
+            ?: return@withContext ReceiptResult.Failure(ReceiptError.CUSTOMER_NOT_FOUND)
+        val customer = slip.customer
+
+        try {
+            val result = database.withTransaction {
+                val now = System.currentTimeMillis()
+                val receiptNumber = allocateNextReceiptNumberLocked(ReceiptType.CUSTOMER_LEDGER_STATEMENT, now)
+                val dateToken = "${startDate}_${endDate}_${receiptNumber}"
+                val fileName = PdfGenerator.buildSafeFileName(
+                    prefix = "TenDaySlip",
+                    customerCode = customer.customerCode,
+                    dateToken = dateToken
+                )
+                val targetFile = PdfGenerator.resolveReceiptFile(appContext, fileName)
+                val slipWithNo = slip.copy(billNumber = receiptNumber)
+
+                val generated = pdfGenerator.generateTenDayMilkSlipPdf(
+                    file = targetFile,
+                    receiptNumber = receiptNumber,
+                    slip = slipWithNo,
+                    language = language
+                )
+                if (!generated || !targetFile.exists() || targetFile.length() <= 0L) {
+                    runCatching { targetFile.delete() }
+                    return@withTransaction ReceiptResult.Failure(ReceiptError.PDF_GENERATION_FAILED)
+                }
+
+                persistReceiptNumberSequenceLocked(ReceiptType.CUSTOMER_LEDGER_STATEMENT, receiptNumber, now)
+                val newEntity = ReceiptEntity(
+                    receiptNumber = receiptNumber,
+                    receiptType = ReceiptType.CUSTOMER_LEDGER_STATEMENT.name,
+                    customerId = customer.customerId,
+                    sourceTransactionId = null,
+                    periodStartDate = startDate,
+                    periodEndDate = endDate,
+                    amountText = slip.periodNetPayable.toPlainString(),
+                    rateStatusSnapshot = if (slip.pendingRateCount > 0) RateStatus.PENDING.name else RateStatus.CALCULATED.name,
+                    generatedAt = now,
+                    fileName = fileName,
+                    fileUri = targetFile.absolutePath,
+                    status = ReceiptStatus.GENERATED.name,
+                    recordVersion = 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = SyncQueueEnqueuer.newSyncUuid("RCPT")
+                )
+                val id = receiptDao.insert(newEntity)
+                val savedEntity = newEntity.copy(receiptId = id)
+                SyncQueueEnqueuer.enqueueReceipt(database, savedEntity, "CREATE", now)
+
+                logAuditLocked(
+                    customerId = customer.customerId,
+                    customerCode = customer.customerCode,
+                    receiptId = savedEntity.receiptId,
+                    receiptNumber = receiptNumber,
+                    action = "PDF_GENERATED",
+                    oldValue = null,
+                    newValue = "$receiptNumber (10-Day Milk Bill $startDate..$endDate) -> $fileName",
+                    remarks = "Milk ₹${slip.periodMilkAmount.toPlainString()} | Net Payable ₹${slip.periodNetPayable.toPlainString()}",
+                    now = now
+                )
+                ReceiptResult.Success(
+                    savedEntity.toDomain(customer.customerCode, customer.customerName, customer.mobileNumber)
+                )
+            }
+            if (result is ReceiptResult.Success) {
+                SyncScheduler.enqueueImmediateSync(appContext)
+            }
+            result
+        } catch (_: Throwable) {
+            ReceiptResult.Failure(ReceiptError.DATABASE_ERROR)
+        }
+    }
+
     override suspend fun regenerateReceipt(
         receiptId: Long,
         language: AppLanguage
@@ -819,6 +1164,65 @@ class ReceiptRepositoryImpl(
         existing: ReceiptEntity,
         language: AppLanguage
     ): ReceiptResult<ReceiptRecord> {
+        if (existing.fileName.startsWith("TenDaySlip_") &&
+            existing.periodStartDate != null &&
+            existing.periodEndDate != null
+        ) {
+            val slip = getTenDayMilkSlipData(
+                existing.customerId,
+                existing.periodStartDate,
+                existing.periodEndDate
+            ) ?: return ReceiptResult.Failure(ReceiptError.CUSTOMER_NOT_FOUND)
+            val customer = slip.customer
+            return try {
+                val result = database.withTransaction {
+                    val now = System.currentTimeMillis()
+                    val targetFile = PdfGenerator.resolveReceiptFile(appContext, existing.fileName)
+                    val generated = pdfGenerator.generateTenDayMilkSlipPdf(
+                        file = targetFile,
+                        receiptNumber = existing.receiptNumber,
+                        slip = slip.copy(billNumber = existing.receiptNumber),
+                        language = language
+                    )
+                    if (!generated || !targetFile.exists() || targetFile.length() <= 0L) {
+                        return@withTransaction ReceiptResult.Failure(ReceiptError.PDF_GENERATION_FAILED)
+                    }
+                    val updated = existing.copy(
+                        amountText = slip.periodNetPayable.toPlainString(),
+                        rateStatusSnapshot = if (slip.pendingRateCount > 0) RateStatus.PENDING.name else RateStatus.CALCULATED.name,
+                        generatedAt = now,
+                        fileUri = targetFile.absolutePath,
+                        status = ReceiptStatus.REGENERATED.name,
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = existing.syncUuid.ifBlank { "RCPT_${existing.receiptId}" }
+                    )
+                    receiptDao.update(updated)
+                    SyncQueueEnqueuer.enqueueReceipt(database, updated, "UPDATE", now)
+                    logAuditLocked(
+                        customerId = customer.customerId,
+                        customerCode = customer.customerCode,
+                        receiptId = updated.receiptId,
+                        receiptNumber = existing.receiptNumber,
+                        action = "RECEIPT_REGENERATED",
+                        oldValue = existing.receiptNumber,
+                        newValue = "${existing.receiptNumber} (TenDaySlip) -> ${existing.fileName}",
+                        remarks = "10-Day milk slip regenerated from live records",
+                        now = now
+                    )
+                    ReceiptResult.Success(
+                        updated.toDomain(customer.customerCode, customer.customerName, customer.mobileNumber)
+                    )
+                }
+                if (result is ReceiptResult.Success) {
+                    SyncScheduler.enqueueImmediateSync(appContext)
+                }
+                result
+            } catch (_: Throwable) {
+                ReceiptResult.Failure(ReceiptError.DATABASE_ERROR)
+            }
+        }
+
         val statement = ledgerRepository.getCustomerStatementData(
             existing.customerId,
             existing.periodStartDate,

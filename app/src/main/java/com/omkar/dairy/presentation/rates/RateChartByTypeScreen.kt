@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -28,13 +30,16 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,6 +48,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -79,10 +86,25 @@ import com.example.R
 import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.model.RateChart
 import com.omkar.dairy.domain.model.RateChartStatus
+import com.omkar.dairy.domain.model.RateEntry
 import com.omkar.dairy.presentation.components.InfoBannerCard
 import com.omkar.dairy.presentation.components.appString
 import com.omkar.dairy.presentation.theme.OmkarColors
 import com.omkar.dairy.utils.DateTimeFormatterUtil
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+private enum class RateChartDisplayMode {
+    MATRIX,
+    LIST
+}
+
+private data class SelectedMatrixCellTarget(
+    val rateChartId: Long,
+    val fat: BigDecimal,
+    val snf: BigDecimal,
+    val existing: RateEntry?
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,7 +114,8 @@ fun RateChartByTypeScreen(
     onBack: () -> Unit,
     onAddEntry: (Long) -> Unit,
     onEditEntry: (Long) -> Unit,
-    onOpenHistory: () -> Unit
+    onOpenHistory: () -> Unit,
+    dairyName: String? = null
 ) {
     LaunchedEffect(milkType) {
         viewModel.setBrowserMilkType(milkType)
@@ -111,6 +134,12 @@ fun RateChartByTypeScreen(
     var softDeleteReason by remember { mutableStateOf("") }
     var softDeleteReasonError by remember { mutableStateOf(false) }
 
+    var displayMode by remember { mutableStateOf(RateChartDisplayMode.MATRIX) }
+    var showMatrixGeneratorForChartId by remember { mutableStateOf<Long?>(null) }
+    var cellEditTarget by remember { mutableStateOf<SelectedMatrixCellTarget?>(null) }
+    var lockedPromptChart by remember { mutableStateOf<RateChart?>(null) }
+    val matrixHScroll = rememberScrollState()
+
     val snackMsg = actionState.snackbarMessageRes?.let { resId ->
         val arg = actionState.snackbarFormatArg
         if (arg != null) appString(resId, arg) else appString(resId)
@@ -122,7 +151,8 @@ fun RateChartByTypeScreen(
         }
     }
 
-    val titleRes = if (milkType == MilkType.COW) {
+    val activeMilkType = state.milkType
+    val titleRes = if (activeMilkType == MilkType.COW) {
         R.string.rate_cow_chart_title
     } else {
         R.string.rate_buffalo_chart_title
@@ -131,7 +161,24 @@ fun RateChartByTypeScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(appString(titleRes)) },
+                title = {
+                    Column {
+                        Text(
+                            text = appString(titleRes),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        dairyName?.takeIf { it.isNotBlank() }?.let { dName ->
+                            Text(
+                                text = dName,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                },
                 navigationIcon = {
                     IconButton(
                         onClick = onBack,
@@ -186,18 +233,84 @@ fun RateChartByTypeScreen(
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
+            val matrixData = remember(state.selectedEntries) {
+                buildRateMatrixData(state.selectedEntries)
+            }
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 640.dp)
-                    .testTag("rate_chart_type_screen_${milkType.name}"),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 92.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .widthIn(max = 720.dp)
+                    .testTag("rate_chart_type_screen_${activeMilkType.name}"),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 92.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Cow / Buffalo pill switcher matching screenshot
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val isCow = activeMilkType == MilkType.COW
+                        FilterChip(
+                            selected = isCow,
+                            onClick = { viewModel.setBrowserMilkType(MilkType.COW) },
+                            label = {
+                                Text(
+                                    text = appString(R.string.milk_type_cow),
+                                    fontWeight = if (isCow) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.WaterDrop,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = OmkarColors.CowCardBg,
+                                selectedLabelColor = OmkarColors.CowAccent,
+                                selectedLeadingIconColor = OmkarColors.CowAccent
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("rate_toggle_cow")
+                        )
+                        FilterChip(
+                            selected = !isCow,
+                            onClick = { viewModel.setBrowserMilkType(MilkType.BUFFALO) },
+                            label = {
+                                Text(
+                                    text = appString(R.string.milk_type_buffalo),
+                                    fontWeight = if (!isCow) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.WaterDrop,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = OmkarColors.BuffaloCardBg,
+                                selectedLabelColor = OmkarColors.BuffaloAccent,
+                                selectedLeadingIconColor = OmkarColors.BuffaloAccent
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("rate_toggle_buffalo")
+                        )
+                    }
+                }
+
                 if (actionState.errorMessageRes != null &&
                     !showCreateChartDialog &&
                     showEditDraftDialog == null &&
-                    showNewVersionDialog == null
+                    showNewVersionDialog == null &&
+                    showMatrixGeneratorForChartId == null &&
+                    cellEditTarget == null
                 ) {
                     item {
                         InfoBannerCard(
@@ -252,7 +365,10 @@ fun RateChartByTypeScreen(
                         }
                     }
                 } else {
-                    // Horizontal switcher of charts for this MilkType
+                    val selectedSummary = state.charts.firstOrNull { it.chart.rateChartId == state.selectedChartId }
+                    val selectedChart = state.selectedChart
+
+                    // Horizontal switcher of chart versions for active MilkType
                     item {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -271,7 +387,7 @@ fun RateChartByTypeScreen(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(14.dp))
-                                        .clickable { viewModel.selectChart(milkType, chart.rateChartId) }
+                                        .clickable { viewModel.selectChart(activeMilkType, chart.rateChartId) }
                                         .testTag("select_chart_chip_${chart.rateChartId}")
                                 ) {
                                     Column(
@@ -303,9 +419,184 @@ fun RateChartByTypeScreen(
                         }
                     }
 
-                    val selectedSummary = state.charts.firstOrNull { it.chart.rateChartId == state.selectedChartId }
-                    val selectedChart = state.selectedChart
                     if (selectedChart != null && selectedSummary != null) {
+                        // Header strip matching "Cow rate chart RS 26.30" + [Edit]
+                        item {
+                            val baseRateLabel = (matrixData.minBaseRate ?: BigDecimal.ZERO)
+                                .setScale(2, RoundingMode.HALF_UP)
+                                .toPlainString()
+                            val headerLabel = if (activeMilkType == MilkType.COW) {
+                                appString(R.string.rate_matrix_base_label_cow, baseRateLabel)
+                            } else {
+                                appString(R.string.rate_matrix_base_label_buffalo, baseRateLabel)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = headerLabel,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        if (selectedChart.canEditEntriesInPlace) {
+                                            viewModel.consumeActionError()
+                                            showMatrixGeneratorForChartId = selectedChart.rateChartId
+                                        } else {
+                                            lockedPromptChart = selectedChart
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("rate_matrix_edit_button")
+                                ) {
+                                    Text(
+                                        text = appString(R.string.rate_matrix_edit_btn),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+
+                        // Matrix Table / List View toggle
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    selected = displayMode == RateChartDisplayMode.MATRIX,
+                                    onClick = { displayMode = RateChartDisplayMode.MATRIX },
+                                    label = { Text(appString(R.string.rate_matrix_view_tab)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.GridOn,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("rate_view_mode_matrix")
+                                )
+                                FilterChip(
+                                    selected = displayMode == RateChartDisplayMode.LIST,
+                                    onClick = { displayMode = RateChartDisplayMode.LIST },
+                                    label = { Text(appString(R.string.rate_list_view_tab)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ViewList,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("rate_view_mode_list")
+                                )
+                            }
+                        }
+
+                        if (displayMode == RateChartDisplayMode.MATRIX) {
+                            if (matrixData.fatValues.isNotEmpty() && matrixData.snfValues.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = appString(R.string.rate_matrix_edit_cell_hint),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                item {
+                                    FatSnfMatrixHeaderRow(
+                                        snfValues = matrixData.snfValues,
+                                        horizontalScrollState = matrixHScroll
+                                    )
+                                }
+                                itemsIndexed(
+                                    items = matrixData.fatValues,
+                                    key = { _, fat -> "fat_${fat.toPlainString()}" }
+                                ) { rowIdx, fat ->
+                                    FatSnfMatrixDataRow(
+                                        fat = fat,
+                                        rowIndex = rowIdx,
+                                        snfValues = matrixData.snfValues,
+                                        cellMap = matrixData.cellMap,
+                                        horizontalScrollState = matrixHScroll,
+                                        onCellClick = { cellFat, cellSnf, existing ->
+                                            if (selectedChart.canEditEntriesInPlace) {
+                                                viewModel.consumeActionError()
+                                                cellEditTarget = SelectedMatrixCellTarget(
+                                                    rateChartId = selectedChart.rateChartId,
+                                                    fat = cellFat,
+                                                    snf = cellSnf,
+                                                    existing = existing
+                                                )
+                                            } else {
+                                                lockedPromptChart = selectedChart
+                                            }
+                                        }
+                                    )
+                                }
+                            } else {
+                                item {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(20.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.GridOn,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = appString(R.string.rate_entries_empty_title),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = appString(R.string.rate_entries_empty_desc),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Button(
+                                                onClick = {
+                                                    if (selectedChart.canEditEntriesInPlace) {
+                                                        viewModel.consumeActionError()
+                                                        showMatrixGeneratorForChartId = selectedChart.rateChartId
+                                                    } else {
+                                                        lockedPromptChart = selectedChart
+                                                    }
+                                                },
+                                                modifier = Modifier.testTag("empty_generate_matrix_button")
+                                            ) {
+                                                Icon(Icons.Rounded.GridOn, contentDescription = null)
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(appString(R.string.rate_matrix_generate_btn))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Chart Management Card (Activate / New Version / Details / Add Slab Entry)
                         item {
                             SelectedChartManagementCard(
                                 chart = selectedChart,
@@ -336,88 +627,90 @@ fun RateChartByTypeScreen(
                             }
                         }
 
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${appString(R.string.section_rate_entries_list)} (${state.selectedEntries.size})",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
+                        if (displayMode == RateChartDisplayMode.LIST) {
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${appString(R.string.section_rate_entries_list)} (${state.selectedEntries.size})",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
+                            item {
+                                OutlinedTextField(
+                                    value = state.searchQuery,
+                                    onValueChange = viewModel::onTypeSearchChanged,
+                                    placeholder = { Text(appString(R.string.rate_search_hint)) },
+                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                    trailingIcon = {
+                                        if (state.searchQuery.isNotEmpty()) {
+                                            IconButton(onClick = { viewModel.onTypeSearchChanged("") }) {
+                                                Icon(Icons.Rounded.Clear, contentDescription = appString(R.string.cd_clear_search))
+                                            }
+                                        }
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("rate_entries_search_input")
                                 )
                             }
-                        }
 
-                        item {
-                            OutlinedTextField(
-                                value = state.searchQuery,
-                                onValueChange = viewModel::onTypeSearchChanged,
-                                placeholder = { Text(appString(R.string.rate_search_hint)) },
-                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                                trailingIcon = {
-                                    if (state.searchQuery.isNotEmpty()) {
-                                        IconButton(onClick = { viewModel.onTypeSearchChanged("") }) {
-                                            Icon(Icons.Rounded.Clear, contentDescription = appString(R.string.cd_clear_search))
-                                        }
-                                    }
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("rate_entries_search_input")
-                            )
-                        }
-
-                        if (state.selectedEntries.isEmpty()) {
-                            item {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(20.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            if (state.selectedEntries.isEmpty()) {
+                                item {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Info,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                        Text(
-                                            text = appString(R.string.rate_entries_empty_title),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = appString(R.string.rate_entries_empty_desc),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        if (selectedChart.canEditEntriesInPlace) {
-                                            Button(
-                                                onClick = { onAddEntry(selectedChart.rateChartId) },
-                                                modifier = Modifier.testTag("empty_add_rate_entry_button")
-                                            ) {
-                                                Icon(Icons.Rounded.Add, contentDescription = null)
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(appString(R.string.action_add_rate_entry))
+                                        Column(
+                                            modifier = Modifier.padding(20.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Info,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = appString(R.string.rate_entries_empty_title),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = appString(R.string.rate_entries_empty_desc),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            if (selectedChart.canEditEntriesInPlace) {
+                                                Button(
+                                                    onClick = { onAddEntry(selectedChart.rateChartId) },
+                                                    modifier = Modifier.testTag("empty_add_rate_entry_button")
+                                                ) {
+                                                    Icon(Icons.Rounded.Add, contentDescription = null)
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(appString(R.string.action_add_rate_entry))
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            }
-                        } else {
-                            items(state.selectedEntries, key = { it.rateEntryId }) { entry ->
-                                RateEntryRowCard(
-                                    entry = entry,
-                                    canEdit = selectedChart.canEditEntriesInPlace,
-                                    onEditClick = { onEditEntry(entry.rateEntryId) }
-                                )
+                            } else {
+                                items(state.selectedEntries, key = { it.rateEntryId }) { entry ->
+                                    RateEntryRowCard(
+                                        entry = entry,
+                                        canEdit = selectedChart.canEditEntriesInPlace,
+                                        onEditClick = { onEditEntry(entry.rateEntryId) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -426,9 +719,75 @@ fun RateChartByTypeScreen(
         }
     }
 
+    cellEditTarget?.let { target ->
+        MatrixCellEditDialog(
+            fat = target.fat,
+            snf = target.snf,
+            initialRate = target.existing?.ratePerLiter,
+            isSubmitting = actionState.isSubmitting,
+            errorText = actionState.errorMessageRes?.let { appString(it) },
+            onDismiss = {
+                viewModel.consumeActionError()
+                cellEditTarget = null
+            },
+            onSave = { rateRaw ->
+                viewModel.saveMatrixCell(
+                    rateChartId = target.rateChartId,
+                    fat = target.fat,
+                    snf = target.snf,
+                    rateRaw = rateRaw
+                )
+            }
+        )
+        LaunchedEffect(actionState.snackbarMessageRes) {
+            if (actionState.snackbarMessageRes == R.string.msg_rate_entry_saved) {
+                cellEditTarget = null
+            }
+        }
+    }
+
+    showMatrixGeneratorForChartId?.let { targetChartId ->
+        MatrixGeneratorDialog(
+            milkType = activeMilkType,
+            isSubmitting = actionState.isSubmitting,
+            errorText = actionState.errorMessageRes?.let { appString(it) },
+            onDismiss = {
+                viewModel.consumeActionError()
+                showMatrixGeneratorForChartId = null
+            },
+            onGenerate = { baseRate, fStart, fEnd, sStart, sEnd, fInc, sInc ->
+                viewModel.generateRateMatrix(
+                    rateChartId = targetChartId,
+                    baseRateRaw = baseRate,
+                    fatStartRaw = fStart,
+                    fatEndRaw = fEnd,
+                    snfStartRaw = sStart,
+                    snfEndRaw = sEnd,
+                    fatStepIncRaw = fInc,
+                    snfStepIncRaw = sInc
+                )
+            }
+        )
+        LaunchedEffect(actionState.snackbarMessageRes) {
+            if (actionState.snackbarMessageRes == R.string.msg_rate_matrix_saved) {
+                showMatrixGeneratorForChartId = null
+            }
+        }
+    }
+
+    lockedPromptChart?.let { lockedChart ->
+        LockedChartEditPromptDialog(
+            onDismiss = { lockedPromptChart = null },
+            onCreateEditableVersion = {
+                lockedPromptChart = null
+                showNewVersionDialog = lockedChart
+            }
+        )
+    }
+
     if (showCreateChartDialog) {
         CreateRateChartDialog(
-            initialMilkType = milkType,
+            initialMilkType = activeMilkType,
             lockMilkType = true,
             isSubmitting = actionState.isSubmitting,
             errorText = actionState.errorMessageRes?.let { appString(it) },

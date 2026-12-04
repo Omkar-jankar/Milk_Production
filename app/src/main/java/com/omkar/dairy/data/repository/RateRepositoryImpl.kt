@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -973,6 +974,320 @@ class RateRepositoryImpl(
                 SyncQueueEnqueuer.enqueueRateEntry(database, updated, "UPDATE", now)
                 SyncQueueEnqueuer.enqueueAuditHistory(database, audit, now)
                 RateResult.Success(updated.toDomain())
+            }
+            if (result is RateResult.Success) SyncScheduler.enqueueImmediateSync(context)
+            result
+        } catch (e: Exception) {
+            RateResult.Failure(RateError.DATABASE_ERROR)
+        }
+    }
+
+    override suspend fun upsertMatrixCell(
+        rateChartId: Long,
+        fat: BigDecimal,
+        snf: BigDecimal,
+        ratePerLiter: BigDecimal
+    ): RateResult<RateEntry> = withContext(Dispatchers.IO) {
+        if (fat < BigDecimal.ZERO) return@withContext RateResult.Failure(RateError.NEGATIVE_FAT)
+        if (snf < BigDecimal.ZERO) return@withContext RateResult.Failure(RateError.NEGATIVE_SNF)
+        if (ratePerLiter <= BigDecimal.ZERO) return@withContext RateResult.Failure(RateError.NEGATIVE_OR_ZERO_RATE)
+
+        val cleanFat = fat.setScale(1, RoundingMode.HALF_UP)
+        val cleanSnf = snf.setScale(1, RoundingMode.HALF_UP)
+        val rateScaled = ratePerLiter.setScale(2, RoundingMode.HALF_UP)
+
+        try {
+            val result = database.withTransaction {
+                val chart = rateChartDao.getChartById(rateChartId)
+                    ?: return@withTransaction RateResult.Failure(RateError.CHART_NOT_FOUND)
+                if (chart.isDeleted) {
+                    return@withTransaction RateResult.Failure(RateError.CHART_NOT_FOUND)
+                }
+                if (isChartImmutable(chart)) {
+                    return@withTransaction RateResult.Failure(RateError.CHART_LOCKED_REQUIRES_NEW_VERSION)
+                }
+
+                val now = System.currentTimeMillis()
+                val actor = currentActorName()
+                val existingEntities = rateEntryDao.getEntriesByChartId(rateChartId)
+                val existingDomains = existingEntities.map { it.toDomain() }
+
+                val matchedEntity = existingEntities.firstOrNull { entity ->
+                    entity.entryMode == RateEntryMode.EXACT.name &&
+                        RateValidation.parseDecimal(entity.fatValue.orEmpty())?.compareTo(cleanFat) == 0 &&
+                        RateValidation.parseDecimal(entity.snfValue.orEmpty())?.compareTo(cleanSnf) == 0
+                }
+
+                if (matchedEntity != null) {
+                    val updated = matchedEntity.copy(
+                        fatValue = cleanFat.stripTrailingZeros().toPlainString(),
+                        snfValue = cleanSnf.stripTrailingZeros().toPlainString(),
+                        ratePerLiter = rateScaled.toPlainString(),
+                        status = RateEntryStatus.ACTIVE.name,
+                        updatedBy = actor,
+                        updatedAt = now,
+                        recordVersion = matchedEntity.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = matchedEntity.syncUuid.ifBlank { "RENTRY_${matchedEntity.rateEntryId}" }
+                    )
+                    val conflict = RateValidation.findEntryConflict(updated.toDomain(), existingDomains)
+                    if (conflict != null) {
+                        return@withTransaction RateResult.Failure(conflict)
+                    }
+                    rateEntryDao.updateEntry(updated)
+                    markLocalUpdateLocked(now)
+                    rateAuditDao.insertAudit(
+                        RateAuditEntity(
+                            rateChartId = rateChartId,
+                            rateEntryId = updated.rateEntryId,
+                            milkType = chart.milkType,
+                            action = "RATE_ENTRY_EDITED",
+                            actorName = actor,
+                            oldValue = formatEntryAuditSummary(matchedEntity),
+                            newValue = formatEntryAuditSummary(updated),
+                            remarks = "Matrix cell updated",
+                            createdAt = now
+                        )
+                    )
+                    SyncQueueEnqueuer.enqueueRateEntry(database, updated, "UPDATE", now)
+                    RateResult.Success(updated.toDomain())
+                } else {
+                    val newEntity = RateEntryEntity(
+                        rateChartId = rateChartId,
+                        milkType = chart.milkType,
+                        entryMode = RateEntryMode.EXACT.name,
+                        fatValue = cleanFat.stripTrailingZeros().toPlainString(),
+                        snfValue = cleanSnf.stripTrailingZeros().toPlainString(),
+                        fatMin = null,
+                        fatMax = null,
+                        snfMin = null,
+                        snfMax = null,
+                        ratePerLiter = rateScaled.toPlainString(),
+                        effectiveFrom = chart.effectiveFrom,
+                        remarks = null,
+                        status = RateEntryStatus.ACTIVE.name,
+                        createdBy = actor,
+                        updatedBy = actor,
+                        createdAt = now,
+                        updatedAt = now,
+                        recordVersion = 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = SyncQueueEnqueuer.newSyncUuid("RENTRY")
+                    )
+                    val conflict = RateValidation.findEntryConflict(newEntity.toDomain(), existingDomains)
+                    if (conflict != null) {
+                        return@withTransaction RateResult.Failure(conflict)
+                    }
+                    val id = rateEntryDao.insertEntry(newEntity)
+                    val saved = newEntity.copy(rateEntryId = id)
+                    markLocalUpdateLocked(now)
+                    rateAuditDao.insertAudit(
+                        RateAuditEntity(
+                            rateChartId = rateChartId,
+                            rateEntryId = id,
+                            milkType = chart.milkType,
+                            action = "RATE_ENTRY_ADDED",
+                            actorName = actor,
+                            oldValue = null,
+                            newValue = formatEntryAuditSummary(saved),
+                            remarks = "Matrix cell added",
+                            createdAt = now
+                        )
+                    )
+                    SyncQueueEnqueuer.enqueueRateEntry(database, saved, "CREATE", now)
+                    RateResult.Success(saved.toDomain())
+                }
+            }
+            if (result is RateResult.Success) SyncScheduler.enqueueImmediateSync(context)
+            result
+        } catch (e: Exception) {
+            RateResult.Failure(RateError.DATABASE_ERROR)
+        }
+    }
+
+    override suspend fun generateRateMatrix(
+        rateChartId: Long,
+        fatStart: BigDecimal,
+        fatEnd: BigDecimal,
+        snfStart: BigDecimal,
+        snfEnd: BigDecimal,
+        baseRate: BigDecimal,
+        fatStepInc: BigDecimal,
+        snfStepInc: BigDecimal
+    ): RateResult<Int> = withContext(Dispatchers.IO) {
+        val fStart = fatStart.setScale(1, RoundingMode.HALF_UP)
+        val fEnd = fatEnd.setScale(1, RoundingMode.HALF_UP)
+        val sStart = snfStart.setScale(1, RoundingMode.HALF_UP)
+        val sEnd = snfEnd.setScale(1, RoundingMode.HALF_UP)
+
+        if (fStart < BigDecimal.ZERO || fEnd < BigDecimal.ZERO) return@withContext RateResult.Failure(RateError.NEGATIVE_FAT)
+        if (fStart > fEnd) return@withContext RateResult.Failure(RateError.INVALID_FAT_RANGE)
+        if (sStart < BigDecimal.ZERO || sEnd < BigDecimal.ZERO) return@withContext RateResult.Failure(RateError.NEGATIVE_SNF)
+        if (sStart > sEnd) return@withContext RateResult.Failure(RateError.INVALID_SNF_RANGE)
+        if (baseRate <= BigDecimal.ZERO) return@withContext RateResult.Failure(RateError.NEGATIVE_OR_ZERO_RATE)
+
+        val step = BigDecimal("0.1")
+        val fatValues = generateSequence(fStart) { cur ->
+            val next = cur.add(step)
+            if (next.compareTo(fEnd) <= 0) next else null
+        }.toList()
+        val snfValues = generateSequence(sStart) { cur ->
+            val next = cur.add(step)
+            if (next.compareTo(sEnd) <= 0) next else null
+        }.toList()
+
+        if (fatValues.isEmpty()) return@withContext RateResult.Failure(RateError.INVALID_FAT_RANGE)
+        if (snfValues.isEmpty()) return@withContext RateResult.Failure(RateError.INVALID_SNF_RANGE)
+        if (fatValues.size * snfValues.size > 1500) {
+            return@withContext RateResult.Failure(RateError.INVALID_FAT_RANGE)
+        }
+
+        try {
+            val result = database.withTransaction {
+                val chart = rateChartDao.getChartById(rateChartId)
+                    ?: return@withTransaction RateResult.Failure(RateError.CHART_NOT_FOUND)
+                if (chart.isDeleted) {
+                    return@withTransaction RateResult.Failure(RateError.CHART_NOT_FOUND)
+                }
+                if (isChartImmutable(chart)) {
+                    return@withTransaction RateResult.Failure(RateError.CHART_LOCKED_REQUIRES_NEW_VERSION)
+                }
+
+                val now = System.currentTimeMillis()
+                val actor = currentActorName()
+                val existingEntities = rateEntryDao.getEntriesByChartId(rateChartId)
+                val activeSlabs = existingEntities
+                    .map { it.toDomain() }
+                    .filter { it.entryMode == RateEntryMode.SLAB && it.status == RateEntryStatus.ACTIVE }
+
+                val existingExactMap = existingEntities
+                    .filter { it.entryMode == RateEntryMode.EXACT.name }
+                    .mapNotNull { entity ->
+                        val f = RateValidation.parseDecimal(entity.fatValue.orEmpty())?.setScale(1, RoundingMode.HALF_UP)
+                        val s = RateValidation.parseDecimal(entity.snfValue.orEmpty())?.setScale(1, RoundingMode.HALF_UP)
+                        if (f != null && s != null) (f to s) to entity else null
+                    }
+                    .toMap()
+
+                val toInsert = mutableListOf<RateEntryEntity>()
+                val toUpdate = mutableListOf<RateEntryEntity>()
+
+                fatValues.forEachIndexed { fIdx, fat ->
+                    snfValues.forEachIndexed { sIdx, snf ->
+                        val rate = baseRate
+                            .add(fatStepInc.multiply(BigDecimal(fIdx)))
+                            .add(snfStepInc.multiply(BigDecimal(sIdx)))
+                            .setScale(2, RoundingMode.HALF_UP)
+
+                        if (rate <= BigDecimal.ZERO) {
+                            return@withTransaction RateResult.Failure(RateError.NEGATIVE_OR_ZERO_RATE)
+                        }
+
+                        val dummyExact = RateEntry(
+                            rateEntryId = 0L,
+                            rateChartId = rateChartId,
+                            milkType = MilkType.fromCode(chart.milkType),
+                            entryMode = RateEntryMode.EXACT,
+                            fatValue = fat,
+                            snfValue = snf,
+                            fatMin = null,
+                            fatMax = null,
+                            snfMin = null,
+                            snfMax = null,
+                            ratePerLiter = rate,
+                            effectiveFrom = chart.effectiveFrom,
+                            remarks = null,
+                            status = RateEntryStatus.ACTIVE,
+                            createdBy = actor,
+                            updatedBy = actor,
+                            createdAt = now,
+                            updatedAt = now
+                        )
+                        if (activeSlabs.any { RateValidation.rangesOverlap(dummyExact, it) }) {
+                            return@withTransaction RateResult.Failure(RateError.OVERLAPPING_RATE_RANGE)
+                        }
+
+                        val existing = existingExactMap[fat to snf]
+                        if (existing != null) {
+                            val updated = existing.copy(
+                                ratePerLiter = rate.toPlainString(),
+                                status = RateEntryStatus.ACTIVE.name,
+                                updatedBy = actor,
+                                updatedAt = now,
+                                recordVersion = existing.recordVersion + 1,
+                                syncStatus = SyncRecordStatus.PENDING.name,
+                                syncUuid = existing.syncUuid.ifBlank { "RENTRY_${existing.rateEntryId}" }
+                            )
+                            toUpdate.add(updated)
+                        } else {
+                            toInsert.add(
+                                RateEntryEntity(
+                                    rateChartId = rateChartId,
+                                    milkType = chart.milkType,
+                                    entryMode = RateEntryMode.EXACT.name,
+                                    fatValue = fat.stripTrailingZeros().toPlainString(),
+                                    snfValue = snf.stripTrailingZeros().toPlainString(),
+                                    fatMin = null,
+                                    fatMax = null,
+                                    snfMin = null,
+                                    snfMax = null,
+                                    ratePerLiter = rate.toPlainString(),
+                                    effectiveFrom = chart.effectiveFrom,
+                                    remarks = null,
+                                    status = RateEntryStatus.ACTIVE.name,
+                                    createdBy = actor,
+                                    updatedBy = actor,
+                                    createdAt = now,
+                                    updatedAt = now,
+                                    recordVersion = 1,
+                                    syncStatus = SyncRecordStatus.PENDING.name,
+                                    syncUuid = SyncQueueEnqueuer.newSyncUuid("RENTRY")
+                                )
+                            )
+                        }
+                    }
+                }
+
+                toUpdate.forEach { entry ->
+                    rateEntryDao.updateEntry(entry)
+                    SyncQueueEnqueuer.enqueueRateEntry(database, entry, "UPDATE", now)
+                }
+                if (toInsert.isNotEmpty()) {
+                    rateEntryDao.insertEntries(toInsert)
+                    val savedInserted = rateEntryDao.getEntriesByChartId(rateChartId)
+                        .filter { it.createdAt == now && it.entryMode == RateEntryMode.EXACT.name }
+                    savedInserted.forEach { SyncQueueEnqueuer.enqueueRateEntry(database, it, "CREATE", now) }
+                }
+
+                val affectedCount = toInsert.size + toUpdate.size
+                markLocalUpdateLocked(now)
+                val summaryDesc = "Matrix ${fStart}-${fEnd} x ${sStart}-${sEnd} ($affectedCount cells)"
+                rateAuditDao.insertAudit(
+                    RateAuditEntity(
+                        rateChartId = rateChartId,
+                        milkType = chart.milkType,
+                        action = "RATE_MATRIX_GENERATED",
+                        actorName = actor,
+                        oldValue = null,
+                        newValue = summaryDesc,
+                        remarks = "Base ₹${baseRate.setScale(2, RoundingMode.HALF_UP)}",
+                        createdAt = now
+                    )
+                )
+                val audit = AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.RATE_CHART,
+                    action = AuditActionType.RATE_CHART_UPDATED,
+                    recordId = rateChartId.toString(),
+                    recordTitle = "${chart.chartName} (v${chart.chartVersion})",
+                    previousValue = null,
+                    newValue = summaryDesc,
+                    diffSummary = summaryDesc,
+                    performedByOverride = actor,
+                    createdAtMillis = now
+                )
+                SyncQueueEnqueuer.enqueueAuditHistory(database, audit, now)
+                RateResult.Success(affectedCount)
             }
             if (result is RateResult.Success) SyncScheduler.enqueueImmediateSync(context)
             result
