@@ -386,6 +386,11 @@ class ReceiptRepositoryImpl(
         var advReturnedInPeriod = LedgerValidation.ZERO
         val feedTransactions = mutableListOf<com.omkar.dairy.domain.model.LedgerTransaction>()
 
+        val periodFeedDuesSourceIds = periodTx
+            .filter { it.transactionType == LedgerTransactionType.ANIMAL_FEED_DUES }
+            .mapNotNull { it.sourceId }
+            .toSet()
+
         for (tx in periodTx) {
             when (tx.transactionType) {
                 LedgerTransactionType.PAYMENT -> {
@@ -402,7 +407,10 @@ class ReceiptRepositoryImpl(
                 }
                 LedgerTransactionType.ANIMAL_FEED_ADJUSTMENT -> {
                     feedAdjustedInPeriod = feedAdjustedInPeriod.add(tx.debitAmount)
-                    feedTransactions.add(tx)
+                    val sid = tx.sourceId
+                    if (sid == null || sid !in periodFeedDuesSourceIds) {
+                        feedTransactions.add(tx)
+                    }
                 }
                 LedgerTransactionType.ADVANCE_ADJUSTMENT -> {
                     advAdjustedInPeriod = advAdjustedInPeriod.add(tx.debitAmount)

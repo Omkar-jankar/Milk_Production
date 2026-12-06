@@ -296,7 +296,7 @@ class OwnerRepositoryImpl(
     ): DomainResult<String> = withContext(Dispatchers.IO) {
         try {
             val owner = ownerDao.getOwnerByMobile(mobileNumber.trim())
-                ?: return@withContext DomainResult.Failure(AuthError.RECOVERY_FAILED)
+                ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
             if (!PasswordHasher.verifyRecoveryKey(recoveryKey, owner.recoveryKeyHash)) {
                 return@withContext DomainResult.Failure(AuthError.RECOVERY_FAILED)
             }

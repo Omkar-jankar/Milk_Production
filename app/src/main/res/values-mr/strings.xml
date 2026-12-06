@@ -46,7 +46,8 @@
     <string name="err_password_mismatch">पासवर्ड आणि पुष्टी पासवर्ड जुळत नाहीत</string>
     <string name="err_duplicate_owner">मालक खाते आधीच नोंदणीकृत आहे. नवीन नोंदणी करता येत नाही.</string>
     <string name="err_invalid_credentials">अवैध मोबाईल क्रमांक किंवा पासवर्ड</string>
-    <string name="err_recovery_verification_failed">मोबाईल क्रमांक किंवा रिकव्हरी की अवैध आहे</string>
+    <string name="err_recovery_verification_failed">रिकव्हरी की चुकीची आहे</string>
+    <string name="err_mobile_not_registered">हा मोबाईल क्रमांक नोंदणीकृत नाही</string>
     <string name="err_current_password_wrong">सध्याचा पासवर्ड चुकीचा आहे</string>
     <string name="err_generic_db">डेटा जतन करताना त्रुटी आली. कृपया पुन्हा प्रयत्न करा.</string>
 
@@ -1343,4 +1344,87 @@
     <string name="slip_btn_whatsapp">WhatsApp</string>
     <string name="slip_btn_share">Share</string>
     <string name="slip_btn_print">Print</string>
+
+    <!-- Animal Feed Module -->
+    <string name="feed_screen_title">पशुखाद्य विक्री</string>
+    <string name="feed_add_title">नवीन पशुखाद्य नोंद</string>
+    <string name="feed_summary_total_sales">एकूण पशुखाद्य</string>
+    <string name="feed_summary_bill_deductions">बिलातून कपात</string>
+    <string name="feed_summary_cash_sales">रोख जमा</string>
+    <string name="feed_item_label">पशुखाद्याचे नाव</string>
+    <string name="feed_qty_label">संख्या / वजन</string>
+    <string name="feed_unit_bags">पोती</string>
+    <string name="feed_unit_kg">किलो</string>
+    <string name="feed_rate_label">दर प्रति नग (₹)</string>
+    <string name="feed_total_label">एकूण रक्कम</string>
+    <string name="feed_settlement_label">देयक पद्धत</string>
+    <string name="feed_settle_bill_deduct">बिलातून कपात</string>
+    <string name="feed_settle_credit_due">उधार (बाकी नोंद)</string>
+    <string name="feed_settle_cash_paid">रोख जमा</string>
+    <string name="feed_action_deduct_bill">बिलातून कपात करा</string>
+    <string name="feed_saved_msg">पशुखाद्य नोंद यशस्वीरित्या जतन झाली</string>
+    <string name="feed_deducted_msg">पशुखाद्य रक्कम दूध बिलातून कपात केली</string>
+    <string name="feed_deleted_msg">पशुखाद्य नोंद रद्द केली</string>
+    <string name="feed_empty">अद्याप पशुखाद्य विक्रीची नोंद नाही.\nनवीन नोंद जोडण्यासाठी + बटण दाबा.</string>
+    <string name="feed_preset_goli">गोळी पेंड</string>
+    <string name="feed_preset_sarki">सरकी पेंड</string>
+    <string name="feed_preset_mineral">खनिज मिश्रण</string>
+    <string name="feed_preset_maka">मका भरडा</string>
+    <string name="err_feed_customer_required">कृपया दूध उत्पादक ग्राहक निवडा</string>
+    <string name="err_feed_item_required">कृपया पशुखाद्याचे नाव प्रविष्ट करा</string>
+    <string name="err_feed_qty_invalid">कृपया वैध संख्या प्रविष्ट करा</string>
+    <string name="err_feed_rate_invalid">कृपया वैध दर प्रविष्ट करा</string>
+
+    <!-- Milk Sales Module -->
+    <string name="milk_sales_title">दूध विक्री</string>
+    <string name="milk_sales_add_title">नवीन दूध विक्री नोंद</string>
+    <string name="milk_sales_summary_liters">एकूण विक्री (लिटर)</string>
+    <string name="milk_sales_summary_total">एकूण विक्री रक्कम</string>
+    <string name="milk_sales_summary_pending">उधार येणे बाकी</string>
+    <string name="milk_sales_buyer_type">ग्राहक प्रकार</string>
+    <string name="milk_sales_buyer_retail">किरकोळ ग्राहक</string>
+    <string name="milk_sales_buyer_sangh">दूध संघ / बल्क</string>
+    <string name="milk_sales_buyer_hotel">हॉटेल / दुकान</string>
+    <string name="milk_sales_buyer_name">ग्राहक / संघाचे नाव</string>
+    <string name="milk_sales_buyer_mobile_optional">मोबाईल क्रमांक (ऐच्छिक)</string>
+    <string name="milk_sales_liters_label">लिटर</string>
+    <string name="milk_sales_rate_label">विक्री दर प्रति लिटर (₹)</string>
+    <string name="milk_sales_payment_status">रक्कम स्थिती</string>
+    <string name="milk_sales_payment_status_paid">रक्कम प्राप्त (जमा)</string>
+    <string name="milk_sales_payment_status_credit">उधार (येणे बाकी)</string>
+    <string name="milk_sales_mark_paid">जमा नोंदवा</string>
+    <string name="milk_sales_saved_msg">दूध विक्री नोंद यशस्वीरित्या जतन झाली</string>
+    <string name="milk_sales_paid_msg">रक्कम जमा म्हणून अद्ययावत झाली</string>
+    <string name="milk_sales_deleted_msg">दूध विक्री नोंद रद्द केली</string>
+    <string name="milk_sales_empty">अद्याप दूध विक्रीची नोंद नाही.\nनवीन विक्री नोंदवण्यासाठी + बटण दाबा.</string>
+    <string name="err_sales_buyer_required">कृपया ग्राहक किंवा संघाचे नाव प्रविष्ट करा</string>
+    <string name="err_sales_liters_invalid">कृपया वैध लिटर प्रमाण प्रविष्ट करा</string>
+    <string name="err_sales_rate_invalid">कृपया वैध विक्री दर प्रविष्ट करा</string>
+
+    <!-- Dairy Expenses Module -->
+    <string name="expenses_title">डेअरी खर्च</string>
+    <string name="expenses_add_title">नवीन डेअरी खर्च नोंद</string>
+    <string name="expenses_summary_total">एकूण खर्च</string>
+    <string name="expenses_summary_month">या महिन्याचा खर्च</string>
+    <string name="expenses_summary_count">एकूण नोंदी</string>
+    <string name="expenses_category_label">खर्च प्रकार</string>
+    <string name="expenses_cat_all">सर्व</string>
+    <string name="expenses_cat_electricity">वीज बिल</string>
+    <string name="expenses_cat_rent">भाडे</string>
+    <string name="expenses_cat_salary">पगार</string>
+    <string name="expenses_cat_transport">वाहतूक</string>
+    <string name="expenses_cat_maintenance">देखभाल</string>
+    <string name="expenses_cat_equipment">साहित्य</string>
+    <string name="expenses_cat_other">इतर खर्च</string>
+    <string name="expenses_title_label">खर्चाचे तपशील / कारण</string>
+    <string name="expenses_amount_label">खर्च रक्कम (₹)</string>
+    <string name="expenses_paid_to_optional">कोणास दिले (ऐच्छिक)</string>
+    <string name="expenses_saved_msg">डेअरी खर्च यशस्वीरित्या जतन झाला</string>
+    <string name="expenses_deleted_msg">डेअरी खर्च नोंद रद्द केली</string>
+    <string name="expenses_empty">अद्याप डेअरी खर्चाची नोंद नाही.\nनवीन खर्च जोडण्यासाठी + बटण दाबा.</string>
+    <string name="err_expense_title_required">कृपया खर्चाचा तपशील प्रविष्ट करा</string>
+    <string name="err_expense_amount_invalid">कृपया वैध खर्च रक्कम प्रविष्ट करा</string>
+    <string name="action_delete_entry">रद्द करा</string>
+    <string name="confirm_delete_entry_title">नोंद काढायची का?</string>
+    <string name="confirm_delete_entry_msg">ही नोंद यादीतून काढली जाईल. खात्री आहे का?</string>
 </resources>

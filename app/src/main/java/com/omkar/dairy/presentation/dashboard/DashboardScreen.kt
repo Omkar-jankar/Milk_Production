@@ -114,7 +114,10 @@ fun DashboardScreen(
     onOpenRecycleBin: () -> Unit = {},
     onOpenSyncStatus: () -> Unit = {},
     onOpenHelper: () -> Unit = {},
-    onOpenTenDaySlip: () -> Unit = {}
+    onOpenTenDaySlip: () -> Unit = {},
+    onOpenAnimalFeed: () -> Unit = {},
+    onOpenMilkSales: () -> Unit = {},
+    onOpenExpenses: () -> Unit = {}
 ) {
     val contentState by viewModel.contentState.collectAsStateWithLifecycle()
     val overlayState by viewModel.overlayState.collectAsStateWithLifecycle()
@@ -223,9 +226,12 @@ fun DashboardScreen(
                                             when (module.id) {
                                                 "collection" -> onOpenCollection()
                                                 "producers" -> onOpenProducers()
+                                                "animal_feed" -> onOpenAnimalFeed()
                                                 "rate_chart" -> onOpenRateChart()
                                                 "bill" -> onOpenCustomerLedger()
                                                 "advance" -> onOpenAdvances()
+                                                "milk_sales" -> onOpenMilkSales()
+                                                "expenses" -> onOpenExpenses()
                                                 "reports" -> onOpenReports()
                                                 else -> viewModel.onModuleClicked(module)
                                             }

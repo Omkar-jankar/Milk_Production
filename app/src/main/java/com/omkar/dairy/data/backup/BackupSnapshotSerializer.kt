@@ -60,7 +60,10 @@ object BackupSnapshotSerializer {
         "application_activities",
         "audit_history",
         "recycle_bin",
-        "sync_queue"
+        "sync_queue",
+        "animal_feed_sales",
+        "milk_sales",
+        "dairy_expenses"
     )
 
     private val PRIMARY_KEY_COLUMN_BY_TABLE = mapOf(
@@ -84,7 +87,10 @@ object BackupSnapshotSerializer {
         "application_activities" to "activityId",
         "audit_history" to "auditId",
         "recycle_bin" to "recycleId",
-        "sync_queue" to "queueId"
+        "sync_queue" to "queueId",
+        "animal_feed_sales" to "feedSaleId",
+        "milk_sales" to "saleId",
+        "dairy_expenses" to "expenseId"
     )
 
     fun exportSnapshot(database: OmkarDairyDatabase, exportedAtMillis: Long): ExportedDatabaseSnapshot {
@@ -282,6 +288,11 @@ object BackupSnapshotSerializer {
         for (receipt in tables["receipts"].orEmpty()) {
             val custId = receipt.optLong("customerId", -1L)
             if (custId !in customerIds) return "Orphan receipt customerId=$custId"
+        }
+
+        for (feedSale in tables["animal_feed_sales"].orEmpty()) {
+            val custId = feedSale.optLong("customerId", -1L)
+            if (custId !in customerIds) return "Orphan animal_feed_sale customerId=$custId"
         }
 
         return null

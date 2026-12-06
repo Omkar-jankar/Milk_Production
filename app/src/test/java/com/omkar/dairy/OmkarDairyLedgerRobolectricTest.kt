@@ -31,6 +31,7 @@ import com.omkar.dairy.domain.model.RateEntryMode
 import com.omkar.dairy.domain.model.RateEntryStatus
 import com.omkar.dairy.domain.model.RateResult
 import com.omkar.dairy.domain.model.RateStatus
+import com.omkar.dairy.utils.DateTimeFormatterUtil
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -287,7 +288,8 @@ class OmkarDairyLedgerRobolectricTest {
         val audits = ledgerRepository.observeCustomerAudits(customer.customerId).first()
         assertTrue(audits.isNotEmpty())
 
-        val statement = ledgerRepository.getCustomerStatementData(customer.customerId, "2026-11-01", "2026-11-30")
+        val statementEndDate = maxOf("2026-11-30", DateTimeFormatterUtil.todayIsoDate())
+        val statement = ledgerRepository.getCustomerStatementData(customer.customerId, "2026-11-01", statementEndDate)
         assertNotNull(statement)
         assertEquals(BigDecimal("550.00"), statement!!.closingPayableBalance)
         assertEquals(BigDecimal("900.00"), statement.periodMilkAmount)

@@ -46,7 +46,8 @@
     <string name="err_password_mismatch">Password and confirm password do not match</string>
     <string name="err_duplicate_owner">An owner account is already registered. Duplicate registration is not allowed.</string>
     <string name="err_invalid_credentials">Invalid mobile number or password</string>
-    <string name="err_recovery_verification_failed">Mobile number or recovery key is invalid</string>
+    <string name="err_recovery_verification_failed">Recovery key is incorrect</string>
+    <string name="err_mobile_not_registered">This mobile number is not registered</string>
     <string name="err_current_password_wrong">Current password is incorrect</string>
     <string name="err_generic_db">Failed to save data. Please try again.</string>
 
@@ -1343,4 +1344,87 @@
     <string name="slip_btn_whatsapp">WhatsApp</string>
     <string name="slip_btn_share">Share</string>
     <string name="slip_btn_print">Print</string>
+
+    <!-- Animal Feed Module -->
+    <string name="feed_screen_title">Animal Feed Sales</string>
+    <string name="feed_add_title">New Animal Feed Entry</string>
+    <string name="feed_summary_total_sales">Total Feed Value</string>
+    <string name="feed_summary_bill_deductions">Bill Deductions</string>
+    <string name="feed_summary_cash_sales">Cash Paid</string>
+    <string name="feed_item_label">Feed Item Name</string>
+    <string name="feed_qty_label">Quantity</string>
+    <string name="feed_unit_bags">Bags</string>
+    <string name="feed_unit_kg">Kg</string>
+    <string name="feed_rate_label">Rate per Unit (₹)</string>
+    <string name="feed_total_label">Total Amount</string>
+    <string name="feed_settlement_label">Settlement Mode</string>
+    <string name="feed_settle_bill_deduct">Deduct from Bill</string>
+    <string name="feed_settle_credit_due">Credit Due</string>
+    <string name="feed_settle_cash_paid">Cash Paid</string>
+    <string name="feed_action_deduct_bill">Deduct from Bill</string>
+    <string name="feed_saved_msg">Animal feed entry saved successfully</string>
+    <string name="feed_deducted_msg">Feed amount deducted from milk bill</string>
+    <string name="feed_deleted_msg">Animal feed entry removed</string>
+    <string name="feed_empty">No animal feed entries recorded yet.\nTap + to add a new feed sale.</string>
+    <string name="feed_preset_goli">Cattle Feed Pellets</string>
+    <string name="feed_preset_sarki">Cottonseed Cake</string>
+    <string name="feed_preset_mineral">Mineral Mixture</string>
+    <string name="feed_preset_maka">Crushed Maize</string>
+    <string name="err_feed_customer_required">Please select a milk producer</string>
+    <string name="err_feed_item_required">Please enter the feed item name</string>
+    <string name="err_feed_qty_invalid">Please enter a valid quantity</string>
+    <string name="err_feed_rate_invalid">Please enter a valid rate</string>
+
+    <!-- Milk Sales Module -->
+    <string name="milk_sales_title">Milk Sales</string>
+    <string name="milk_sales_add_title">New Milk Sale Entry</string>
+    <string name="milk_sales_summary_liters">Total Sold (Liters)</string>
+    <string name="milk_sales_summary_total">Total Sales Revenue</string>
+    <string name="milk_sales_summary_pending">Pending Credit</string>
+    <string name="milk_sales_buyer_type">Buyer Type</string>
+    <string name="milk_sales_buyer_retail">Retail Customer</string>
+    <string name="milk_sales_buyer_sangh">Dairy Sangh / Bulk</string>
+    <string name="milk_sales_buyer_hotel">Hotel / Shop</string>
+    <string name="milk_sales_buyer_name">Buyer / Sangh Name</string>
+    <string name="milk_sales_buyer_mobile_optional">Mobile Number (Optional)</string>
+    <string name="milk_sales_liters_label">Liters</string>
+    <string name="milk_sales_rate_label">Sale Rate per Liter (₹)</string>
+    <string name="milk_sales_payment_status">Payment Status</string>
+    <string name="milk_sales_payment_status_paid">Paid / Received</string>
+    <string name="milk_sales_payment_status_credit">Credit Due</string>
+    <string name="milk_sales_mark_paid">Mark Paid</string>
+    <string name="milk_sales_saved_msg">Milk sale entry saved successfully</string>
+    <string name="milk_sales_paid_msg">Payment marked as received</string>
+    <string name="milk_sales_deleted_msg">Milk sale entry removed</string>
+    <string name="milk_sales_empty">No milk sales recorded yet.\nTap + to record a new sale.</string>
+    <string name="err_sales_buyer_required">Please enter the buyer or dairy sangh name</string>
+    <string name="err_sales_liters_invalid">Please enter valid liters</string>
+    <string name="err_sales_rate_invalid">Please enter a valid rate per liter</string>
+
+    <!-- Dairy Expenses Module -->
+    <string name="expenses_title">Dairy Expenses</string>
+    <string name="expenses_add_title">New Dairy Expense</string>
+    <string name="expenses_summary_total">Total Expenses</string>
+    <string name="expenses_summary_month">This Month</string>
+    <string name="expenses_summary_count">Total Entries</string>
+    <string name="expenses_category_label">Expense Category</string>
+    <string name="expenses_cat_all">All</string>
+    <string name="expenses_cat_electricity">Electricity Bill</string>
+    <string name="expenses_cat_rent">Rent</string>
+    <string name="expenses_cat_salary">Staff Salary</string>
+    <string name="expenses_cat_transport">Transport</string>
+    <string name="expenses_cat_maintenance">Maintenance</string>
+    <string name="expenses_cat_equipment">Equipment</string>
+    <string name="expenses_cat_other">Other</string>
+    <string name="expenses_title_label">Expense Description</string>
+    <string name="expenses_amount_label">Amount (₹)</string>
+    <string name="expenses_paid_to_optional">Paid To (Optional)</string>
+    <string name="expenses_saved_msg">Dairy expense saved successfully</string>
+    <string name="expenses_deleted_msg">Dairy expense removed</string>
+    <string name="expenses_empty">No dairy expenses recorded yet.\nTap + to add a new expense.</string>
+    <string name="err_expense_title_required">Please enter the expense description</string>
+    <string name="err_expense_amount_invalid">Please enter a valid expense amount</string>
+    <string name="action_delete_entry">Delete</string>
+    <string name="confirm_delete_entry_title">Delete Entry?</string>
+    <string name="confirm_delete_entry_msg">This record will be removed from the list. Are you sure?</string>
 </resources>

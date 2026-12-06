@@ -125,13 +125,23 @@ class OmkarDairyCoreTest {
         assertTrue(validLogin is DomainResult.Success)
         assertEquals(AuthSessionDecision.NeedsDairyProfileSetup, ownerRepository.evaluateStartupRoute())
 
-        // Wrong recovery key rejected
+        // Wrong recovery key rejected with RECOVERY_FAILED
         val badRecovery = ownerRepository.resetPasswordWithRecoveryKey(
             mobileNumber = "9876543210",
             recoveryKey = "AAAA-BBBB-CCCC-DDDD",
             newPassword = "NewPassword2"
         )
         assertTrue(badRecovery is DomainResult.Failure)
+        assertEquals(AuthError.RECOVERY_FAILED, (badRecovery as DomainResult.Failure).error)
+
+        // Unregistered mobile rejected with OWNER_NOT_FOUND
+        val badMobile = ownerRepository.resetPasswordWithRecoveryKey(
+            mobileNumber = "9999999999",
+            recoveryKey = reg.data.oneTimeRecoveryKey,
+            newPassword = "NewPassword2"
+        )
+        assertTrue(badMobile is DomainResult.Failure)
+        assertEquals(AuthError.OWNER_NOT_FOUND, (badMobile as DomainResult.Failure).error)
 
         // Valid recovery key resets password and rotates key
         val goodRecovery = ownerRepository.resetPasswordWithRecoveryKey(

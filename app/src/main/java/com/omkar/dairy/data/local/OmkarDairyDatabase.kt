@@ -7,6 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.omkar.dairy.data.dao.AdvanceAdjustmentDao
+import com.omkar.dairy.data.dao.AnimalFeedSaleDao
 import com.omkar.dairy.data.dao.AppSettingsDao
 import com.omkar.dairy.data.dao.ApplicationActivityDao
 import com.omkar.dairy.data.dao.AuditHistoryDao
@@ -14,10 +15,12 @@ import com.omkar.dairy.data.dao.BackupDao
 import com.omkar.dairy.data.dao.CustomerAdvanceDao
 import com.omkar.dairy.data.dao.CustomerDao
 import com.omkar.dairy.data.dao.CustomerLedgerDao
+import com.omkar.dairy.data.dao.DairyExpenseDao
 import com.omkar.dairy.data.dao.DairyProfileDao
 import com.omkar.dairy.data.dao.DashboardStatsDao
 import com.omkar.dairy.data.dao.LedgerAuditDao
 import com.omkar.dairy.data.dao.MilkCollectionDao
+import com.omkar.dairy.data.dao.MilkSaleDao
 import com.omkar.dairy.data.dao.OwnerDao
 import com.omkar.dairy.data.dao.RateAuditDao
 import com.omkar.dairy.data.dao.RateChartDao
@@ -29,6 +32,7 @@ import com.omkar.dairy.data.dao.ReportAuditDao
 import com.omkar.dairy.data.dao.ReportDao
 import com.omkar.dairy.data.dao.SyncQueueDao
 import com.omkar.dairy.data.entity.AdvanceAdjustmentEntity
+import com.omkar.dairy.data.entity.AnimalFeedSaleEntity
 import com.omkar.dairy.data.entity.AppSettingsEntity
 import com.omkar.dairy.data.entity.ApplicationActivityEntity
 import com.omkar.dairy.data.entity.AuditHistoryEntity
@@ -37,10 +41,12 @@ import com.omkar.dairy.data.entity.CustomerAdvanceEntity
 import com.omkar.dairy.data.entity.CustomerEntity
 import com.omkar.dairy.data.entity.CustomerLedgerTransactionEntity
 import com.omkar.dairy.data.entity.CustomerSequenceEntity
+import com.omkar.dairy.data.entity.DairyExpenseEntity
 import com.omkar.dairy.data.entity.DairyProfileEntity
 import com.omkar.dairy.data.entity.LedgerAuditEntity
 import com.omkar.dairy.data.entity.MilkCollectionEntity
 import com.omkar.dairy.data.entity.MilkProducerEntity
+import com.omkar.dairy.data.entity.MilkSaleEntity
 import com.omkar.dairy.data.entity.OwnerEntity
 import com.omkar.dairy.data.entity.RateAuditEntity
 import com.omkar.dairy.data.entity.RateChartEntity
@@ -74,9 +80,12 @@ import com.omkar.dairy.data.entity.SyncQueueEntity
         BackupRecordEntity::class,
         AuditHistoryEntity::class,
         RecycleBinEntity::class,
-        SyncQueueEntity::class
+        SyncQueueEntity::class,
+        AnimalFeedSaleEntity::class,
+        MilkSaleEntity::class,
+        DairyExpenseEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class OmkarDairyDatabase : RoomDatabase() {
@@ -102,6 +111,9 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
     abstract fun auditHistoryDao(): AuditHistoryDao
     abstract fun recycleBinDao(): RecycleBinDao
     abstract fun syncQueueDao(): SyncQueueDao
+    abstract fun animalFeedSaleDao(): AnimalFeedSaleDao
+    abstract fun milkSaleDao(): MilkSaleDao
+    abstract fun dairyExpenseDao(): DairyExpenseDao
 
     companion object {
         const val DATABASE_NAME = "omkar_dairy.db"
@@ -869,6 +881,85 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `animal_feed_sales` (
+                        `feedSaleId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `customerId` INTEGER NOT NULL,
+                        `customerCodeSnapshot` TEXT NOT NULL,
+                        `customerNameSnapshot` TEXT NOT NULL,
+                        `saleDate` TEXT NOT NULL,
+                        `feedItemName` TEXT NOT NULL,
+                        `quantity` REAL NOT NULL,
+                        `unitLabel` TEXT NOT NULL,
+                        `ratePerUnit` TEXT NOT NULL,
+                        `totalAmount` TEXT NOT NULL,
+                        `settlementMode` TEXT NOT NULL,
+                        `linkedDuesTxId` INTEGER,
+                        `linkedAdjustmentTxId` INTEGER,
+                        `remarks` TEXT,
+                        `isDeleted` INTEGER NOT NULL DEFAULT 0,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`customerId`) REFERENCES `customers`(`customerId`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_animal_feed_sales_customerId` ON `animal_feed_sales` (`customerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_animal_feed_sales_saleDate` ON `animal_feed_sales` (`saleDate`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_animal_feed_sales_isDeleted` ON `animal_feed_sales` (`isDeleted`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `milk_sales` (
+                        `saleId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `saleDate` TEXT NOT NULL,
+                        `session` TEXT NOT NULL,
+                        `milkType` TEXT NOT NULL,
+                        `buyerType` TEXT NOT NULL,
+                        `buyerName` TEXT NOT NULL,
+                        `buyerMobile` TEXT,
+                        `liters` REAL NOT NULL,
+                        `ratePerLiter` TEXT NOT NULL,
+                        `totalAmount` TEXT NOT NULL,
+                        `paymentMode` TEXT NOT NULL,
+                        `isPaid` INTEGER NOT NULL DEFAULT 1,
+                        `remarks` TEXT,
+                        `isDeleted` INTEGER NOT NULL DEFAULT 0,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_milk_sales_saleDate` ON `milk_sales` (`saleDate`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_milk_sales_isPaid` ON `milk_sales` (`isPaid`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_milk_sales_isDeleted` ON `milk_sales` (`isDeleted`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `dairy_expenses` (
+                        `expenseId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `expenseDate` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `amount` TEXT NOT NULL,
+                        `paymentMode` TEXT NOT NULL,
+                        `paidTo` TEXT,
+                        `remarks` TEXT,
+                        `isDeleted` INTEGER NOT NULL DEFAULT 0,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dairy_expenses_expenseDate` ON `dairy_expenses` (`expenseDate`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dairy_expenses_category` ON `dairy_expenses` (`category`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dairy_expenses_isDeleted` ON `dairy_expenses` (`isDeleted`)")
+            }
+        }
+
         val MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -877,7 +968,8 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
             MIGRATION_5_6,
             MIGRATION_6_7,
             MIGRATION_7_8,
-            MIGRATION_8_9
+            MIGRATION_8_9,
+            MIGRATION_9_10
         )
 
         @Volatile

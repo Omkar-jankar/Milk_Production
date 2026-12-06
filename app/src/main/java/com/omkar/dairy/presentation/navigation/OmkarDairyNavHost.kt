@@ -58,6 +58,10 @@ import com.omkar.dairy.presentation.ledger.MonthlyLedgerSummaryScreen
 import com.omkar.dairy.presentation.ledger.PaymentEntryScreen
 import com.omkar.dairy.presentation.ledger.PaymentHistoryScreen
 import com.omkar.dairy.presentation.ledger.PaymentViewModel
+import com.omkar.dairy.presentation.operations.AnimalFeedScreen
+import com.omkar.dairy.presentation.operations.DairyExpensesScreen
+import com.omkar.dairy.presentation.operations.MilkSalesScreen
+import com.omkar.dairy.presentation.operations.OperationsViewModel
 import com.omkar.dairy.presentation.profile.DairyProfileScreen
 import com.omkar.dairy.presentation.profile.DairyProfileViewModel
 import com.omkar.dairy.presentation.rates.PendingRateRecordsScreen
@@ -183,6 +187,11 @@ object OmkarRoutes {
 
     // App Helper & Visual Guide
     const val APP_HELPER = "helper/guide"
+
+    // Operations: Animal Feed, Milk Sales, Dairy Expenses
+    const val ANIMAL_FEED = "operations/animal_feed"
+    const val MILK_SALES = "operations/milk_sales"
+    const val DAIRY_EXPENSES = "operations/dairy_expenses"
 
     fun loginRoute(lockedByInactivity: Boolean = false): String =
         "owner_login?locked=$lockedByInactivity"
@@ -318,6 +327,13 @@ fun OmkarDairyNavHost(
         factory = SyncViewModel.Factory(container.syncRepository)
     )
 
+    val operationsViewModel: OperationsViewModel = viewModel(
+        factory = OperationsViewModel.Factory(
+            operationsRepository = container.operationsRepository,
+            customerRepository = container.customerRepository
+        )
+    )
+
     val isProtectedRoute = currentRoute in setOf(
         OmkarRoutes.DASHBOARD,
         OmkarRoutes.SETTINGS,
@@ -376,7 +392,10 @@ fun OmkarDairyNavHost(
         OmkarRoutes.BACKUP_SETTINGS,
         OmkarRoutes.AUDIT_HISTORY,
         OmkarRoutes.RECYCLE_BIN,
-        OmkarRoutes.SYNC_STATUS
+        OmkarRoutes.SYNC_STATUS,
+        OmkarRoutes.ANIMAL_FEED,
+        OmkarRoutes.MILK_SALES,
+        OmkarRoutes.DAIRY_EXPENSES
     )
 
     // Enforce inactivity auto-lock on lifecycle resume and periodic checks while on protected screens
@@ -581,6 +600,15 @@ fun OmkarDairyNavHost(
                 },
                 onOpenTenDaySlip = {
                     navController.navigate(OmkarRoutes.tenDaySalarySlipRoute(null))
+                },
+                onOpenAnimalFeed = {
+                    navController.navigate(OmkarRoutes.ANIMAL_FEED)
+                },
+                onOpenMilkSales = {
+                    navController.navigate(OmkarRoutes.MILK_SALES)
+                },
+                onOpenExpenses = {
+                    navController.navigate(OmkarRoutes.DAIRY_EXPENSES)
                 }
             )
         }
@@ -1476,6 +1504,28 @@ fun OmkarDairyNavHost(
                         HelperTargetRoute.SETTINGS -> navController.navigate(OmkarRoutes.SETTINGS)
                     }
                 }
+            )
+        }
+
+        // Operations: Animal Feed, Milk Sales & Dairy Expenses
+        composable(OmkarRoutes.ANIMAL_FEED) {
+            AnimalFeedScreen(
+                viewModel = operationsViewModel,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(OmkarRoutes.MILK_SALES) {
+            MilkSalesScreen(
+                viewModel = operationsViewModel,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(OmkarRoutes.DAIRY_EXPENSES) {
+            DairyExpensesScreen(
+                viewModel = operationsViewModel,
+                onBack = { navController.popBackStack() }
             )
         }
     }

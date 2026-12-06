@@ -17,6 +17,7 @@ import com.omkar.dairy.data.repository.CustomerRepositoryImpl
 import com.omkar.dairy.data.repository.DairyProfileRepositoryImpl
 import com.omkar.dairy.data.repository.DashboardRepositoryImpl
 import com.omkar.dairy.data.repository.MilkCollectionRepositoryImpl
+import com.omkar.dairy.data.repository.OperationsRepositoryImpl
 import com.omkar.dairy.data.repository.OwnerRepositoryImpl
 import com.omkar.dairy.data.repository.PaymentRepositoryImpl
 import com.omkar.dairy.data.repository.RateRepositoryImpl
@@ -37,6 +38,7 @@ import com.omkar.dairy.domain.repository.CustomerRepository
 import com.omkar.dairy.domain.repository.DairyProfileRepository
 import com.omkar.dairy.domain.repository.DashboardRepository
 import com.omkar.dairy.domain.repository.MilkCollectionRepository
+import com.omkar.dairy.domain.repository.OperationsRepository
 import com.omkar.dairy.domain.repository.OwnerRepository
 import com.omkar.dairy.domain.repository.PaymentRepository
 import com.omkar.dairy.domain.repository.RateRepository
@@ -180,5 +182,9 @@ class AppContainer(context: Context) {
             firestoreSyncService = firestoreSyncService,
             conflictResolutionService = conflictResolutionService
         )
+    }
+
+    val operationsRepository: OperationsRepository by lazy {
+        OperationsRepositoryImpl(database, appContext)
     }
 }

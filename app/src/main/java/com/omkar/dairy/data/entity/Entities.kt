@@ -629,3 +629,96 @@ data class BackupRecordEntity(
     val recordCountSummary: String,
     val updatedAtMillis: Long
 )
+
+@Entity(
+    tableName = "animal_feed_sales",
+    foreignKeys = [
+        ForeignKey(
+            entity = CustomerEntity::class,
+            parentColumns = ["customerId"],
+            childColumns = ["customerId"],
+            onDelete = ForeignKey.RESTRICT
+        )
+    ],
+    indices = [
+        Index(value = ["customerId"]),
+        Index(value = ["saleDate"]),
+        Index(value = ["isDeleted"])
+    ]
+)
+data class AnimalFeedSaleEntity(
+    @PrimaryKey(autoGenerate = true)
+    val feedSaleId: Long = 0L,
+    val customerId: Long,
+    val customerCodeSnapshot: String,
+    val customerNameSnapshot: String,
+    val saleDate: String,
+    val feedItemName: String,
+    val quantity: Double,
+    val unitLabel: String, // BAGS, KG
+    val ratePerUnit: String,
+    val totalAmount: String,
+    val settlementMode: String, // DEDUCT_FROM_BILL, CREDIT_DUE, CASH_PAID
+    val linkedDuesTxId: Long? = null,
+    val linkedAdjustmentTxId: Long? = null,
+    val remarks: String? = null,
+    @ColumnInfo(defaultValue = "0")
+    val isDeleted: Int = 0,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
+@Entity(
+    tableName = "milk_sales",
+    indices = [
+        Index(value = ["saleDate"]),
+        Index(value = ["isPaid"]),
+        Index(value = ["isDeleted"])
+    ]
+)
+data class MilkSaleEntity(
+    @PrimaryKey(autoGenerate = true)
+    val saleId: Long = 0L,
+    val saleDate: String,
+    val session: String, // MORNING, EVENING
+    val milkType: String, // COW, BUFFALO
+    val buyerType: String, // RETAIL, DAIRY_SANGH, HOTEL_SHOP
+    val buyerName: String,
+    val buyerMobile: String? = null,
+    val liters: Double,
+    val ratePerLiter: String,
+    val totalAmount: String,
+    val paymentMode: String,
+    @ColumnInfo(defaultValue = "1")
+    val isPaid: Int = 1,
+    val remarks: String? = null,
+    @ColumnInfo(defaultValue = "0")
+    val isDeleted: Int = 0,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
+@Entity(
+    tableName = "dairy_expenses",
+    indices = [
+        Index(value = ["expenseDate"]),
+        Index(value = ["category"]),
+        Index(value = ["isDeleted"])
+    ]
+)
+data class DairyExpenseEntity(
+    @PrimaryKey(autoGenerate = true)
+    val expenseId: Long = 0L,
+    val expenseDate: String,
+    val category: String,
+    val title: String,
+    val amount: String,
+    val paymentMode: String,
+    val paidTo: String? = null,
+    val remarks: String? = null,
+    @ColumnInfo(defaultValue = "0")
+    val isDeleted: Int = 0,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+

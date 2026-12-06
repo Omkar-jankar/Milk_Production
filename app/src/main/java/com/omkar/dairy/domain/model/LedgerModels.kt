@@ -41,7 +41,8 @@ enum class LedgerSourceType {
     ADVANCE_ADJUSTMENT,
     MANUAL_ADJUSTMENT,
     REVERSAL,
-    ANIMAL_FEED;
+    ANIMAL_FEED,
+    ANIMAL_FEED_ADJUSTMENT;
 
     companion object {
         fun fromCode(code: String?): LedgerSourceType? {

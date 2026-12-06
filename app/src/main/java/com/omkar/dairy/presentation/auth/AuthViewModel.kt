@@ -263,11 +263,31 @@ class AuthViewModel(
                     }
                 }
                 is DomainResult.Failure -> {
-                    _forgotState.update {
-                        it.copy(
-                            isLoading = false,
-                            formError = R.string.err_recovery_verification_failed
-                        )
+                    when (res.error) {
+                        AuthError.OWNER_NOT_FOUND -> {
+                            _forgotState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    mobileError = R.string.err_mobile_not_registered
+                                )
+                            }
+                        }
+                        AuthError.RECOVERY_FAILED -> {
+                            _forgotState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    recoveryKeyError = R.string.err_recovery_verification_failed
+                                )
+                            }
+                        }
+                        else -> {
+                            _forgotState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    formError = R.string.err_generic_db
+                                )
+                            }
+                        }
                     }
                 }
             }
