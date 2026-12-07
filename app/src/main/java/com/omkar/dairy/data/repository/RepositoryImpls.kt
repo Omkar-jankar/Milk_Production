@@ -8,11 +8,13 @@ import com.omkar.dairy.data.entity.AppSettingsEntity
 import com.omkar.dairy.data.entity.ApplicationActivityEntity
 import com.omkar.dairy.data.entity.DairyProfileEntity
 import com.omkar.dairy.data.entity.OwnerEntity
+import com.omkar.dairy.data.entity.OwnerOtpChallengeEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.PasswordHasher
 import com.omkar.dairy.data.local.SessionPreferences
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
+import com.omkar.dairy.domain.model.AccountStatus
 import com.omkar.dairy.domain.model.ActivityLogItem
 import com.omkar.dairy.domain.model.AppLanguage
 import com.omkar.dairy.domain.model.AppSettings
@@ -23,22 +25,32 @@ import com.omkar.dairy.domain.model.AuthSessionDecision
 import com.omkar.dairy.domain.model.DairyProfile
 import com.omkar.dairy.domain.model.DashboardCollectionSummary
 import com.omkar.dairy.domain.model.DomainResult
+import com.omkar.dairy.domain.model.OtpChallengeDispatch
 import com.omkar.dairy.domain.model.OwnerAccount
-import com.omkar.dairy.domain.model.RegistrationSuccessPayload
+import com.omkar.dairy.domain.model.SessionRole
 import com.omkar.dairy.domain.model.SyncRecordStatus
 import com.omkar.dairy.domain.model.ThemeMode
 import com.omkar.dairy.domain.repository.DairyProfileRepository
 import com.omkar.dairy.domain.repository.DashboardRepository
 import com.omkar.dairy.domain.repository.OwnerRepository
 import com.omkar.dairy.domain.repository.SettingsRepository
+import com.omkar.dairy.domain.usecase.ValidationUseCases
 import com.omkar.dairy.utils.DateTimeFormatterUtil
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
+
+private const val OWNER_MAX_FAILED_ATTEMPTS = 5
+private const val OWNER_LOCKOUT_DURATION_MILLIS = 5 * 60_000L
+private const val OTP_EXPIRY_MILLIS = 5 * 60_000L
+private const val OTP_MAX_ATTEMPTS = 5
 
 private fun OwnerEntity.toDomain() = OwnerAccount(
     ownerId = ownerId,
@@ -46,7 +58,17 @@ private fun OwnerEntity.toDomain() = OwnerAccount(
     mobileNumber = mobileNumber,
     email = email,
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    ownerCode = ownerCode.ifBlank { String.format(Locale.US, "OWN-%05d", ownerId) },
+    tenantDairyId = tenantDairyId.ifBlank { String.format(Locale.US, "DRY-%05d", ownerId) },
+    alternateMobile = alternateMobile,
+    fullAddress = fullAddress,
+    village = village,
+    taluka = taluka,
+    district = district,
+    state = state,
+    registrationDate = registrationDate,
+    accountStatus = AccountStatus.fromName(accountStatus)
 )
 
 private fun DairyProfileEntity.toDomain() = DairyProfile(
@@ -63,7 +85,9 @@ private fun DairyProfileEntity.toDomain() = DairyProfile(
     state = state,
     logoPath = logoPath,
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    tenantDairyCode = tenantDairyCode.ifBlank { String.format(Locale.US, "DRY-%05d", dairyId) },
+    contactNumber = contactNumber.ifBlank { mobileNumber }
 )
 
 private fun AppSettingsEntity.toDomain() = AppSettings(
@@ -81,18 +105,34 @@ private fun AppSettingsEntity.toDomain() = AppSettings(
     maxSnfLimit = maxSnfLimit
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class OwnerRepositoryImpl(
     private val database: OmkarDairyDatabase,
     private val sessionPreferences: SessionPreferences
 ) : OwnerRepository {
 
+    private val adminDao = database.adminAccountDao()
     private val ownerDao = database.ownerDao()
     private val dairyProfileDao = database.dairyProfileDao()
+    private val customerDao = database.customerDao()
+    private val customerAuthMappingDao = database.customerAuthMappingDao()
+    private val otpChallengeDao = database.ownerOtpChallengeDao()
     private val settingsDao = database.appSettingsDao()
     private val activityDao = database.applicationActivityDao()
 
     override fun observeOwner(): Flow<OwnerAccount?> {
-        return ownerDao.observeOwner().map { it?.toDomain() }
+        return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
+            val activeOwnerId = if (session.isLoggedIn && session.role == SessionRole.OWNER) {
+                session.ownerId
+            } else {
+                null
+            }
+            if (activeOwnerId != null) {
+                ownerDao.observeOwnerById(activeOwnerId)
+            } else {
+                ownerDao.observeOwner()
+            }
+        }.map { it?.toDomain() }
     }
 
     override suspend fun hasRegisteredOwner(): Boolean = withContext(Dispatchers.IO) {
@@ -100,13 +140,13 @@ class OwnerRepositoryImpl(
     }
 
     override suspend fun evaluateStartupRoute(): AuthSessionDecision = withContext(Dispatchers.IO) {
-        val owner = ownerDao.getOwner() ?: return@withContext AuthSessionDecision.NeedsRegistration
         val session = sessionPreferences.getSessionState()
-        if (!session.isLoggedIn || session.ownerId != owner.ownerId) {
+        if (!session.isLoggedIn || session.role == SessionRole.NONE) {
             return@withContext AuthSessionDecision.NeedsLogin(
                 lockedByInactivity = session.lockedByInactivity
             )
         }
+
         val settings = settingsDao.getSettings()
         val autoLockEnabled = settings?.autoLockEnabled ?: true
         val timeoutMinutes = settings?.autoLockTimeoutMinutes ?: 5
@@ -122,80 +162,54 @@ class OwnerRepositoryImpl(
             )
             return@withContext AuthSessionDecision.NeedsLogin(lockedByInactivity = true)
         }
-        sessionPreferences.updateLastActive()
-        val dairyProfile = dairyProfileDao.getDairyProfile()
-        if (dairyProfile == null) {
-            AuthSessionDecision.NeedsDairyProfileSetup
-        } else {
-            AuthSessionDecision.Authenticated
-        }
-    }
 
-    override suspend fun registerSingleOwner(
-        ownerName: String,
-        mobileNumber: String,
-        email: String?,
-        password: String
-    ): DomainResult<RegistrationSuccessPayload> = withContext(Dispatchers.IO) {
-        try {
-            val now = System.currentTimeMillis()
-            val recoveryKey = PasswordHasher.generateRecoveryKey()
-            val passwordHash = PasswordHasher.hashSecret(password)
-            val recoveryKeyHash = PasswordHasher.hashRecoveryKey(recoveryKey)
-
-            val insertedOwner = database.withTransaction {
-                if (ownerDao.getOwnerCount() > 0) {
-                    return@withTransaction null
+        when (session.role) {
+            SessionRole.ADMIN -> {
+                val admin = adminDao.getAdmin()
+                if (admin == null || admin.adminId != session.adminId) {
+                    sessionPreferences.clearSession(lockedByInactivity = false)
+                    AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
+                } else {
+                    sessionPreferences.updateLastActive()
+                    AuthSessionDecision.AdminAuthenticated
                 }
-                val entity = OwnerEntity(
-                    ownerName = ownerName.trim(),
-                    mobileNumber = mobileNumber.trim(),
-                    email = email?.trim()?.takeIf { it.isNotEmpty() },
-                    passwordHash = passwordHash,
-                    recoveryKeyHash = recoveryKeyHash,
-                    createdAt = now,
-                    updatedAt = now
-                )
-                val id = ownerDao.insertOwner(entity)
-                if (settingsDao.getSettings() == null) {
-                    settingsDao.upsertSettings(
-                        AppSettingsEntity(
-                            settingId = 1L,
-                            selectedLanguage = AppLanguage.MARATHI.code,
-                            themeMode = ThemeMode.LIGHT.name,
-                            autoLockEnabled = true,
-                            autoLockTimeoutMinutes = 5,
-                            lastLocalBackupAt = now,
-                            lastCloudBackupAt = null,
-                            cloudBackupStatus = null,
-                            createdAt = now,
-                            updatedAt = now
-                        )
-                    )
+            }
+            SessionRole.OWNER -> {
+                val owner = session.ownerId?.let { ownerDao.getOwnerById(it) }
+                if (owner == null || owner.accountStatus != AccountStatus.ACTIVE.name) {
+                    sessionPreferences.clearSession(lockedByInactivity = false)
+                    AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
+                } else {
+                    sessionPreferences.updateLastActive()
+                    val dairyProfile = dairyProfileDao.getDairyProfileByOwnerId(owner.ownerId)
+                    if (dairyProfile == null) {
+                        AuthSessionDecision.NeedsDairyProfileSetup
+                    } else {
+                        AuthSessionDecision.Authenticated
+                    }
                 }
-                activityDao.insertActivity(
-                    ApplicationActivityEntity(
-                        action = "OWNER_REGISTERED",
-                        description = "Single owner account created",
-                        createdAt = now
-                    )
-                )
-                entity.copy(ownerId = id)
             }
-
-            if (insertedOwner == null) {
-                DomainResult.Failure(AuthError.DUPLICATE_OWNER)
-            } else {
-                sessionPreferences.startSession(insertedOwner.ownerId, now)
-                DomainResult.Success(
-                    RegistrationSuccessPayload(
-                        owner = insertedOwner.toDomain(),
-                        oneTimeRecoveryKey = recoveryKey
-                    )
-                )
+            SessionRole.CUSTOMER -> {
+                val customer = session.customerId?.let { customerDao.getCustomerById(it) }
+                val mapping = customer?.let { customerAuthMappingDao.getByCustomerId(it.customerId) }
+                val linkedOwner = customer?.let { ownerDao.getOwnerById(it.ownerId) }
+                val validCustomerSession = customer != null &&
+                    !customer.isDeleted &&
+                    customer.status == "ACTIVE" &&
+                    mapping != null &&
+                    mapping.loginEnabled &&
+                    mapping.accountStatus == "ACTIVE" &&
+                    mapping.sessionVersion == session.sessionVersion &&
+                    (linkedOwner == null || linkedOwner.accountStatus == AccountStatus.ACTIVE.name)
+                if (!validCustomerSession) {
+                    sessionPreferences.clearSession(lockedByInactivity = false)
+                    AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
+                } else {
+                    sessionPreferences.updateLastActive()
+                    AuthSessionDecision.CustomerAuthenticated
+                }
             }
-        } catch (e: Exception) {
-            DomainResult.Failure(AuthError.DATABASE_ERROR)
+            SessionRole.NONE -> AuthSessionDecision.NeedsLogin(lockedByInactivity = session.lockedByInactivity)
         }
     }
 
@@ -204,22 +218,60 @@ class OwnerRepositoryImpl(
         password: String
     ): DomainResult<OwnerAccount> = withContext(Dispatchers.IO) {
         try {
-            val owner = ownerDao.getOwnerByMobile(mobileNumber.trim())
-                ?: return@withContext DomainResult.Failure(AuthError.INVALID_CREDENTIALS)
+            val normalizedMobile = ValidationUseCases.normalizeMobileNumber(mobileNumber)
+            val owner = ownerDao.getOwnerByMobile(normalizedMobile)
+                ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+
+            when (AccountStatus.fromName(owner.accountStatus)) {
+                AccountStatus.INACTIVE -> return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
+                AccountStatus.SUSPENDED -> return@withContext DomainResult.Failure(AuthError.ACCOUNT_SUSPENDED)
+                AccountStatus.ACTIVE -> Unit
+            }
+
+            val now = System.currentTimeMillis()
+            val lockedUntil = owner.lockedUntilMillis
+            if (lockedUntil != null && lockedUntil > now) {
+                return@withContext DomainResult.Failure(AuthError.ACCOUNT_LOCKED)
+            }
+
             val verified = PasswordHasher.verifySecret(password, owner.passwordHash)
             if (!verified) {
-                return@withContext DomainResult.Failure(AuthError.INVALID_CREDENTIALS)
+                val nextAttempts = owner.failedLoginAttempts + 1
+                val shouldLock = nextAttempts >= OWNER_MAX_FAILED_ATTEMPTS
+                ownerDao.updateOwner(
+                    owner.copy(
+                        failedLoginAttempts = nextAttempts,
+                        lockedUntilMillis = if (shouldLock) now + OWNER_LOCKOUT_DURATION_MILLIS else null,
+                        updatedAt = now
+                    )
+                )
+                return@withContext DomainResult.Failure(
+                    if (shouldLock) AuthError.ACCOUNT_LOCKED else AuthError.INVALID_CREDENTIALS
+                )
             }
-            val now = System.currentTimeMillis()
-            sessionPreferences.startSession(owner.ownerId, now)
+
+            val updatedOwner = owner.copy(
+                failedLoginAttempts = 0,
+                lockedUntilMillis = null,
+                lastLoginAt = now,
+                updatedAt = now
+            )
+            ownerDao.updateOwner(updatedOwner)
+
+            val dairyProfile = dairyProfileDao.getDairyProfileByOwnerId(updatedOwner.ownerId)
+            sessionPreferences.startOwnerSession(
+                ownerId = updatedOwner.ownerId,
+                dairyId = dairyProfile?.dairyId,
+                nowMillis = now
+            )
             activityDao.insertActivity(
                 ApplicationActivityEntity(
                     action = "OWNER_LOGIN",
-                    description = "Owner signed in",
+                    description = "Owner signed in (${updatedOwner.ownerCode.ifBlank { updatedOwner.ownerName }})",
                     createdAt = now
                 )
             )
-            DomainResult.Success(owner.toDomain())
+            DomainResult.Success(updatedOwner.toDomain())
         } catch (e: Exception) {
             DomainResult.Failure(AuthError.DATABASE_ERROR)
         }
@@ -266,13 +318,16 @@ class OwnerRepositoryImpl(
         newPassword: String
     ): DomainResult<Unit> = withContext(Dispatchers.IO) {
         try {
-            val owner = ownerDao.getOwner() ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+            val owner = resolveActiveOwnerEntity()
+                ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
             if (!PasswordHasher.verifySecret(currentPassword, owner.passwordHash)) {
                 return@withContext DomainResult.Failure(AuthError.WRONG_CURRENT_PASSWORD)
             }
             val now = System.currentTimeMillis()
             val updated = owner.copy(
                 passwordHash = PasswordHasher.hashSecret(newPassword),
+                failedLoginAttempts = 0,
+                lockedUntilMillis = null,
                 updatedAt = now
             )
             ownerDao.updateOwner(updated)
@@ -289,14 +344,194 @@ class OwnerRepositoryImpl(
         }
     }
 
+    override suspend fun requestPasswordResetOtp(
+        mobileNumber: String
+    ): DomainResult<OtpChallengeDispatch> = withContext(Dispatchers.IO) {
+        val normalized = ValidationUseCases.normalizeMobileNumber(mobileNumber)
+        if (!ValidationUseCases.validateMobileNumber(normalized)) {
+            return@withContext DomainResult.Failure(AuthError.INVALID_INPUT)
+        }
+        try {
+            val owner = ownerDao.getOwnerByMobile(normalized)
+                ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+
+            when (AccountStatus.fromName(owner.accountStatus)) {
+                AccountStatus.INACTIVE -> return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
+                AccountStatus.SUSPENDED -> return@withContext DomainResult.Failure(AuthError.ACCOUNT_SUSPENDED)
+                AccountStatus.ACTIVE -> Unit
+            }
+
+            val now = System.currentTimeMillis()
+            val expiresAt = now + OTP_EXPIRY_MILLIS
+            val otpCode = PasswordHasher.generateNumericOtp(6)
+            val otpHash = PasswordHasher.hashSecret(otpCode)
+
+            val resendCount = database.withTransaction {
+                val prev = otpChallengeDao.getLatestActiveChallenge(normalized)
+                val nextResend = (prev?.resendCount ?: 0) + 1
+                otpChallengeDao.invalidateActiveChallengesForOwner(owner.ownerId)
+                otpChallengeDao.insertChallenge(
+                    OwnerOtpChallengeEntity(
+                        ownerId = owner.ownerId,
+                        mobileNumber = normalized,
+                        otpHash = otpHash,
+                        createdAtMillis = now,
+                        expiresAtMillis = expiresAt,
+                        attemptsRemaining = OTP_MAX_ATTEMPTS,
+                        resendCount = nextResend,
+                        isVerified = false,
+                        isConsumed = false
+                    )
+                )
+                activityDao.insertActivity(
+                    ApplicationActivityEntity(
+                        action = "OTP_REQUESTED",
+                        description = "Password reset OTP generated for ${ValidationUseCases.maskMobileNumber(normalized)}",
+                        createdAt = now
+                    )
+                )
+                nextResend
+            }
+
+            DomainResult.Success(
+                OtpChallengeDispatch(
+                    ownerId = owner.ownerId,
+                    maskedMobile = ValidationUseCases.maskMobileNumber(normalized),
+                    expiresAtMillis = expiresAt,
+                    resendCount = resendCount,
+                    remainingAttempts = OTP_MAX_ATTEMPTS,
+                    localChannelOtpCode = otpCode
+                )
+            )
+        } catch (e: Exception) {
+            DomainResult.Failure(AuthError.DATABASE_ERROR)
+        }
+    }
+
+    override suspend fun verifyPasswordResetOtp(
+        mobileNumber: String,
+        otpCode: String
+    ): DomainResult<Unit> = withContext(Dispatchers.IO) {
+        val normalized = ValidationUseCases.normalizeMobileNumber(mobileNumber)
+        val cleanOtp = otpCode.trim()
+        if (!ValidationUseCases.validateMobileNumber(normalized) ||
+            !ValidationUseCases.validateOtpCode(cleanOtp)
+        ) {
+            return@withContext DomainResult.Failure(AuthError.OTP_INVALID)
+        }
+        try {
+            val owner = ownerDao.getOwnerByMobile(normalized)
+                ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+            when (AccountStatus.fromName(owner.accountStatus)) {
+                AccountStatus.INACTIVE -> return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
+                AccountStatus.SUSPENDED -> return@withContext DomainResult.Failure(AuthError.ACCOUNT_SUSPENDED)
+                AccountStatus.ACTIVE -> Unit
+            }
+
+            val challenge = otpChallengeDao.getLatestActiveChallenge(normalized)
+                ?: return@withContext DomainResult.Failure(AuthError.OTP_EXPIRED)
+            val now = System.currentTimeMillis()
+            if (now > challenge.expiresAtMillis) {
+                otpChallengeDao.updateChallenge(challenge.copy(isConsumed = true))
+                return@withContext DomainResult.Failure(AuthError.OTP_EXPIRED)
+            }
+            if (challenge.attemptsRemaining <= 0) {
+                return@withContext DomainResult.Failure(AuthError.OTP_RETRY_LIMIT_EXCEEDED)
+            }
+
+            if (!PasswordHasher.verifySecret(cleanOtp, challenge.otpHash)) {
+                val remaining = (challenge.attemptsRemaining - 1).coerceAtLeast(0)
+                otpChallengeDao.updateChallenge(challenge.copy(attemptsRemaining = remaining))
+                return@withContext DomainResult.Failure(
+                    if (remaining == 0) AuthError.OTP_RETRY_LIMIT_EXCEEDED else AuthError.OTP_INVALID
+                )
+            }
+
+            otpChallengeDao.updateChallenge(challenge.copy(isVerified = true))
+            DomainResult.Success(Unit)
+        } catch (e: Exception) {
+            DomainResult.Failure(AuthError.DATABASE_ERROR)
+        }
+    }
+
+    override suspend fun completeOtpPasswordReset(
+        mobileNumber: String,
+        otpCode: String,
+        newPassword: String
+    ): DomainResult<Unit> = withContext(Dispatchers.IO) {
+        val normalized = ValidationUseCases.normalizeMobileNumber(mobileNumber)
+        val cleanOtp = otpCode.trim()
+        if (!ValidationUseCases.validateMobileNumber(normalized) ||
+            !ValidationUseCases.validateOtpCode(cleanOtp)
+        ) {
+            return@withContext DomainResult.Failure(AuthError.OTP_INVALID)
+        }
+        if (!ValidationUseCases.validatePasswordStrength(newPassword)) {
+            return@withContext DomainResult.Failure(AuthError.INVALID_INPUT)
+        }
+
+        try {
+            val now = System.currentTimeMillis()
+            val passwordHash = PasswordHasher.hashSecret(newPassword)
+            database.withTransaction {
+                val owner = ownerDao.getOwnerByMobile(normalized)
+                    ?: return@withTransaction DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+                when (AccountStatus.fromName(owner.accountStatus)) {
+                    AccountStatus.INACTIVE -> return@withTransaction DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
+                    AccountStatus.SUSPENDED -> return@withTransaction DomainResult.Failure(AuthError.ACCOUNT_SUSPENDED)
+                    AccountStatus.ACTIVE -> Unit
+                }
+
+                val challenge = otpChallengeDao.getLatestActiveChallenge(normalized)
+                    ?: return@withTransaction DomainResult.Failure(AuthError.OTP_EXPIRED)
+                if (now > challenge.expiresAtMillis) {
+                    otpChallengeDao.updateChallenge(challenge.copy(isConsumed = true))
+                    return@withTransaction DomainResult.Failure(AuthError.OTP_EXPIRED)
+                }
+                if (!challenge.isVerified) {
+                    return@withTransaction DomainResult.Failure(AuthError.OTP_NOT_VERIFIED)
+                }
+                if (!PasswordHasher.verifySecret(cleanOtp, challenge.otpHash)) {
+                    return@withTransaction DomainResult.Failure(AuthError.OTP_INVALID)
+                }
+
+                ownerDao.updateOwner(
+                    owner.copy(
+                        passwordHash = passwordHash,
+                        failedLoginAttempts = 0,
+                        lockedUntilMillis = null,
+                        updatedAt = now
+                    )
+                )
+                otpChallengeDao.updateChallenge(challenge.copy(isConsumed = true))
+                activityDao.insertActivity(
+                    ApplicationActivityEntity(
+                        action = "PASSWORD_RESET",
+                        description = "Password reset after OTP verification",
+                        createdAt = now
+                    )
+                )
+                DomainResult.Success(Unit)
+            }
+        } catch (e: Exception) {
+            DomainResult.Failure(AuthError.DATABASE_ERROR)
+        }
+    }
+
     override suspend fun resetPasswordWithRecoveryKey(
         mobileNumber: String,
         recoveryKey: String,
         newPassword: String
     ): DomainResult<String> = withContext(Dispatchers.IO) {
         try {
-            val owner = ownerDao.getOwnerByMobile(mobileNumber.trim())
+            val normalized = ValidationUseCases.normalizeMobileNumber(mobileNumber)
+            val owner = ownerDao.getOwnerByMobile(normalized)
                 ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+            when (AccountStatus.fromName(owner.accountStatus)) {
+                AccountStatus.INACTIVE -> return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
+                AccountStatus.SUSPENDED -> return@withContext DomainResult.Failure(AuthError.ACCOUNT_SUSPENDED)
+                AccountStatus.ACTIVE -> Unit
+            }
             if (!PasswordHasher.verifyRecoveryKey(recoveryKey, owner.recoveryKeyHash)) {
                 return@withContext DomainResult.Failure(AuthError.RECOVERY_FAILED)
             }
@@ -305,6 +540,8 @@ class OwnerRepositoryImpl(
             val updated = owner.copy(
                 passwordHash = PasswordHasher.hashSecret(newPassword),
                 recoveryKeyHash = PasswordHasher.hashRecoveryKey(nextRecoveryKey),
+                failedLoginAttempts = 0,
+                lockedUntilMillis = null,
                 updatedAt = now
             )
             ownerDao.updateOwner(updated)
@@ -323,7 +560,8 @@ class OwnerRepositoryImpl(
 
     override suspend fun regenerateRecoveryKey(): DomainResult<String> = withContext(Dispatchers.IO) {
         try {
-            val owner = ownerDao.getOwner() ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+            val owner = resolveActiveOwnerEntity()
+                ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
             val now = System.currentTimeMillis()
             val nextRecoveryKey = PasswordHasher.generateRecoveryKey()
             ownerDao.updateOwner(
@@ -344,11 +582,23 @@ class OwnerRepositoryImpl(
             DomainResult.Failure(AuthError.DATABASE_ERROR)
         }
     }
+
+    private suspend fun resolveActiveOwnerEntity(): OwnerEntity? {
+        val session = sessionPreferences.getSessionState()
+        val activeId = if (session.isLoggedIn && session.role == SessionRole.OWNER) session.ownerId else null
+        return if (activeId != null) {
+            ownerDao.getOwnerById(activeId)
+        } else {
+            ownerDao.getOwner()
+        }
+    }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class DairyProfileRepositoryImpl(
     private val context: Context,
-    private val database: OmkarDairyDatabase
+    private val database: OmkarDairyDatabase,
+    private val sessionPreferences: SessionPreferences? = null
 ) : DairyProfileRepository {
 
     private val ownerDao = database.ownerDao()
@@ -357,11 +607,32 @@ class DairyProfileRepositoryImpl(
     private val activityDao = database.applicationActivityDao()
 
     override fun observeDairyProfile(): Flow<DairyProfile?> {
-        return profileDao.observeDairyProfile().map { it?.toDomain() }
+        return if (sessionPreferences == null) {
+            profileDao.observeDairyProfile().map { it?.toDomain() }
+        } else {
+            sessionPreferences.sessionStateFlow.flatMapLatest { session ->
+                val activeOwnerId = if (session.isLoggedIn && session.role == SessionRole.OWNER) {
+                    session.ownerId
+                } else {
+                    null
+                }
+                if (activeOwnerId != null) {
+                    profileDao.observeDairyProfileByOwnerId(activeOwnerId)
+                } else {
+                    profileDao.observeDairyProfile()
+                }
+            }.map { it?.toDomain() }
+        }
     }
 
     override suspend fun getDairyProfile(): DairyProfile? = withContext(Dispatchers.IO) {
-        profileDao.getDairyProfile()?.toDomain()
+        val activeOwnerId = resolveActiveOwnerId()
+        val entity = if (activeOwnerId != null) {
+            profileDao.getDairyProfileByOwnerId(activeOwnerId)
+        } else {
+            profileDao.getDairyProfile()
+        }
+        entity?.toDomain()
     }
 
     override suspend fun saveDairyProfile(
@@ -377,11 +648,18 @@ class DairyProfileRepositoryImpl(
         logoPath: String?
     ): DomainResult<DairyProfile> = withContext(Dispatchers.IO) {
         try {
-            val owner = ownerDao.getOwner() ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
-            val existing = profileDao.getDairyProfile()
+            val activeOwnerId = resolveActiveOwnerId()
+            val owner = if (activeOwnerId != null) {
+                ownerDao.getOwnerById(activeOwnerId)
+            } else {
+                ownerDao.getOwner()
+            } ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+
+            val existing = profileDao.getDairyProfileByOwnerId(owner.ownerId)
             val now = System.currentTimeMillis()
-            val entity = DairyProfileEntity(
-                dairyId = 1L,
+            val targetDairyId = existing?.dairyId ?: if (profileDao.getDairyProfileCount() == 0) 1L else 0L
+            val draftEntity = DairyProfileEntity(
+                dairyId = targetDairyId,
                 ownerId = owner.ownerId,
                 dairyName = dairyName.trim(),
                 dairyCode = dairyCode?.trim()?.takeIf { it.isNotEmpty() },
@@ -397,7 +675,10 @@ class DairyProfileRepositoryImpl(
                 updatedAt = now,
                 recordVersion = (existing?.recordVersion ?: 0) + 1,
                 syncStatus = SyncRecordStatus.PENDING.name,
-                syncUuid = existing?.syncUuid?.takeIf { it.isNotBlank() } ?: SyncQueueEnqueuer.newSyncUuid("DAIRY")
+                syncUuid = existing?.syncUuid?.takeIf { it.isNotBlank() } ?: SyncQueueEnqueuer.newSyncUuid("DAIRY"),
+                tenantDairyCode = existing?.tenantDairyCode?.takeIf { it.isNotBlank() }
+                    ?: owner.tenantDairyId.ifBlank { "DRY-00001" },
+                contactNumber = existing?.contactNumber?.takeIf { it.isNotBlank() } ?: mobileNumber.trim()
             )
             val prevMap = existing?.let {
                 mapOf(
@@ -413,22 +694,35 @@ class DairyProfileRepositoryImpl(
                 )
             } ?: emptyMap()
             val nextMap = mapOf(
-                "dairyName" to entity.dairyName,
-                "dairyCode" to entity.dairyCode,
-                "ownerName" to entity.ownerName,
-                "mobileNumber" to entity.mobileNumber,
-                "village" to entity.village,
-                "taluka" to entity.taluka,
-                "district" to entity.district,
-                "state" to entity.state,
-                "address" to entity.address
+                "dairyName" to draftEntity.dairyName,
+                "dairyCode" to draftEntity.dairyCode,
+                "ownerName" to draftEntity.ownerName,
+                "mobileNumber" to draftEntity.mobileNumber,
+                "village" to draftEntity.village,
+                "taluka" to draftEntity.taluka,
+                "district" to draftEntity.district,
+                "state" to draftEntity.state,
+                "address" to draftEntity.address
             )
             val diffs = AuditRecorder.computeFieldDiffs(prevMap, nextMap)
-            database.withTransaction {
-                profileDao.upsertDairyProfile(entity)
+            val savedEntity = database.withTransaction {
+                val insertedOrUpdatedId = profileDao.upsertDairyProfile(draftEntity)
+                val finalId = if (existing != null) existing.dairyId else insertedOrUpdatedId
+                val finalCode = draftEntity.tenantDairyCode.ifBlank {
+                    String.format(Locale.US, "DRY-%05d", finalId)
+                }
+                val persisted = draftEntity.copy(dairyId = finalId, tenantDairyCode = finalCode)
+                if (persisted.tenantDairyCode != draftEntity.tenantDairyCode) {
+                    profileDao.upsertDairyProfile(persisted)
+                }
+                database.customerAuthMappingDao().updateDairyNameForOwner(
+                    ownerId = owner.ownerId,
+                    dairyName = persisted.dairyName,
+                    updatedAt = now
+                )
                 SyncQueueEnqueuer.enqueueDairyProfile(
                     database = database,
-                    entity = entity,
+                    entity = persisted,
                     operationType = if (existing == null) "CREATE" else "UPDATE",
                     now = now
                 )
@@ -440,7 +734,7 @@ class DairyProfileRepositoryImpl(
                 activityDao.insertActivity(
                     ApplicationActivityEntity(
                         action = "DAIRY_PROFILE_SAVED",
-                        description = "Dairy profile updated: ${entity.dairyName}",
+                        description = "Dairy profile updated: ${persisted.dairyName}",
                         createdAt = now
                     )
                 )
@@ -448,18 +742,19 @@ class DairyProfileRepositoryImpl(
                     database = database,
                     module = AuditModule.SETTINGS,
                     action = AuditActionType.IMPORTANT_SETTINGS_UPDATED,
-                    recordId = "DAIRY_PROFILE_1",
-                    recordTitle = entity.dairyName,
+                    recordId = "DAIRY_PROFILE_${persisted.dairyId}",
+                    recordTitle = persisted.dairyName,
                     previousValue = if (existing == null) null else AuditRecorder.snapshotJson(prevMap),
                     newValue = AuditRecorder.snapshotJson(nextMap),
-                    diffSummary = AuditRecorder.formatDiffSummary(diffs, "Dairy profile saved: ${entity.dairyName}"),
+                    diffSummary = AuditRecorder.formatDiffSummary(diffs, "Dairy profile saved: ${persisted.dairyName}"),
                     performedByOverride = owner.ownerName,
                     createdAtMillis = now
                 )
                 SyncQueueEnqueuer.enqueueAuditHistory(database, auditEntry, now)
+                persisted
             }
             SyncScheduler.enqueueImmediateSync(context)
-            DomainResult.Success(entity.toDomain())
+            DomainResult.Success(savedEntity.toDomain())
         } catch (e: Exception) {
             DomainResult.Failure(AuthError.DATABASE_ERROR)
         }
@@ -476,6 +771,11 @@ class DairyProfileRepositoryImpl(
             }
             if (destFile.exists() && destFile.length() > 0L) destFile.absolutePath else null
         }.getOrNull()
+    }
+
+    private suspend fun resolveActiveOwnerId(): Long? {
+        val session = sessionPreferences?.getSessionState() ?: return null
+        return if (session.isLoggedIn && session.role == SessionRole.OWNER) session.ownerId else null
     }
 }
 

@@ -16,17 +16,24 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.omkar.dairy.data.local.SessionState
 import com.omkar.dairy.di.AppContainer
 import com.omkar.dairy.domain.model.AppSettings
 import com.omkar.dairy.domain.model.AuthSessionDecision
 import com.omkar.dairy.domain.model.CollectionSession
 import com.omkar.dairy.domain.model.MilkType
+import com.omkar.dairy.domain.model.SessionRole
+import com.omkar.dairy.presentation.admin.AdminDashboardScreen
+import com.omkar.dairy.presentation.admin.AdminLoginScreen
+import com.omkar.dairy.presentation.admin.AdminOwnerDetailScreen
+import com.omkar.dairy.presentation.admin.AdminOwnerRegistrationScreen
+import com.omkar.dairy.presentation.admin.AdminSetupScreen
+import com.omkar.dairy.presentation.admin.AdminViewModel
 import com.omkar.dairy.presentation.audit.AuditHistoryScreen
 import com.omkar.dairy.presentation.audit.AuditViewModel
 import com.omkar.dairy.presentation.auth.AuthViewModel
 import com.omkar.dairy.presentation.auth.ForgotPasswordScreen
 import com.omkar.dairy.presentation.auth.OwnerLoginScreen
-import com.omkar.dairy.presentation.auth.OwnerRegistrationScreen
 import com.omkar.dairy.presentation.backup.BackupDashboardScreen
 import com.omkar.dairy.presentation.backup.BackupHistoryScreen
 import com.omkar.dairy.presentation.backup.BackupRestoreScreen
@@ -45,6 +52,11 @@ import com.omkar.dairy.presentation.customers.CustomerFormScreen
 import com.omkar.dairy.presentation.customers.CustomerListScreen
 import com.omkar.dairy.presentation.customers.CustomerSearchFilterScreen
 import com.omkar.dairy.presentation.customers.CustomerViewModel
+import com.omkar.dairy.presentation.customerportal.CustomerAuthViewModel
+import com.omkar.dairy.presentation.customerportal.CustomerDashboardScreen
+import com.omkar.dairy.presentation.customerportal.CustomerDashboardViewModel
+import com.omkar.dairy.presentation.customerportal.CustomerForgotPasswordScreen
+import com.omkar.dairy.presentation.customerportal.CustomerLoginScreen
 import com.omkar.dairy.presentation.dashboard.DashboardScreen
 import com.omkar.dairy.presentation.dashboard.DashboardViewModel
 import com.omkar.dairy.presentation.ledger.AdvanceEntryScreen
@@ -107,13 +119,25 @@ import kotlinx.coroutines.launch
 
 object OmkarRoutes {
     const val SPLASH = "splash"
-    const val REGISTER = "owner_register"
     const val LOGIN = "owner_login?locked={locked}"
     const val FORGOT_PASSWORD = "forgot_password"
     const val DAIRY_SETUP = "dairy_profile_setup"
     const val DAIRY_EDIT = "dairy_profile_edit"
     const val DASHBOARD = "dashboard"
     const val SETTINGS = "settings"
+
+    // Phase 11: Global Admin Portal Routes
+    const val ADMIN_LOGIN = "admin/login"
+    const val ADMIN_SETUP = "admin/setup"
+    const val ADMIN_DASHBOARD = "admin/dashboard"
+    const val ADMIN_OWNER_REGISTER = "admin/owner/register"
+    const val ADMIN_OWNER_EDIT = "admin/owner/edit/{ownerId}"
+    const val ADMIN_OWNER_DETAIL = "admin/owner/detail/{ownerId}"
+
+    // Phase 12: Customer Portal Routes (Strictly Read-Only, No Self-Signup)
+    const val CUSTOMER_LOGIN = "customer/login?locked={locked}"
+    const val CUSTOMER_FORGOT_PASSWORD = "customer/forgot_password"
+    const val CUSTOMER_DASHBOARD = "customer/dashboard"
 
     // Phase 2: Customer Management
     const val CUSTOMERS_LIST = "customers"
@@ -196,6 +220,12 @@ object OmkarRoutes {
     fun loginRoute(lockedByInactivity: Boolean = false): String =
         "owner_login?locked=$lockedByInactivity"
 
+    fun customerLoginRoute(lockedByInactivity: Boolean = false): String =
+        "customer/login?locked=$lockedByInactivity"
+
+    fun adminOwnerEditRoute(ownerId: Long): String = "admin/owner/edit/$ownerId"
+    fun adminOwnerDetailRoute(ownerId: Long): String = "admin/owner/detail/$ownerId"
+
     fun customerEditRoute(customerId: Long): String = "customers/edit/$customerId"
     fun customerDetailsRoute(customerId: Long): String = "customers/details/$customerId"
 
@@ -253,11 +283,20 @@ fun OmkarDairyNavHost(
     val scope = rememberCoroutineScope()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    val sessionState by container.sessionPreferences.sessionStateFlow
+        .collectAsStateWithLifecycle(initialValue = SessionState())
     val activeDairyProfile by container.dairyProfileRepository.observeDairyProfile()
         .collectAsStateWithLifecycle(initialValue = null)
 
+    val adminViewModel: AdminViewModel = viewModel(
+        factory = AdminViewModel.Factory(container.adminRepository)
+    )
+
     val customerViewModel: CustomerViewModel = viewModel(
-        factory = CustomerViewModel.Factory(container.customerRepository)
+        factory = CustomerViewModel.Factory(
+            customerRepository = container.customerRepository,
+            customerAuthRepository = container.customerAuthRepository
+        )
     )
 
     val milkCollectionViewModel: MilkCollectionViewModel = viewModel(
@@ -395,19 +434,84 @@ fun OmkarDairyNavHost(
         OmkarRoutes.SYNC_STATUS,
         OmkarRoutes.ANIMAL_FEED,
         OmkarRoutes.MILK_SALES,
-        OmkarRoutes.DAIRY_EXPENSES
+        OmkarRoutes.DAIRY_EXPENSES,
+        OmkarRoutes.APP_HELPER
     )
+
+    val isAdminProtectedRoute = currentRoute in setOf(
+        OmkarRoutes.ADMIN_DASHBOARD,
+        OmkarRoutes.ADMIN_OWNER_REGISTER,
+        OmkarRoutes.ADMIN_OWNER_EDIT,
+        OmkarRoutes.ADMIN_OWNER_DETAIL
+    )
+
+    val isCustomerProtectedRoute = currentRoute == OmkarRoutes.CUSTOMER_DASHBOARD
+
+    val anyProtectedRoute = isProtectedRoute || isAdminProtectedRoute || isCustomerProtectedRoute
+
+    // Role-based route guards: strict 3-role separation across ADMIN, OWNER, CUSTOMER
+    LaunchedEffect(currentRoute, sessionState) {
+        if (currentRoute == null || currentRoute == OmkarRoutes.SPLASH) return@LaunchedEffect
+        when {
+            isAdminProtectedRoute && (!sessionState.isLoggedIn || sessionState.role != SessionRole.ADMIN) -> {
+                val target = when {
+                    sessionState.isLoggedIn && sessionState.role == SessionRole.OWNER -> OmkarRoutes.DASHBOARD
+                    sessionState.isLoggedIn && sessionState.role == SessionRole.CUSTOMER -> OmkarRoutes.CUSTOMER_DASHBOARD
+                    else -> OmkarRoutes.ADMIN_LOGIN
+                }
+                navController.navigate(target) {
+                    popUpTo(0) { inclusive = true }
+                }
+            }
+            isCustomerProtectedRoute && (!sessionState.isLoggedIn || sessionState.role != SessionRole.CUSTOMER) -> {
+                val target = when {
+                    sessionState.isLoggedIn && sessionState.role == SessionRole.OWNER -> OmkarRoutes.DASHBOARD
+                    sessionState.isLoggedIn && sessionState.role == SessionRole.ADMIN -> OmkarRoutes.ADMIN_DASHBOARD
+                    else -> OmkarRoutes.customerLoginRoute(sessionState.lockedByInactivity)
+                }
+                navController.navigate(target) {
+                    popUpTo(0) { inclusive = true }
+                }
+            }
+            isProtectedRoute && (!sessionState.isLoggedIn || sessionState.role != SessionRole.OWNER) -> {
+                val target = when {
+                    sessionState.isLoggedIn && sessionState.role == SessionRole.CUSTOMER -> OmkarRoutes.CUSTOMER_DASHBOARD
+                    sessionState.isLoggedIn && sessionState.role == SessionRole.ADMIN -> OmkarRoutes.ADMIN_DASHBOARD
+                    else -> OmkarRoutes.loginRoute(sessionState.lockedByInactivity)
+                }
+                navController.navigate(target) {
+                    popUpTo(0) { inclusive = true }
+                }
+            }
+        }
+    }
 
     // Enforce inactivity auto-lock on lifecycle resume and periodic checks while on protected screens
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, isProtectedRoute) {
+    DisposableEffect(lifecycleOwner, anyProtectedRoute, isAdminProtectedRoute, isCustomerProtectedRoute) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && isProtectedRoute) {
+            if (event == Lifecycle.Event.ON_RESUME && anyProtectedRoute) {
                 scope.launch {
                     if (container.ownerRepository.isSessionTimedOut()) {
-                        container.ownerRepository.logout(lockedByInactivity = true)
-                        navController.navigate(OmkarRoutes.loginRoute(lockedByInactivity = true)) {
-                            popUpTo(0) { inclusive = true }
+                        when {
+                            isAdminProtectedRoute -> {
+                                container.adminRepository.logoutAdmin(lockedByInactivity = true)
+                                navController.navigate(OmkarRoutes.ADMIN_LOGIN) {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            }
+                            isCustomerProtectedRoute -> {
+                                container.customerAuthRepository.logoutCustomer(lockedByInactivity = true)
+                                navController.navigate(OmkarRoutes.customerLoginRoute(lockedByInactivity = true)) {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            }
+                            else -> {
+                                container.ownerRepository.logout(lockedByInactivity = true)
+                                navController.navigate(OmkarRoutes.loginRoute(lockedByInactivity = true)) {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            }
                         }
                     }
                 }
@@ -417,13 +521,29 @@ fun OmkarDairyNavHost(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(isProtectedRoute) {
-        while (isProtectedRoute) {
+    LaunchedEffect(anyProtectedRoute, isAdminProtectedRoute, isCustomerProtectedRoute) {
+        while (anyProtectedRoute) {
             delay(30_000L)
             if (container.ownerRepository.isSessionTimedOut()) {
-                container.ownerRepository.logout(lockedByInactivity = true)
-                navController.navigate(OmkarRoutes.loginRoute(lockedByInactivity = true)) {
-                    popUpTo(0) { inclusive = true }
+                when {
+                    isAdminProtectedRoute -> {
+                        container.adminRepository.logoutAdmin(lockedByInactivity = true)
+                        navController.navigate(OmkarRoutes.ADMIN_LOGIN) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
+                    isCustomerProtectedRoute -> {
+                        container.customerAuthRepository.logoutCustomer(lockedByInactivity = true)
+                        navController.navigate(OmkarRoutes.customerLoginRoute(lockedByInactivity = true)) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
+                    else -> {
+                        container.ownerRepository.logout(lockedByInactivity = true)
+                        navController.navigate(OmkarRoutes.loginRoute(lockedByInactivity = true)) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
                 }
                 break
             }
@@ -445,30 +565,15 @@ fun OmkarDairyNavHost(
                 viewModel = vm,
                 onNavigate = { decision ->
                     val target = when (decision) {
-                        AuthSessionDecision.NeedsRegistration -> OmkarRoutes.REGISTER
+                        AuthSessionDecision.NeedsRegistration -> OmkarRoutes.loginRoute(false)
                         is AuthSessionDecision.NeedsLogin -> OmkarRoutes.loginRoute(decision.lockedByInactivity)
                         AuthSessionDecision.NeedsDairyProfileSetup -> OmkarRoutes.DAIRY_SETUP
                         AuthSessionDecision.Authenticated -> OmkarRoutes.DASHBOARD
+                        AuthSessionDecision.AdminAuthenticated -> OmkarRoutes.ADMIN_DASHBOARD
+                        AuthSessionDecision.CustomerAuthenticated -> OmkarRoutes.CUSTOMER_DASHBOARD
                     }
                     navController.navigate(target) {
                         popUpTo(OmkarRoutes.SPLASH) { inclusive = true }
-                    }
-                }
-            )
-        }
-
-        composable(OmkarRoutes.REGISTER) {
-            val vm: AuthViewModel = viewModel(
-                factory = AuthViewModel.Factory(
-                    ownerRepository = container.ownerRepository,
-                    dairyProfileRepository = container.dairyProfileRepository
-                )
-            )
-            OwnerRegistrationScreen(
-                viewModel = vm,
-                onRegistrationComplete = {
-                    navController.navigate(OmkarRoutes.DAIRY_SETUP) {
-                        popUpTo(OmkarRoutes.REGISTER) { inclusive = true }
                     }
                 }
             )
@@ -505,6 +610,12 @@ fun OmkarDairyNavHost(
                 },
                 onForgotPassword = {
                     navController.navigate(OmkarRoutes.FORGOT_PASSWORD)
+                },
+                onOpenCustomerLogin = {
+                    navController.navigate(OmkarRoutes.customerLoginRoute(false))
+                },
+                onOpenAdminPortal = {
+                    navController.navigate(OmkarRoutes.ADMIN_LOGIN)
                 }
             )
         }
@@ -519,6 +630,164 @@ fun OmkarDairyNavHost(
             ForgotPasswordScreen(
                 viewModel = vm,
                 onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        // Phase 12: Customer Login, OTP Forgot Password & Strictly Read-Only Portal
+        composable(
+            route = OmkarRoutes.CUSTOMER_LOGIN,
+            arguments = listOf(
+                navArgument("locked") {
+                    type = NavType.BoolType
+                    defaultValue = false
+                }
+            )
+        ) { entry ->
+            val locked = entry.arguments?.getBoolean("locked") == true
+            val vm: CustomerAuthViewModel = viewModel(
+                factory = CustomerAuthViewModel.Factory(
+                    customerAuthRepository = container.customerAuthRepository,
+                    ownerRepository = container.ownerRepository
+                )
+            )
+            CustomerLoginScreen(
+                viewModel = vm,
+                lockedByInactivity = locked,
+                onLoginSuccess = {
+                    navController.navigate(OmkarRoutes.CUSTOMER_DASHBOARD) {
+                        popUpTo(OmkarRoutes.CUSTOMER_LOGIN) { inclusive = true }
+                    }
+                },
+                onForgotPassword = {
+                    navController.navigate(OmkarRoutes.CUSTOMER_FORGOT_PASSWORD)
+                },
+                onBackToOwnerLogin = {
+                    if (!navController.popBackStack()) {
+                        navController.navigate(OmkarRoutes.loginRoute(false)) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
+                }
+            )
+        }
+
+        composable(OmkarRoutes.CUSTOMER_FORGOT_PASSWORD) {
+            val vm: CustomerAuthViewModel = viewModel(
+                factory = CustomerAuthViewModel.Factory(
+                    customerAuthRepository = container.customerAuthRepository,
+                    ownerRepository = container.ownerRepository
+                )
+            )
+            CustomerForgotPasswordScreen(
+                viewModel = vm,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(OmkarRoutes.CUSTOMER_DASHBOARD) {
+            val vm: CustomerDashboardViewModel = viewModel(
+                factory = CustomerDashboardViewModel.Factory(container.customerAuthRepository)
+            )
+            CustomerDashboardScreen(
+                viewModel = vm,
+                settings = settings,
+                onLoggedOut = {
+                    navController.navigate(OmkarRoutes.customerLoginRoute(false)) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        // Phase 11: Admin Portal Composables
+        composable(OmkarRoutes.ADMIN_LOGIN) {
+            AdminLoginScreen(
+                viewModel = adminViewModel,
+                onNavigateBack = {
+                    if (!navController.popBackStack()) {
+                        navController.navigate(OmkarRoutes.loginRoute(false)) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
+                },
+                onOpenAdminSetup = {
+                    navController.navigate(OmkarRoutes.ADMIN_SETUP)
+                },
+                onAdminAuthenticated = {
+                    navController.navigate(OmkarRoutes.ADMIN_DASHBOARD) {
+                        popUpTo(OmkarRoutes.ADMIN_LOGIN) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable(OmkarRoutes.ADMIN_SETUP) {
+            AdminSetupScreen(
+                viewModel = adminViewModel,
+                onNavigateBack = { navController.popBackStack() },
+                onSetupComplete = {
+                    navController.navigate(OmkarRoutes.ADMIN_DASHBOARD) {
+                        popUpTo(OmkarRoutes.ADMIN_LOGIN) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable(OmkarRoutes.ADMIN_DASHBOARD) {
+            AdminDashboardScreen(
+                viewModel = adminViewModel,
+                onRegisterOwner = {
+                    navController.navigate(OmkarRoutes.ADMIN_OWNER_REGISTER)
+                },
+                onOpenOwnerDetail = { ownerId ->
+                    navController.navigate(OmkarRoutes.adminOwnerDetailRoute(ownerId))
+                },
+                onLoggedOut = {
+                    navController.navigate(OmkarRoutes.loginRoute(false)) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable(OmkarRoutes.ADMIN_OWNER_REGISTER) {
+            AdminOwnerRegistrationScreen(
+                viewModel = adminViewModel,
+                editingOwnerId = null,
+                onBack = { navController.popBackStack() },
+                onSavedSuccess = { newOwnerId ->
+                    navController.navigate(OmkarRoutes.adminOwnerDetailRoute(newOwnerId)) {
+                        popUpTo(OmkarRoutes.ADMIN_OWNER_REGISTER) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable(
+            route = OmkarRoutes.ADMIN_OWNER_EDIT,
+            arguments = listOf(navArgument("ownerId") { type = NavType.LongType })
+        ) { entry ->
+            val ownerId = entry.arguments?.getLong("ownerId") ?: return@composable
+            AdminOwnerRegistrationScreen(
+                viewModel = adminViewModel,
+                editingOwnerId = ownerId,
+                onBack = { navController.popBackStack() },
+                onSavedSuccess = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = OmkarRoutes.ADMIN_OWNER_DETAIL,
+            arguments = listOf(navArgument("ownerId") { type = NavType.LongType })
+        ) { entry ->
+            val ownerId = entry.arguments?.getLong("ownerId") ?: return@composable
+            AdminOwnerDetailScreen(
+                viewModel = adminViewModel,
+                ownerId = ownerId,
+                onBack = { navController.popBackStack() },
+                onEditOwner = { id ->
+                    navController.navigate(OmkarRoutes.adminOwnerEditRoute(id))
+                }
             )
         }
 

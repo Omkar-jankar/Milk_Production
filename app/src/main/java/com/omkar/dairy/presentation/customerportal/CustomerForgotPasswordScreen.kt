@@ -1,0 +1,298 @@
+package com.omkar.dairy.presentation.customerportal
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Password
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.omkar.dairy.presentation.components.DairyFormTextField
+import com.omkar.dairy.presentation.components.DairyPasswordField
+import com.omkar.dairy.presentation.components.DairyPrimaryButton
+import com.omkar.dairy.presentation.components.InfoBannerCard
+import com.omkar.dairy.presentation.components.appString
+import com.omkar.dairy.presentation.theme.OmkarColors
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CustomerForgotPasswordScreen(
+    viewModel: CustomerAuthViewModel,
+    onNavigateBack: () -> Unit
+) {
+    BackHandler(onBack = onNavigateBack)
+
+    val state by viewModel.forgotState.collectAsStateWithLifecycle()
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(appString(R.string.p12_customer_forgot_title)) },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.testTag("customer_forgot_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = appString(R.string.action_back)
+                        )
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 540.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .testTag("customer_forgot_password_screen"),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                InfoBannerCard(
+                    text = appString(R.string.p12_customer_forgot_subtitle),
+                    icon = Icons.Rounded.Shield
+                )
+
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        when (state.otpStep) {
+                            CustomerOtpStep.ENTER_MOBILE -> {
+                                Text(
+                                    text = appString(R.string.p11_otp_step_mobile_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                DairyFormTextField(
+                                    value = state.mobileNumber,
+                                    onValueChange = viewModel::onForgotMobileChange,
+                                    label = appString(R.string.label_mobile_number),
+                                    leadingIcon = Icons.Rounded.PhoneAndroid,
+                                    keyboardType = KeyboardType.Number,
+                                    enabled = !state.isLoading,
+                                    testTag = "customer_forgot_mobile_input",
+                                    errorText = state.mobileError?.let { appString(it) }
+                                )
+                                state.formError?.let { errId ->
+                                    InfoBannerCard(
+                                        text = appString(errId),
+                                        icon = Icons.Rounded.Shield,
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                                DairyPrimaryButton(
+                                    text = appString(R.string.p11_otp_send_btn),
+                                    onClick = viewModel::requestOtp,
+                                    isLoading = state.isLoading,
+                                    testTag = "customer_forgot_send_otp_button"
+                                )
+                            }
+
+                            CustomerOtpStep.VERIFY_OTP -> {
+                                Text(
+                                    text = appString(R.string.p11_otp_step_verify_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                InfoBannerCard(
+                                    text = appString(R.string.p11_otp_sent_banner, state.maskedMobile),
+                                    icon = Icons.Rounded.Shield
+                                )
+                                state.localChannelOtpCode?.let { dispatchCode ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = OmkarColors.WarningBg,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = appString(R.string.p11_otp_local_dispatch_notice, dispatchCode),
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = OmkarColors.WarningAmber,
+                                            modifier = Modifier
+                                                .padding(12.dp)
+                                                .testTag("customer_forgot_otp_local_code_notice")
+                                        )
+                                    }
+                                }
+                                DairyFormTextField(
+                                    value = state.otpCode,
+                                    onValueChange = viewModel::onForgotOtpChange,
+                                    label = appString(R.string.p11_otp_code_label),
+                                    leadingIcon = Icons.Rounded.Password,
+                                    keyboardType = KeyboardType.Number,
+                                    enabled = !state.isLoading,
+                                    testTag = "customer_forgot_otp_input",
+                                    errorText = state.otpError?.let { appString(it) },
+                                    supportingHint = appString(R.string.p11_otp_attempts_left, state.remainingAttempts)
+                                )
+                                state.formError?.let { errId ->
+                                    InfoBannerCard(
+                                        text = appString(errId),
+                                        icon = Icons.Rounded.Shield,
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                                DairyPrimaryButton(
+                                    text = appString(R.string.p11_otp_verify_btn),
+                                    onClick = viewModel::verifyOtp,
+                                    isLoading = state.isLoading,
+                                    testTag = "customer_forgot_verify_otp_button"
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    TextButton(
+                                        onClick = viewModel::requestOtp,
+                                        enabled = !state.isLoading,
+                                        modifier = Modifier.testTag("customer_forgot_resend_otp_button")
+                                    ) {
+                                        Text(appString(R.string.p11_otp_resend_btn))
+                                    }
+                                }
+                            }
+
+                            CustomerOtpStep.SET_NEW_PASSWORD -> {
+                                Text(
+                                    text = appString(R.string.p11_otp_step_reset_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                InfoBannerCard(
+                                    text = appString(R.string.p11_otp_verified_badge),
+                                    icon = Icons.Rounded.CheckCircle,
+                                    containerColor = OmkarColors.SuccessBg,
+                                    contentColor = OmkarColors.SuccessGreen
+                                )
+                                DairyPasswordField(
+                                    value = state.newPassword,
+                                    onValueChange = viewModel::onForgotNewPasswordChange,
+                                    label = appString(R.string.label_new_password),
+                                    leadingIcon = Icons.Rounded.Lock,
+                                    passwordVisible = state.passwordVisible,
+                                    onToggleVisibility = viewModel::toggleForgotPasswordVisibility,
+                                    enabled = !state.isLoading,
+                                    testTag = "customer_forgot_new_password_input",
+                                    errorText = state.newPasswordError?.let { appString(it) },
+                                    supportingHint = appString(R.string.password_rules_hint)
+                                )
+                                DairyPasswordField(
+                                    value = state.confirmNewPassword,
+                                    onValueChange = viewModel::onForgotConfirmPasswordChange,
+                                    label = appString(R.string.label_confirm_new_password),
+                                    leadingIcon = Icons.Rounded.Lock,
+                                    passwordVisible = state.passwordVisible,
+                                    onToggleVisibility = viewModel::toggleForgotPasswordVisibility,
+                                    enabled = !state.isLoading,
+                                    testTag = "customer_forgot_confirm_password_input",
+                                    errorText = state.confirmPasswordError?.let { appString(it) }
+                                )
+                                state.formError?.let { errId ->
+                                    InfoBannerCard(
+                                        text = appString(errId),
+                                        icon = Icons.Rounded.Shield,
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                                DairyPrimaryButton(
+                                    text = appString(R.string.action_verify_and_reset),
+                                    onClick = viewModel::submitOtpNewPassword,
+                                    isLoading = state.isLoading,
+                                    testTag = "customer_forgot_reset_submit_button"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (state.otpResetCompleted) {
+        AlertDialog(
+            onDismissRequest = {},
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = OmkarColors.SuccessGreen
+                )
+            },
+            title = { Text(appString(R.string.msg_password_reset_success)) },
+            text = { Text(appString(R.string.p11_otp_reset_success_msg)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.dismissOtpSuccessDialog()
+                        onNavigateBack()
+                    },
+                    modifier = Modifier.testTag("customer_forgot_otp_done_button")
+                ) {
+                    Text(appString(R.string.action_ok))
+                }
+            }
+        )
+    }
+}

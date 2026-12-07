@@ -29,7 +29,17 @@ data class OwnerAccount(
     val mobileNumber: String,
     val email: String?,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val ownerCode: String = "OWN-00001",
+    val tenantDairyId: String = "DRY-00001",
+    val alternateMobile: String? = null,
+    val fullAddress: String? = null,
+    val village: String = "",
+    val taluka: String = "",
+    val district: String = "",
+    val state: String = "Maharashtra",
+    val registrationDate: String = "",
+    val accountStatus: AccountStatus = AccountStatus.ACTIVE
 )
 
 data class DairyProfile(
@@ -46,7 +56,9 @@ data class DairyProfile(
     val state: String,
     val logoPath: String?,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val tenantDairyCode: String = "DRY-00001",
+    val contactNumber: String = mobileNumber
 )
 
 data class AppSettings(
@@ -86,14 +98,36 @@ sealed interface AuthSessionDecision {
     data class NeedsLogin(val lockedByInactivity: Boolean) : AuthSessionDecision
     data object NeedsDairyProfileSetup : AuthSessionDecision
     data object Authenticated : AuthSessionDecision
+    data object AdminAuthenticated : AuthSessionDecision
+    data object CustomerAuthenticated : AuthSessionDecision
 }
 
 enum class AuthError {
     DUPLICATE_OWNER,
+    DUPLICATE_ADMIN,
+    ADMIN_NOT_INITIALIZED,
+    UNAUTHORIZED_ADMIN_ACCESS,
+    UNAUTHORIZED_ACCESS,
+    FORBIDDEN_SELF_REGISTRATION,
     INVALID_CREDENTIALS,
+    ACCOUNT_LOCKED,
+    ACCOUNT_INACTIVE,
+    ACCOUNT_SUSPENDED,
+    DUPLICATE_MOBILE,
+    DUPLICATE_GLOBAL_MOBILE,
     RECOVERY_FAILED,
     WRONG_CURRENT_PASSWORD,
     OWNER_NOT_FOUND,
+    CUSTOMER_NOT_FOUND,
+    CUSTOMER_LOGIN_DISABLED,
+    OTP_EXPIRED,
+    OTP_INVALID,
+    OTP_RETRY_LIMIT_EXCEEDED,
+    OTP_RESEND_LIMIT_EXCEEDED,
+    OTP_NOT_VERIFIED,
+    CANNOT_DELETE_HAS_DEPENDENCIES,
+    INVALID_ADDRESS,
+    INVALID_INPUT,
     DATABASE_ERROR
 }
 

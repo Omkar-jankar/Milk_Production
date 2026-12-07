@@ -22,7 +22,7 @@ object ValidationUseCases {
 
     fun validateMobileNumber(mobile: String): Boolean {
         val cleaned = normalizeMobileNumber(mobile)
-        return cleaned.length == 10 && cleaned.all { it.isDigit() }
+        return Regex("^[6-9]\\d{9}$").matches(cleaned)
     }
 
     fun validateOptionalEmail(email: String): Boolean {
@@ -42,4 +42,23 @@ object ValidationUseCases {
     fun validateNonEmptyField(value: String): Boolean = value.trim().isNotEmpty()
 
     fun validateCustomerName(name: String): Boolean = name.trim().length >= 2
+
+    fun validateOtpCode(otp: String): Boolean {
+        val cleaned = otp.trim()
+        return cleaned.length == 6 && cleaned.all { it.isDigit() }
+    }
+
+    fun validateIsoDate(isoDate: String): Boolean {
+        val trimmed = isoDate.trim()
+        return Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(trimmed)
+    }
+
+    fun maskMobileNumber(mobile: String): String {
+        val digits = normalizeMobileNumber(mobile)
+        return if (digits.length >= 4) {
+            "XXXXXX" + digits.takeLast(4)
+        } else {
+            digits
+        }
+    }
 }

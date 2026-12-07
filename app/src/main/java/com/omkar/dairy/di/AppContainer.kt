@@ -9,9 +9,11 @@ import com.omkar.dairy.data.local.KeystoreCryptoManager
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.SessionPreferences
 import com.omkar.dairy.data.rate.RoomRateProvider
+import com.omkar.dairy.data.repository.AdminRepositoryImpl
 import com.omkar.dairy.data.repository.AdvanceRepositoryImpl
 import com.omkar.dairy.data.repository.AuditRepositoryImpl
 import com.omkar.dairy.data.repository.BackupRepositoryImpl
+import com.omkar.dairy.data.repository.CustomerAuthRepositoryImpl
 import com.omkar.dairy.data.repository.CustomerLedgerRepositoryImpl
 import com.omkar.dairy.data.repository.CustomerRepositoryImpl
 import com.omkar.dairy.data.repository.DairyProfileRepositoryImpl
@@ -30,9 +32,11 @@ import com.omkar.dairy.data.sync.ConflictResolutionService
 import com.omkar.dairy.data.sync.FirestoreSyncService
 import com.omkar.dairy.data.sync.SyncPreferences
 import com.omkar.dairy.domain.rate.RateProvider
+import com.omkar.dairy.domain.repository.AdminRepository
 import com.omkar.dairy.domain.repository.AdvanceRepository
 import com.omkar.dairy.domain.repository.AuditRepository
 import com.omkar.dairy.domain.repository.BackupRepository
+import com.omkar.dairy.domain.repository.CustomerAuthRepository
 import com.omkar.dairy.domain.repository.CustomerLedgerRepository
 import com.omkar.dairy.domain.repository.CustomerRepository
 import com.omkar.dairy.domain.repository.DairyProfileRepository
@@ -64,12 +68,16 @@ class AppContainer(context: Context) {
         SessionPreferences(appContext, cryptoManager)
     }
 
+    val adminRepository: AdminRepository by lazy {
+        AdminRepositoryImpl(database, sessionPreferences, appContext)
+    }
+
     val ownerRepository: OwnerRepository by lazy {
         OwnerRepositoryImpl(database, sessionPreferences)
     }
 
     val dairyProfileRepository: DairyProfileRepository by lazy {
-        DairyProfileRepositoryImpl(appContext, database)
+        DairyProfileRepositoryImpl(appContext, database, sessionPreferences)
     }
 
     val settingsRepository: SettingsRepository by lazy {
@@ -81,7 +89,7 @@ class AppContainer(context: Context) {
     }
 
     val customerRepository: CustomerRepository by lazy {
-        CustomerRepositoryImpl(database, appContext)
+        CustomerRepositoryImpl(database, appContext, sessionPreferences)
     }
 
     val rateProvider: RateProvider by lazy {
@@ -110,6 +118,15 @@ class AppContainer(context: Context) {
 
     val receiptRepository: ReceiptRepository by lazy {
         ReceiptRepositoryImpl(appContext, database)
+    }
+
+    val customerAuthRepository: CustomerAuthRepository by lazy {
+        CustomerAuthRepositoryImpl(
+            database = database,
+            sessionPreferences = sessionPreferences,
+            receiptRepository = receiptRepository,
+            context = appContext
+        )
     }
 
     val reportRepository: ReportRepository by lazy {

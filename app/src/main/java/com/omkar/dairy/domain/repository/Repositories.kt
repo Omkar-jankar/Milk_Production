@@ -17,12 +17,6 @@ interface OwnerRepository {
     fun observeOwner(): Flow<OwnerAccount?>
     suspend fun hasRegisteredOwner(): Boolean
     suspend fun evaluateStartupRoute(): AuthSessionDecision
-    suspend fun registerSingleOwner(
-        ownerName: String,
-        mobileNumber: String,
-        email: String?,
-        password: String
-    ): DomainResult<RegistrationSuccessPayload>
 
     suspend fun login(mobileNumber: String, password: String): DomainResult<OwnerAccount>
     suspend fun logout(lockedByInactivity: Boolean = false)
@@ -32,6 +26,21 @@ interface OwnerRepository {
 
     suspend fun changePassword(
         currentPassword: String,
+        newPassword: String
+    ): DomainResult<Unit>
+
+    suspend fun requestPasswordResetOtp(
+        mobileNumber: String
+    ): DomainResult<com.omkar.dairy.domain.model.OtpChallengeDispatch>
+
+    suspend fun verifyPasswordResetOtp(
+        mobileNumber: String,
+        otpCode: String
+    ): DomainResult<Unit>
+
+    suspend fun completeOtpPasswordReset(
+        mobileNumber: String,
+        otpCode: String,
         newPassword: String
     ): DomainResult<Unit>
 

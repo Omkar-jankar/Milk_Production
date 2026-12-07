@@ -6,6 +6,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.omkar.dairy.data.dao.AdminAccountDao
+import com.omkar.dairy.data.dao.AdminAuditLogDao
 import com.omkar.dairy.data.dao.AdvanceAdjustmentDao
 import com.omkar.dairy.data.dao.AnimalFeedSaleDao
 import com.omkar.dairy.data.dao.AppSettingsDao
@@ -13,15 +15,23 @@ import com.omkar.dairy.data.dao.ApplicationActivityDao
 import com.omkar.dairy.data.dao.AuditHistoryDao
 import com.omkar.dairy.data.dao.BackupDao
 import com.omkar.dairy.data.dao.CustomerAdvanceDao
+import com.omkar.dairy.data.dao.CustomerAuditLogDao
+import com.omkar.dairy.data.dao.CustomerAuthMappingDao
 import com.omkar.dairy.data.dao.CustomerDao
 import com.omkar.dairy.data.dao.CustomerLedgerDao
+import com.omkar.dairy.data.dao.CustomerOtpChallengeDao
 import com.omkar.dairy.data.dao.DairyExpenseDao
 import com.omkar.dairy.data.dao.DairyProfileDao
 import com.omkar.dairy.data.dao.DashboardStatsDao
+import com.omkar.dairy.data.dao.GlobalMobileRegistryDao
 import com.omkar.dairy.data.dao.LedgerAuditDao
 import com.omkar.dairy.data.dao.MilkCollectionDao
 import com.omkar.dairy.data.dao.MilkSaleDao
+import com.omkar.dairy.data.dao.OwnerAuthMappingDao
 import com.omkar.dairy.data.dao.OwnerDao
+import com.omkar.dairy.data.dao.OwnerOtpChallengeDao
+import com.omkar.dairy.data.dao.OwnerSequenceDao
+import com.omkar.dairy.data.dao.OwnerSubscriptionDao
 import com.omkar.dairy.data.dao.RateAuditDao
 import com.omkar.dairy.data.dao.RateChartDao
 import com.omkar.dairy.data.dao.RateEntryDao
@@ -31,6 +41,8 @@ import com.omkar.dairy.data.dao.RecycleBinDao
 import com.omkar.dairy.data.dao.ReportAuditDao
 import com.omkar.dairy.data.dao.ReportDao
 import com.omkar.dairy.data.dao.SyncQueueDao
+import com.omkar.dairy.data.entity.AdminAccountEntity
+import com.omkar.dairy.data.entity.AdminAuditLogEntity
 import com.omkar.dairy.data.entity.AdvanceAdjustmentEntity
 import com.omkar.dairy.data.entity.AnimalFeedSaleEntity
 import com.omkar.dairy.data.entity.AppSettingsEntity
@@ -38,16 +50,24 @@ import com.omkar.dairy.data.entity.ApplicationActivityEntity
 import com.omkar.dairy.data.entity.AuditHistoryEntity
 import com.omkar.dairy.data.entity.BackupRecordEntity
 import com.omkar.dairy.data.entity.CustomerAdvanceEntity
+import com.omkar.dairy.data.entity.CustomerAuditLogEntity
+import com.omkar.dairy.data.entity.CustomerAuthMappingEntity
 import com.omkar.dairy.data.entity.CustomerEntity
 import com.omkar.dairy.data.entity.CustomerLedgerTransactionEntity
+import com.omkar.dairy.data.entity.CustomerOtpChallengeEntity
 import com.omkar.dairy.data.entity.CustomerSequenceEntity
 import com.omkar.dairy.data.entity.DairyExpenseEntity
 import com.omkar.dairy.data.entity.DairyProfileEntity
+import com.omkar.dairy.data.entity.GlobalMobileRegistryEntity
 import com.omkar.dairy.data.entity.LedgerAuditEntity
 import com.omkar.dairy.data.entity.MilkCollectionEntity
 import com.omkar.dairy.data.entity.MilkProducerEntity
 import com.omkar.dairy.data.entity.MilkSaleEntity
+import com.omkar.dairy.data.entity.OwnerAuthMappingEntity
 import com.omkar.dairy.data.entity.OwnerEntity
+import com.omkar.dairy.data.entity.OwnerOtpChallengeEntity
+import com.omkar.dairy.data.entity.OwnerSequenceEntity
+import com.omkar.dairy.data.entity.OwnerSubscriptionEntity
 import com.omkar.dairy.data.entity.RateAuditEntity
 import com.omkar.dairy.data.entity.RateChartEntity
 import com.omkar.dairy.data.entity.RateEntryEntity
@@ -59,7 +79,13 @@ import com.omkar.dairy.data.entity.SyncQueueEntity
 
 @Database(
     entities = [
+        AdminAccountEntity::class,
         OwnerEntity::class,
+        OwnerSequenceEntity::class,
+        OwnerSubscriptionEntity::class,
+        OwnerAuthMappingEntity::class,
+        OwnerOtpChallengeEntity::class,
+        AdminAuditLogEntity::class,
         DairyProfileEntity::class,
         AppSettingsEntity::class,
         ApplicationActivityEntity::class,
@@ -83,18 +109,32 @@ import com.omkar.dairy.data.entity.SyncQueueEntity
         SyncQueueEntity::class,
         AnimalFeedSaleEntity::class,
         MilkSaleEntity::class,
-        DairyExpenseEntity::class
+        DairyExpenseEntity::class,
+        GlobalMobileRegistryEntity::class,
+        CustomerAuthMappingEntity::class,
+        CustomerOtpChallengeEntity::class,
+        CustomerAuditLogEntity::class
     ],
-    version = 10,
+    version = 12,
     exportSchema = false
 )
 abstract class OmkarDairyDatabase : RoomDatabase() {
+    abstract fun adminAccountDao(): AdminAccountDao
+    abstract fun ownerSequenceDao(): OwnerSequenceDao
+    abstract fun ownerSubscriptionDao(): OwnerSubscriptionDao
+    abstract fun ownerAuthMappingDao(): OwnerAuthMappingDao
+    abstract fun ownerOtpChallengeDao(): OwnerOtpChallengeDao
+    abstract fun adminAuditLogDao(): AdminAuditLogDao
     abstract fun ownerDao(): OwnerDao
     abstract fun dairyProfileDao(): DairyProfileDao
     abstract fun appSettingsDao(): AppSettingsDao
     abstract fun applicationActivityDao(): ApplicationActivityDao
     abstract fun dashboardStatsDao(): DashboardStatsDao
     abstract fun customerDao(): CustomerDao
+    abstract fun globalMobileRegistryDao(): GlobalMobileRegistryDao
+    abstract fun customerAuthMappingDao(): CustomerAuthMappingDao
+    abstract fun customerOtpChallengeDao(): CustomerOtpChallengeDao
+    abstract fun customerAuditLogDao(): CustomerAuditLogDao
     abstract fun milkCollectionDao(): MilkCollectionDao
     abstract fun rateChartDao(): RateChartDao
     abstract fun rateEntryDao(): RateEntryDao
@@ -960,6 +1000,405 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 1. Global Admin singleton table
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `admin_accounts` (
+                        `adminId` INTEGER NOT NULL,
+                        `singletonGuard` INTEGER NOT NULL DEFAULT 1,
+                        `adminCode` TEXT NOT NULL,
+                        `adminName` TEXT NOT NULL,
+                        `mobileNumber` TEXT NOT NULL,
+                        `email` TEXT,
+                        `passwordHash` TEXT NOT NULL,
+                        `failedAttempts` INTEGER NOT NULL DEFAULT 0,
+                        `lockedUntilMillis` INTEGER,
+                        `lastLoginAt` INTEGER,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`adminId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_admin_accounts_singletonGuard` ON `admin_accounts` (`singletonGuard`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_admin_accounts_adminCode` ON `admin_accounts` (`adminCode`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_admin_accounts_mobileNumber` ON `admin_accounts` (`mobileNumber`)")
+
+                // 2. Extend owners table non-destructively
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `ownerCode` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `tenantDairyId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `alternateMobile` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `fullAddress` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `village` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `taluka` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `district` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `state` TEXT NOT NULL DEFAULT 'Maharashtra'")
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `registrationDate` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `accountStatus` TEXT NOT NULL DEFAULT 'ACTIVE'")
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `createdByAdminId` INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `failedLoginAttempts` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `lockedUntilMillis` INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `lastLoginAt` INTEGER DEFAULT NULL")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_owners_ownerCode` ON `owners` (`ownerCode`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_owners_accountStatus` ON `owners` (`accountStatus`)")
+
+                // 3. Upgrade dairy_profiles to autoincrement PK + tenantDairyCode & contactNumber
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `dairy_profiles_new` (
+                        `dairyId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `dairyName` TEXT NOT NULL,
+                        `dairyCode` TEXT,
+                        `ownerName` TEXT NOT NULL,
+                        `mobileNumber` TEXT NOT NULL,
+                        `address` TEXT NOT NULL,
+                        `village` TEXT NOT NULL,
+                        `taluka` TEXT NOT NULL,
+                        `district` TEXT NOT NULL,
+                        `state` TEXT NOT NULL,
+                        `logoPath` TEXT,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `recordVersion` INTEGER NOT NULL DEFAULT 1,
+                        `syncStatus` TEXT NOT NULL DEFAULT 'PENDING',
+                        `syncUuid` TEXT NOT NULL DEFAULT '',
+                        `tenantDairyCode` TEXT NOT NULL DEFAULT '',
+                        `contactNumber` TEXT NOT NULL DEFAULT '',
+                        FOREIGN KEY(`ownerId`) REFERENCES `owners`(`ownerId`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `dairy_profiles_new` (
+                        `dairyId`, `ownerId`, `dairyName`, `dairyCode`, `ownerName`, `mobileNumber`,
+                        `address`, `village`, `taluka`, `district`, `state`, `logoPath`,
+                        `createdAt`, `updatedAt`, `recordVersion`, `syncStatus`, `syncUuid`,
+                        `tenantDairyCode`, `contactNumber`
+                    )
+                    SELECT
+                        `dairyId`, `ownerId`, `dairyName`, `dairyCode`, `ownerName`, `mobileNumber`,
+                        `address`, `village`, `taluka`, `district`, `state`, `logoPath`,
+                        `createdAt`, `updatedAt`, `recordVersion`, `syncStatus`, `syncUuid`,
+                        'DRY-' || printf('%05d', `dairyId`),
+                        `mobileNumber`
+                    FROM `dairy_profiles`
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE `dairy_profiles`")
+                db.execSQL("ALTER TABLE `dairy_profiles_new` RENAME TO `dairy_profiles`")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_dairy_profiles_ownerId` ON `dairy_profiles` (`ownerId`)")
+
+                // 4. Link customers to ownerId & dairyId non-destructively
+                db.execSQL("ALTER TABLE `customers` ADD COLUMN `ownerId` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `customers` ADD COLUMN `dairyId` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_customers_ownerId` ON `customers` (`ownerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_customers_dairyId` ON `customers` (`dairyId`)")
+
+                // 5. Create Phase 11 supporting tables
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `owner_sequences` (
+                        `seqId` INTEGER NOT NULL,
+                        `lastNumber` INTEGER NOT NULL,
+                        PRIMARY KEY(`seqId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `owner_subscriptions` (
+                        `subscriptionId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `planType` TEXT NOT NULL,
+                        `validFrom` TEXT NOT NULL,
+                        `validTill` TEXT,
+                        `paymentStatus` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`ownerId`) REFERENCES `owners`(`ownerId`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_owner_subscriptions_ownerId` ON `owner_subscriptions` (`ownerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_owner_subscriptions_paymentStatus` ON `owner_subscriptions` (`paymentStatus`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `owner_auth_mappings` (
+                        `mappingId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `ownerCode` TEXT NOT NULL,
+                        `dairyId` INTEGER NOT NULL,
+                        `tenantDairyId` TEXT NOT NULL,
+                        `mobileNumber` TEXT NOT NULL,
+                        `accountStatus` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`ownerId`) REFERENCES `owners`(`ownerId`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_owner_auth_mappings_ownerId` ON `owner_auth_mappings` (`ownerId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_owner_auth_mappings_mobileNumber` ON `owner_auth_mappings` (`mobileNumber`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_owner_auth_mappings_ownerCode` ON `owner_auth_mappings` (`ownerCode`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_owner_auth_mappings_tenantDairyId` ON `owner_auth_mappings` (`tenantDairyId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `owner_otp_challenges` (
+                        `challengeId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `mobileNumber` TEXT NOT NULL,
+                        `otpHash` TEXT NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL,
+                        `expiresAtMillis` INTEGER NOT NULL,
+                        `attemptsRemaining` INTEGER NOT NULL DEFAULT 5,
+                        `resendCount` INTEGER NOT NULL DEFAULT 1,
+                        `isVerified` INTEGER NOT NULL DEFAULT 0,
+                        `isConsumed` INTEGER NOT NULL DEFAULT 0,
+                        FOREIGN KEY(`ownerId`) REFERENCES `owners`(`ownerId`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_owner_otp_challenges_ownerId` ON `owner_otp_challenges` (`ownerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_owner_otp_challenges_mobileNumber` ON `owner_otp_challenges` (`mobileNumber`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `admin_audit_logs` (
+                        `auditId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `adminId` INTEGER NOT NULL,
+                        `actorCode` TEXT NOT NULL,
+                        `action` TEXT NOT NULL,
+                        `targetOwnerId` INTEGER,
+                        `targetOwnerCode` TEXT,
+                        `details` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_admin_audit_logs_adminId` ON `admin_audit_logs` (`adminId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_admin_audit_logs_targetOwnerId` ON `admin_audit_logs` (`targetOwnerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_admin_audit_logs_createdAt` ON `admin_audit_logs` (`createdAt`)")
+
+                // 6. Backfill pre-existing Owners, Customers, Sequences & Auth Mappings cleanly
+                db.execSQL(
+                    """
+                    UPDATE `owners`
+                    SET
+                        `ownerCode` = CASE WHEN `ownerCode` = '' THEN 'OWN-' || printf('%05d', `ownerId`) ELSE `ownerCode` END,
+                        `tenantDairyId` = CASE WHEN `tenantDairyId` = '' THEN 'DRY-' || printf('%05d', COALESCE((SELECT dp.`dairyId` FROM `dairy_profiles` dp WHERE dp.`ownerId` = `owners`.`ownerId` LIMIT 1), `ownerId`)) ELSE `tenantDairyId` END,
+                        `registrationDate` = CASE WHEN `registrationDate` = '' THEN strftime('%Y-%m-%d', `createdAt` / 1000, 'unixepoch', 'localtime') ELSE `registrationDate` END,
+                        `village` = CASE WHEN `village` = '' THEN COALESCE((SELECT dp.`village` FROM `dairy_profiles` dp WHERE dp.`ownerId` = `owners`.`ownerId` LIMIT 1), '') ELSE `village` END,
+                        `taluka` = CASE WHEN `taluka` = '' THEN COALESCE((SELECT dp.`taluka` FROM `dairy_profiles` dp WHERE dp.`ownerId` = `owners`.`ownerId` LIMIT 1), '') ELSE `taluka` END,
+                        `district` = CASE WHEN `district` = '' THEN COALESCE((SELECT dp.`district` FROM `dairy_profiles` dp WHERE dp.`ownerId` = `owners`.`ownerId` LIMIT 1), '') ELSE `district` END,
+                        `fullAddress` = COALESCE(`fullAddress`, (SELECT dp.`address` FROM `dairy_profiles` dp WHERE dp.`ownerId` = `owners`.`ownerId` LIMIT 1))
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT OR REPLACE INTO `owner_sequences` (`seqId`, `lastNumber`)
+                    VALUES (1, COALESCE((SELECT MAX(`ownerId`) FROM `owners`), 0))
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `owner_auth_mappings` (
+                        `ownerId`, `ownerCode`, `dairyId`, `tenantDairyId`, `mobileNumber`, `accountStatus`, `updatedAt`
+                    )
+                    SELECT
+                        o.`ownerId`,
+                        o.`ownerCode`,
+                        COALESCE((SELECT dp.`dairyId` FROM `dairy_profiles` dp WHERE dp.`ownerId` = o.`ownerId` LIMIT 1), o.`ownerId`),
+                        o.`tenantDairyId`,
+                        o.`mobileNumber`,
+                        o.`accountStatus`,
+                        o.`updatedAt`
+                    FROM `owners` o
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    UPDATE `customers`
+                    SET
+                        `ownerId` = COALESCE((SELECT o.`ownerId` FROM `owners` o ORDER BY o.`ownerId` ASC LIMIT 1), 1),
+                        `dairyId` = COALESCE((SELECT dp.`dairyId` FROM `dairy_profiles` dp ORDER BY dp.`dairyId` ASC LIMIT 1), 1)
+                    """.trimIndent()
+                )
+            }
+        }
+
+        /**
+         * Phase 11 (v11) -> Phase 12 (v12) non-destructive migration.
+         * Adds global cross-role mobile registry, customer auth mappings, customer OTP challenges,
+         * and customer auth audit logs while preserving 100% of existing Admin, Owner, Customer,
+         * Collection, Ledger, Rate, and Receipt data.
+         */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 1. Global mobile uniqueness registry across ADMIN, OWNER, CUSTOMER
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `global_mobile_registry` (
+                        `normalizedMobile` TEXT NOT NULL,
+                        `ownerRole` TEXT NOT NULL,
+                        `actorId` INTEGER NOT NULL,
+                        `ownerId` INTEGER,
+                        `dairyId` INTEGER,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`normalizedMobile`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_global_mobile_registry_ownerRole_actorId` ON `global_mobile_registry` (`ownerRole`, `actorId`)")
+
+                // 2. Customer Auth Mappings linked 1-to-1 with existing customers
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `customer_auth_mappings` (
+                        `mappingId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `customerId` INTEGER NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `dairyId` INTEGER NOT NULL,
+                        `customerCode` TEXT NOT NULL,
+                        `dairyNameSnapshot` TEXT NOT NULL,
+                        `normalizedMobileNumber` TEXT NOT NULL,
+                        `passwordHash` TEXT NOT NULL,
+                        `accountStatus` TEXT NOT NULL,
+                        `loginEnabled` INTEGER NOT NULL DEFAULT 1,
+                        `failedLoginAttempts` INTEGER NOT NULL DEFAULT 0,
+                        `lockedUntilMillis` INTEGER,
+                        `lastLoginAt` INTEGER,
+                        `sessionVersion` INTEGER NOT NULL DEFAULT 1,
+                        `authUid` TEXT,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`customerId`) REFERENCES `customers`(`customerId`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_customer_auth_mappings_customerId` ON `customer_auth_mappings` (`customerId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_customer_auth_mappings_normalizedMobileNumber` ON `customer_auth_mappings` (`normalizedMobileNumber`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_customer_auth_mappings_customerCode` ON `customer_auth_mappings` (`customerCode`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_customer_auth_mappings_ownerId` ON `customer_auth_mappings` (`ownerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_customer_auth_mappings_dairyId` ON `customer_auth_mappings` (`dairyId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_customer_auth_mappings_accountStatus` ON `customer_auth_mappings` (`accountStatus`)")
+
+                // 3. Customer OTP Challenges
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `customer_otp_challenges` (
+                        `challengeId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `customerId` INTEGER NOT NULL,
+                        `mobileNumber` TEXT NOT NULL,
+                        `otpHash` TEXT NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL,
+                        `expiresAtMillis` INTEGER NOT NULL,
+                        `attemptsRemaining` INTEGER NOT NULL DEFAULT 5,
+                        `resendCount` INTEGER NOT NULL DEFAULT 1,
+                        `isVerified` INTEGER NOT NULL DEFAULT 0,
+                        `isConsumed` INTEGER NOT NULL DEFAULT 0,
+                        FOREIGN KEY(`customerId`) REFERENCES `customers`(`customerId`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_customer_otp_challenges_customerId` ON `customer_otp_challenges` (`customerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_customer_otp_challenges_mobileNumber` ON `customer_otp_challenges` (`mobileNumber`)")
+
+                // 4. Customer Auth Audit Logs
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `customer_audit_logs` (
+                        `auditId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `customerId` INTEGER NOT NULL,
+                        `customerCode` TEXT NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `dairyId` INTEGER NOT NULL,
+                        `actorRole` TEXT NOT NULL,
+                        `actorId` INTEGER NOT NULL,
+                        `action` TEXT NOT NULL,
+                        `details` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_customer_audit_logs_customerId` ON `customer_audit_logs` (`customerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_customer_audit_logs_ownerId` ON `customer_audit_logs` (`ownerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_customer_audit_logs_createdAt` ON `customer_audit_logs` (`createdAt`)")
+
+                // 5. Safely backfill global_mobile_registry from existing Admin, Owners, and active Customers
+                // Uses INSERT OR IGNORE so historical conflicts never delete or corrupt any existing account.
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `global_mobile_registry` (
+                        `normalizedMobile`, `ownerRole`, `actorId`, `ownerId`, `dairyId`, `updatedAt`
+                    )
+                    SELECT `mobileNumber`, 'ADMIN', `adminId`, NULL, NULL, `updatedAt`
+                    FROM `admin_accounts`
+                    WHERE LENGTH(`mobileNumber`) = 10
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `global_mobile_registry` (
+                        `normalizedMobile`, `ownerRole`, `actorId`, `ownerId`, `dairyId`, `updatedAt`
+                    )
+                    SELECT
+                        o.`mobileNumber`,
+                        'OWNER',
+                        o.`ownerId`,
+                        o.`ownerId`,
+                        (SELECT dp.`dairyId` FROM `dairy_profiles` dp WHERE dp.`ownerId` = o.`ownerId` LIMIT 1),
+                        o.`updatedAt`
+                    FROM `owners` o
+                    WHERE LENGTH(o.`mobileNumber`) = 10
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `global_mobile_registry` (
+                        `normalizedMobile`, `ownerRole`, `actorId`, `ownerId`, `dairyId`, `updatedAt`
+                    )
+                    SELECT
+                        c.`normalizedMobileNumber`,
+                        'CUSTOMER',
+                        c.`customerId`,
+                        c.`ownerId`,
+                        c.`dairyId`,
+                        c.`updatedAt`
+                    FROM `customers` c
+                    WHERE c.`isDeleted` = 0 AND LENGTH(c.`normalizedMobileNumber`) = 10
+                    """.trimIndent()
+                )
+
+                // Record non-destructive diagnostic note if any legacy customer mobile already belonged to Admin/Owner
+                db.execSQL(
+                    """
+                    INSERT INTO `customer_audit_logs` (
+                        `customerId`, `customerCode`, `ownerId`, `dairyId`, `actorRole`, `actorId`, `action`, `details`, `createdAt`
+                    )
+                    SELECT
+                        c.`customerId`,
+                        c.`customerCode`,
+                        c.`ownerId`,
+                        c.`dairyId`,
+                        'SYSTEM',
+                        0,
+                        'MIGRATION_11_12_MOBILE_CONFLICT',
+                        'Historical mobile collision detected during v12 migration; account preserved without enabling customer login until mobile is updated.',
+                        c.`updatedAt`
+                    FROM `customers` c
+                    INNER JOIN `global_mobile_registry` g ON g.`normalizedMobile` = c.`normalizedMobileNumber`
+                    WHERE c.`isDeleted` = 0
+                      AND (g.`ownerRole` != 'CUSTOMER' OR g.`actorId` != c.`customerId`)
+                    """.trimIndent()
+                )
+            }
+        }
+
         val MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -969,7 +1408,9 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
             MIGRATION_6_7,
             MIGRATION_7_8,
             MIGRATION_8_9,
-            MIGRATION_9_10
+            MIGRATION_9_10,
+            MIGRATION_10_11,
+            MIGRATION_11_12
         )
 
         @Volatile

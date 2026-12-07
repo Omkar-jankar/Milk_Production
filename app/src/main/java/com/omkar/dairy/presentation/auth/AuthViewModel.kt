@@ -16,23 +16,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-data class RegistrationUiState(
-    val ownerName: String = "",
-    val mobileNumber: String = "",
-    val email: String = "",
-    val password: String = "",
-    val confirmPassword: String = "",
-    val passwordVisible: Boolean = false,
-    val confirmPasswordVisible: Boolean = false,
-    @StringRes val ownerNameError: Int? = null,
-    @StringRes val mobileError: Int? = null,
-    @StringRes val emailError: Int? = null,
-    @StringRes val passwordError: Int? = null,
-    @StringRes val confirmPasswordError: Int? = null,
-    @StringRes val formError: Int? = null,
-    val isLoading: Boolean = false,
-    val issuedRecoveryKey: String? = null
-)
+enum class OtpRecoveryStep {
+    ENTER_MOBILE,
+    VERIFY_OTP,
+    SET_NEW_PASSWORD
+}
 
 data class LoginUiState(
     val mobileNumber: String = "",
@@ -48,17 +36,26 @@ data class LoginUiState(
 )
 
 data class ForgotPasswordUiState(
+    val useRecoveryKeyMode: Boolean = false,
+    val otpStep: OtpRecoveryStep = OtpRecoveryStep.ENTER_MOBILE,
     val mobileNumber: String = "",
+    val otpCode: String = "",
+    val maskedMobile: String = "",
+    val localChannelOtpCode: String? = null,
+    val remainingAttempts: Int = 5,
+    val expiresAtMillis: Long = 0L,
     val recoveryKey: String = "",
     val newPassword: String = "",
     val confirmNewPassword: String = "",
     val passwordVisible: Boolean = false,
     @StringRes val mobileError: Int? = null,
+    @StringRes val otpError: Int? = null,
     @StringRes val recoveryKeyError: Int? = null,
     @StringRes val newPasswordError: Int? = null,
     @StringRes val confirmPasswordError: Int? = null,
     @StringRes val formError: Int? = null,
     val isLoading: Boolean = false,
+    val otpResetCompleted: Boolean = false,
     val rotatedRecoveryKey: String? = null
 )
 
@@ -66,9 +63,6 @@ class AuthViewModel(
     private val ownerRepository: OwnerRepository,
     private val dairyProfileRepository: DairyProfileRepository
 ) : ViewModel() {
-
-    private val _regState = MutableStateFlow(RegistrationUiState())
-    val regState: StateFlow<RegistrationUiState> = _regState.asStateFlow()
 
     private val _loginState = MutableStateFlow(LoginUiState())
     val loginState: StateFlow<LoginUiState> = _loginState.asStateFlow()
@@ -80,71 +74,7 @@ class AuthViewModel(
         _loginState.update { it.copy(showInactivityBanner = locked) }
     }
 
-    // --- Registration Handlers ---
-    fun onRegNameChange(v: String) = _regState.update { it.copy(ownerName = v, ownerNameError = null, formError = null) }
-    fun onRegMobileChange(v: String) {
-        val digits = v.filter { it.isDigit() }.take(10)
-        _regState.update { it.copy(mobileNumber = digits, mobileError = null, formError = null) }
-    }
-    fun onRegEmailChange(v: String) = _regState.update { it.copy(email = v, emailError = null, formError = null) }
-    fun onRegPasswordChange(v: String) = _regState.update { it.copy(password = v, passwordError = null, formError = null) }
-    fun onRegConfirmPasswordChange(v: String) = _regState.update { it.copy(confirmPassword = v, confirmPasswordError = null, formError = null) }
-    fun toggleRegPasswordVisibility() = _regState.update { it.copy(passwordVisible = !it.passwordVisible) }
-    fun toggleRegConfirmPasswordVisibility() = _regState.update { it.copy(confirmPasswordVisible = !it.confirmPasswordVisible) }
-
-    fun submitRegistration() {
-        val s = _regState.value
-        val nameErr = if (ValidationUseCases.validateOwnerName(s.ownerName)) null else R.string.err_owner_name_required
-        val mobileErr = if (ValidationUseCases.validateMobileNumber(s.mobileNumber)) null else R.string.err_mobile_invalid
-        val emailErr = if (ValidationUseCases.validateOptionalEmail(s.email)) null else R.string.err_email_invalid
-        val passErr = if (ValidationUseCases.validatePasswordStrength(s.password)) null else R.string.err_password_weak
-        val confirmErr = if (s.password == s.confirmPassword && s.confirmPassword.isNotEmpty()) null else R.string.err_password_mismatch
-
-        if (nameErr != null || mobileErr != null || emailErr != null || passErr != null || confirmErr != null) {
-            _regState.update {
-                it.copy(
-                    ownerNameError = nameErr,
-                    mobileError = mobileErr,
-                    emailError = emailErr,
-                    passwordError = passErr,
-                    confirmPasswordError = confirmErr
-                )
-            }
-            return
-        }
-
-        viewModelScope.launch {
-            _regState.update { it.copy(isLoading = true, formError = null) }
-            when (val res = ownerRepository.registerSingleOwner(
-                ownerName = s.ownerName,
-                mobileNumber = s.mobileNumber,
-                email = s.email,
-                password = s.password
-            )) {
-                is DomainResult.Success -> {
-                    _regState.update {
-                        it.copy(
-                            isLoading = false,
-                            issuedRecoveryKey = res.data.oneTimeRecoveryKey
-                        )
-                    }
-                }
-                is DomainResult.Failure -> {
-                    val errRes = when (res.error) {
-                        AuthError.DUPLICATE_OWNER -> R.string.err_duplicate_owner
-                        else -> R.string.err_generic_db
-                    }
-                    _regState.update { it.copy(isLoading = false, formError = errRes) }
-                }
-            }
-        }
-    }
-
-    fun dismissRecoveryDialog() {
-        _regState.update { it.copy(issuedRecoveryKey = null) }
-    }
-
-    // --- Login Handlers ---
+    // --- Owner Login Handlers ---
     fun onLoginMobileChange(v: String) {
         val digits = v.filter { it.isDigit() }.take(10)
         _loginState.update { it.copy(mobileNumber = digits, mobileError = null, formError = null) }
@@ -171,7 +101,7 @@ class AuthViewModel(
 
         viewModelScope.launch {
             _loginState.update { it.copy(isLoading = true, formError = null) }
-            when (ownerRepository.login(s.mobileNumber, s.password)) {
+            when (val res = ownerRepository.login(s.mobileNumber, s.password)) {
                 is DomainResult.Success -> {
                     ownerRepository.acknowledgeInactivityNotice()
                     val profile = dairyProfileRepository.getDairyProfile()
@@ -186,10 +116,17 @@ class AuthViewModel(
                     }
                 }
                 is DomainResult.Failure -> {
+                    val errRes = when (res.error) {
+                        AuthError.OWNER_NOT_FOUND -> R.string.p11_err_owner_not_registered
+                        AuthError.ACCOUNT_INACTIVE -> R.string.p11_err_account_inactive
+                        AuthError.ACCOUNT_SUSPENDED -> R.string.p11_err_account_suspended
+                        AuthError.ACCOUNT_LOCKED -> R.string.p11_err_account_locked
+                        else -> R.string.err_invalid_credentials
+                    }
                     _loginState.update {
                         it.copy(
                             isLoading = false,
-                            formError = R.string.err_invalid_credentials
+                            formError = errRes
                         )
                     }
                 }
@@ -203,10 +140,29 @@ class AuthViewModel(
         }
     }
 
-    // --- Forgot Password Handlers ---
+    // --- Forgot Password (OTP Primary + Recovery Key Fallback) ---
+    fun toggleRecoveryMode(useRecoveryKey: Boolean) {
+        _forgotState.update {
+            it.copy(
+                useRecoveryKeyMode = useRecoveryKey,
+                mobileError = null,
+                otpError = null,
+                recoveryKeyError = null,
+                newPasswordError = null,
+                confirmPasswordError = null,
+                formError = null
+            )
+        }
+    }
+
     fun onForgotMobileChange(v: String) {
         val digits = v.filter { it.isDigit() }.take(10)
         _forgotState.update { it.copy(mobileNumber = digits, mobileError = null, formError = null) }
+    }
+
+    fun onForgotOtpChange(v: String) {
+        val digits = v.filter { it.isDigit() }.take(6)
+        _forgotState.update { it.copy(otpCode = digits, otpError = null, formError = null) }
     }
 
     fun onForgotRecoveryKeyChange(v: String) = _forgotState.update {
@@ -225,6 +181,146 @@ class AuthViewModel(
         it.copy(passwordVisible = !it.passwordVisible)
     }
 
+    fun requestOtp() {
+        val s = _forgotState.value
+        if (s.isLoading) return
+        if (!ValidationUseCases.validateMobileNumber(s.mobileNumber)) {
+            _forgotState.update { it.copy(mobileError = R.string.err_mobile_invalid) }
+            return
+        }
+
+        viewModelScope.launch {
+            _forgotState.update { it.copy(isLoading = true, mobileError = null, otpError = null, formError = null) }
+            when (val res = ownerRepository.requestPasswordResetOtp(s.mobileNumber)) {
+                is DomainResult.Success -> {
+                    val dispatch = res.data
+                    _forgotState.update {
+                        it.copy(
+                            isLoading = false,
+                            otpStep = OtpRecoveryStep.VERIFY_OTP,
+                            otpCode = "",
+                            maskedMobile = dispatch.maskedMobile,
+                            remainingAttempts = dispatch.remainingAttempts,
+                            expiresAtMillis = dispatch.expiresAtMillis,
+                            localChannelOtpCode = dispatch.localChannelOtpCode
+                        )
+                    }
+                }
+                is DomainResult.Failure -> {
+                    when (res.error) {
+                        AuthError.OWNER_NOT_FOUND -> _forgotState.update {
+                            it.copy(isLoading = false, mobileError = R.string.p11_err_owner_not_registered)
+                        }
+                        AuthError.ACCOUNT_INACTIVE -> _forgotState.update {
+                            it.copy(isLoading = false, formError = R.string.p11_err_account_inactive)
+                        }
+                        AuthError.ACCOUNT_SUSPENDED -> _forgotState.update {
+                            it.copy(isLoading = false, formError = R.string.p11_err_account_suspended)
+                        }
+                        else -> _forgotState.update {
+                            it.copy(isLoading = false, formError = R.string.err_generic_db)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun verifyOtp() {
+        val s = _forgotState.value
+        if (s.isLoading) return
+        if (!ValidationUseCases.validateOtpCode(s.otpCode)) {
+            _forgotState.update { it.copy(otpError = R.string.p11_otp_err_invalid) }
+            return
+        }
+
+        viewModelScope.launch {
+            _forgotState.update { it.copy(isLoading = true, otpError = null, formError = null) }
+            when (val res = ownerRepository.verifyPasswordResetOtp(s.mobileNumber, s.otpCode)) {
+                is DomainResult.Success -> {
+                    _forgotState.update {
+                        it.copy(
+                            isLoading = false,
+                            otpStep = OtpRecoveryStep.SET_NEW_PASSWORD
+                        )
+                    }
+                }
+                is DomainResult.Failure -> {
+                    when (res.error) {
+                        AuthError.OTP_EXPIRED -> _forgotState.update {
+                            it.copy(isLoading = false, otpError = R.string.p11_otp_err_expired)
+                        }
+                        AuthError.OTP_RETRY_LIMIT_EXCEEDED -> _forgotState.update {
+                            it.copy(isLoading = false, remainingAttempts = 0, otpError = R.string.p11_otp_err_retry_exceeded)
+                        }
+                        AuthError.OTP_INVALID -> _forgotState.update {
+                            it.copy(
+                                isLoading = false,
+                                remainingAttempts = (it.remainingAttempts - 1).coerceAtLeast(0),
+                                otpError = R.string.p11_otp_err_invalid
+                            )
+                        }
+                        else -> _forgotState.update {
+                            it.copy(isLoading = false, formError = R.string.err_generic_db)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun submitOtpNewPassword() {
+        val s = _forgotState.value
+        if (s.isLoading) return
+
+        val passErr = if (ValidationUseCases.validatePasswordStrength(s.newPassword)) null else R.string.err_password_weak
+        val confirmErr = if (s.newPassword == s.confirmNewPassword && s.confirmNewPassword.isNotEmpty()) null else R.string.err_password_mismatch
+
+        if (passErr != null || confirmErr != null) {
+            _forgotState.update { it.copy(newPasswordError = passErr, confirmPasswordError = confirmErr) }
+            return
+        }
+
+        viewModelScope.launch {
+            _forgotState.update { it.copy(isLoading = true, formError = null) }
+            when (val res = ownerRepository.completeOtpPasswordReset(s.mobileNumber, s.otpCode, s.newPassword)) {
+                is DomainResult.Success -> {
+                    _forgotState.update {
+                        it.copy(
+                            isLoading = false,
+                            otpCode = "",
+                            newPassword = "",
+                            confirmNewPassword = "",
+                            localChannelOtpCode = null,
+                            otpResetCompleted = true
+                        )
+                    }
+                }
+                is DomainResult.Failure -> {
+                    val err = when (res.error) {
+                        AuthError.OTP_EXPIRED -> R.string.p11_otp_err_expired
+                        AuthError.OTP_NOT_VERIFIED -> R.string.p11_otp_err_not_verified
+                        AuthError.OTP_INVALID -> R.string.p11_otp_err_invalid
+                        AuthError.ACCOUNT_INACTIVE -> R.string.p11_err_account_inactive
+                        AuthError.ACCOUNT_SUSPENDED -> R.string.p11_err_account_suspended
+                        else -> R.string.err_generic_db
+                    }
+                    _forgotState.update { it.copy(isLoading = false, formError = err) }
+                }
+            }
+        }
+    }
+
+    fun dismissOtpSuccessDialog() {
+        _forgotState.update {
+            it.copy(
+                otpResetCompleted = false,
+                otpStep = OtpRecoveryStep.ENTER_MOBILE
+            )
+        }
+    }
+
+    // Legacy / Fallback 16-character Recovery Key mode
     fun submitPasswordReset() {
         val s = _forgotState.value
         val mobileErr = if (ValidationUseCases.validateMobileNumber(s.mobileNumber)) null else R.string.err_mobile_invalid

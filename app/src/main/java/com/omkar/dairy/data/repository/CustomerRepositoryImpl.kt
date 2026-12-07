@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.room.withTransaction
 import com.omkar.dairy.data.audit.AuditRecorder
 import com.omkar.dairy.data.entity.ApplicationActivityEntity
+import com.omkar.dairy.data.entity.CustomerAuditLogEntity
 import com.omkar.dairy.data.entity.CustomerEntity
 import com.omkar.dairy.data.entity.CustomerSequenceEntity
 import com.omkar.dairy.data.entity.RecycleBinEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
+import com.omkar.dairy.data.local.SessionPreferences
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.ActivityLogItem
@@ -22,11 +24,14 @@ import com.omkar.dairy.domain.model.CustomerStatus
 import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.model.RecycleBinCategory
 import com.omkar.dairy.domain.model.RecycleBinStatus
+import com.omkar.dairy.domain.model.SessionRole
 import com.omkar.dairy.domain.model.SyncRecordStatus
 import com.omkar.dairy.domain.repository.CustomerRepository
 import com.omkar.dairy.domain.usecase.ValidationUseCases
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -49,38 +54,102 @@ private fun CustomerEntity.toDomain() = Customer(
     updatedAt = updatedAt
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class CustomerRepositoryImpl(
     private val database: OmkarDairyDatabase,
-    private val context: Context? = null
+    private val context: Context? = null,
+    private val sessionPreferences: SessionPreferences? = null
 ) : CustomerRepository {
 
     private val customerDao = database.customerDao()
+    private val customerAuthMappingDao = database.customerAuthMappingDao()
+    private val customerOtpDao = database.customerOtpChallengeDao()
+    private val customerAuditDao = database.customerAuditLogDao()
     private val settingsDao = database.appSettingsDao()
     private val activityDao = database.applicationActivityDao()
     private val recycleBinDao = database.recycleBinDao()
 
     override fun observeCustomers(query: CustomerFilterQuery): Flow<List<Customer>> {
         val (statusFilter, milkFilter) = resolveFilters(query.filterOption)
-        return customerDao.observeFilteredCustomers(
-            query = query.searchQuery.trim(),
-            statusFilter = statusFilter,
-            milkTypeFilter = milkFilter,
-            sortBy = query.sortOption.name,
-            limit = query.limit.coerceAtLeast(1)
-        ).map { list -> list.map { it.toDomain() } }
+        val cleanQuery = query.searchQuery.trim()
+        val limit = query.limit.coerceAtLeast(1)
+        val flow = if (sessionPreferences == null) {
+            customerDao.observeFilteredCustomers(
+                query = cleanQuery,
+                statusFilter = statusFilter,
+                milkTypeFilter = milkFilter,
+                sortBy = query.sortOption.name,
+                limit = limit
+            )
+        } else {
+            sessionPreferences.sessionStateFlow.flatMapLatest { session ->
+                val activeOwnerId = if (session.isLoggedIn && session.role == SessionRole.OWNER) session.ownerId else null
+                if (activeOwnerId != null) {
+                    customerDao.observeFilteredCustomersByOwner(
+                        ownerId = activeOwnerId,
+                        query = cleanQuery,
+                        statusFilter = statusFilter,
+                        milkTypeFilter = milkFilter,
+                        sortBy = query.sortOption.name,
+                        limit = limit
+                    )
+                } else {
+                    customerDao.observeFilteredCustomers(
+                        query = cleanQuery,
+                        statusFilter = statusFilter,
+                        milkTypeFilter = milkFilter,
+                        sortBy = query.sortOption.name,
+                        limit = limit
+                    )
+                }
+            }
+        }
+        return flow.map { list -> list.map { it.toDomain() } }
     }
 
     override fun observeFilteredCount(query: CustomerFilterQuery): Flow<Int> {
         val (statusFilter, milkFilter) = resolveFilters(query.filterOption)
-        return customerDao.observeFilteredCustomerCount(
-            query = query.searchQuery.trim(),
-            statusFilter = statusFilter,
-            milkTypeFilter = milkFilter
-        )
+        val cleanQuery = query.searchQuery.trim()
+        return if (sessionPreferences == null) {
+            customerDao.observeFilteredCustomerCount(
+                query = cleanQuery,
+                statusFilter = statusFilter,
+                milkTypeFilter = milkFilter
+            )
+        } else {
+            sessionPreferences.sessionStateFlow.flatMapLatest { session ->
+                val activeOwnerId = if (session.isLoggedIn && session.role == SessionRole.OWNER) session.ownerId else null
+                if (activeOwnerId != null) {
+                    customerDao.observeFilteredCustomerCountByOwner(
+                        ownerId = activeOwnerId,
+                        query = cleanQuery,
+                        statusFilter = statusFilter,
+                        milkTypeFilter = milkFilter
+                    )
+                } else {
+                    customerDao.observeFilteredCustomerCount(
+                        query = cleanQuery,
+                        statusFilter = statusFilter,
+                        milkTypeFilter = milkFilter
+                    )
+                }
+            }
+        }
     }
 
     override fun observeTotalCustomerCount(): Flow<Int> {
-        return customerDao.observeTotalCustomerCount()
+        return if (sessionPreferences == null) {
+            customerDao.observeTotalCustomerCount()
+        } else {
+            sessionPreferences.sessionStateFlow.flatMapLatest { session ->
+                val activeOwnerId = if (session.isLoggedIn && session.role == SessionRole.OWNER) session.ownerId else null
+                if (activeOwnerId != null) {
+                    customerDao.observeTotalCustomerCountByOwner(activeOwnerId)
+                } else {
+                    customerDao.observeTotalCustomerCount()
+                }
+            }
+        }
     }
 
     override fun observeCustomerById(customerId: Long): Flow<Customer?> {
@@ -104,9 +173,19 @@ class CustomerRepositoryImpl(
     }
 
     override fun observeActiveCustomersForCollection(): Flow<List<Customer>> {
-        return customerDao.observeActiveCustomersForCollection().map { list ->
-            list.map { it.toDomain() }
+        val flow = if (sessionPreferences == null) {
+            customerDao.observeActiveCustomersForCollection()
+        } else {
+            sessionPreferences.sessionStateFlow.flatMapLatest { session ->
+                val activeOwnerId = if (session.isLoggedIn && session.role == SessionRole.OWNER) session.ownerId else null
+                if (activeOwnerId != null) {
+                    customerDao.observeActiveCustomersForCollectionByOwner(activeOwnerId)
+                } else {
+                    customerDao.observeActiveCustomersForCollection()
+                }
+            }
         }
+        return flow.map { list -> list.map { it.toDomain() } }
     }
 
     override suspend fun getCustomerById(customerId: Long): Customer? = withContext(Dispatchers.IO) {
@@ -151,11 +230,33 @@ class CustomerRepositoryImpl(
 
         try {
             val result = database.withTransaction {
-                val existingByMobile = customerDao.findByNormalizedMobile(normalizedMobile)
-                if (existingByMobile != null) {
+                val session = sessionPreferences?.getSessionState()
+                if (session != null && session.isLoggedIn &&
+                    (session.role == SessionRole.CUSTOMER || session.role == SessionRole.ADMIN)
+                ) {
+                    return@withTransaction CustomerResult.Failure(CustomerError.UNAUTHORIZED_ACCESS)
+                }
+
+                if (!GlobalMobileRegistryHelper.isMobileAvailableForActor(
+                        database = database,
+                        normalizedMobile = normalizedMobile,
+                        targetRole = SessionRole.CUSTOMER,
+                        excludeActorId = null
+                    )
+                ) {
                     return@withTransaction CustomerResult.Failure(CustomerError.DUPLICATE_MOBILE)
                 }
 
+                val resolvedOwnerId = if (session?.isLoggedIn == true && session.role == SessionRole.OWNER) {
+                    session.ownerId ?: 1L
+                } else {
+                    database.ownerDao().getOwner()?.ownerId ?: 1L
+                }
+                val resolvedDairyId = if (session?.isLoggedIn == true && session.role == SessionRole.OWNER && session.dairyId != null) {
+                    session.dairyId
+                } else {
+                    database.dairyProfileDao().getDairyProfileByOwnerId(resolvedOwnerId)?.dairyId ?: 1L
+                }
                 val code = allocateNextUniqueCustomerCodeLocked()
                 val now = System.currentTimeMillis()
                 val syncUuid = SyncQueueEnqueuer.newSyncUuid("CUST")
@@ -174,10 +275,21 @@ class CustomerRepositoryImpl(
                     updatedAt = now,
                     recordVersion = 1,
                     syncStatus = SyncRecordStatus.PENDING.name,
-                    syncUuid = syncUuid
+                    syncUuid = syncUuid,
+                    ownerId = resolvedOwnerId,
+                    dairyId = resolvedDairyId
                 )
                 val insertedId = customerDao.insertCustomer(entity)
                 val savedEntity = entity.copy(customerId = insertedId)
+                GlobalMobileRegistryHelper.claimMobile(
+                    database = database,
+                    normalizedMobile = normalizedMobile,
+                    ownerRole = SessionRole.CUSTOMER,
+                    actorId = insertedId,
+                    ownerId = resolvedOwnerId,
+                    dairyId = resolvedDairyId,
+                    nowMillis = now
+                )
                 markLocalUpdateLocked(now)
 
                 activityDao.insertActivity(
@@ -244,17 +356,31 @@ class CustomerRepositoryImpl(
 
         try {
             val result = database.withTransaction {
+                val session = sessionPreferences?.getSessionState()
+                if (session != null && session.isLoggedIn &&
+                    (session.role == SessionRole.CUSTOMER || session.role == SessionRole.ADMIN)
+                ) {
+                    return@withTransaction CustomerResult.Failure(CustomerError.UNAUTHORIZED_ACCESS)
+                }
+
                 val existing = customerDao.getCustomerById(customerId)
                     ?: return@withTransaction CustomerResult.Failure(CustomerError.CUSTOMER_NOT_FOUND)
                 if (existing.isDeleted) {
                     return@withTransaction CustomerResult.Failure(CustomerError.CUSTOMER_NOT_FOUND)
                 }
+                if (session != null && session.isLoggedIn && session.role == SessionRole.OWNER &&
+                    existing.ownerId != session.ownerId
+                ) {
+                    return@withTransaction CustomerResult.Failure(CustomerError.UNAUTHORIZED_ACCESS)
+                }
 
-                val duplicate = customerDao.findByNormalizedMobileExcludingId(
-                    normalizedMobile = normalizedMobile,
-                    excludeCustomerId = customerId
-                )
-                if (duplicate != null) {
+                if (!GlobalMobileRegistryHelper.isMobileAvailableForActor(
+                        database = database,
+                        normalizedMobile = normalizedMobile,
+                        targetRole = SessionRole.CUSTOMER,
+                        excludeActorId = customerId
+                    )
+                ) {
                     return@withTransaction CustomerResult.Failure(CustomerError.DUPLICATE_MOBILE)
                 }
 
@@ -275,6 +401,47 @@ class CustomerRepositoryImpl(
                     syncUuid = existing.syncUuid.ifBlank { "CUST_${existing.customerId}" }
                 )
                 customerDao.updateCustomer(updated)
+                GlobalMobileRegistryHelper.claimMobile(
+                    database = database,
+                    normalizedMobile = normalizedMobile,
+                    ownerRole = SessionRole.CUSTOMER,
+                    actorId = customerId,
+                    ownerId = existing.ownerId,
+                    dairyId = existing.dairyId,
+                    nowMillis = now
+                )
+                customerAuthMappingDao.getByCustomerId(customerId)?.let { mapping ->
+                    val statusBecameInactive = status != CustomerStatus.ACTIVE
+                    val mobileChanged = existing.normalizedMobileNumber != normalizedMobile
+                    val nextSessionVersion = if (statusBecameInactive || mobileChanged) {
+                        mapping.sessionVersion + 1L
+                    } else {
+                        mapping.sessionVersion
+                    }
+                    customerAuthMappingDao.upsertMapping(
+                        mapping.copy(
+                            normalizedMobileNumber = normalizedMobile,
+                            accountStatus = status.name,
+                            sessionVersion = nextSessionVersion,
+                            updatedAt = now
+                        )
+                    )
+                    if (statusBecameInactive || mobileChanged) {
+                        customerAuditDao.insertLog(
+                            CustomerAuditLogEntity(
+                                customerId = customerId,
+                                customerCode = existing.customerCode,
+                                ownerId = existing.ownerId,
+                                dairyId = existing.dairyId,
+                                actorRole = SessionRole.OWNER.name,
+                                actorId = existing.ownerId,
+                                action = "CUSTOMER_PROFILE_AUTH_SYNC",
+                                details = "Updated auth mapping for ${existing.customerCode} (status=${status.name}, mobileChanged=$mobileChanged).",
+                                createdAt = now
+                            )
+                        )
+                    }
+                }
                 markLocalUpdateLocked(now)
 
                 val details = buildString {
@@ -329,10 +496,21 @@ class CustomerRepositoryImpl(
     ): CustomerResult<Unit> = withContext(Dispatchers.IO) {
         try {
             val result = database.withTransaction {
+                val session = sessionPreferences?.getSessionState()
+                if (session != null && session.isLoggedIn &&
+                    (session.role == SessionRole.CUSTOMER || session.role == SessionRole.ADMIN)
+                ) {
+                    return@withTransaction CustomerResult.Failure(CustomerError.UNAUTHORIZED_ACCESS)
+                }
                 val existing = customerDao.getCustomerById(customerId)
                     ?: return@withTransaction CustomerResult.Failure(CustomerError.CUSTOMER_NOT_FOUND)
                 if (existing.isDeleted) {
                     return@withTransaction CustomerResult.Failure(CustomerError.CUSTOMER_NOT_FOUND)
+                }
+                if (session != null && session.isLoggedIn && session.role == SessionRole.OWNER &&
+                    existing.ownerId != session.ownerId
+                ) {
+                    return@withTransaction CustomerResult.Failure(CustomerError.UNAUTHORIZED_ACCESS)
                 }
                 if (existing.status == newStatus.name) {
                     return@withTransaction CustomerResult.Success(Unit)
@@ -346,6 +524,31 @@ class CustomerRepositoryImpl(
                     syncUuid = existing.syncUuid.ifBlank { "CUST_${existing.customerId}" }
                 )
                 customerDao.updateCustomer(updated)
+                customerAuthMappingDao.getByCustomerId(customerId)?.let { mapping ->
+                    val bumpVersion = newStatus != CustomerStatus.ACTIVE
+                    customerAuthMappingDao.upsertMapping(
+                        mapping.copy(
+                            accountStatus = newStatus.name,
+                            sessionVersion = if (bumpVersion) mapping.sessionVersion + 1L else mapping.sessionVersion,
+                            failedLoginAttempts = if (newStatus == CustomerStatus.ACTIVE) 0 else mapping.failedLoginAttempts,
+                            lockedUntilMillis = if (newStatus == CustomerStatus.ACTIVE) null else mapping.lockedUntilMillis,
+                            updatedAt = now
+                        )
+                    )
+                    customerAuditDao.insertLog(
+                        CustomerAuditLogEntity(
+                            customerId = customerId,
+                            customerCode = existing.customerCode,
+                            ownerId = existing.ownerId,
+                            dairyId = existing.dairyId,
+                            actorRole = SessionRole.OWNER.name,
+                            actorId = existing.ownerId,
+                            action = if (newStatus == CustomerStatus.ACTIVE) "CUSTOMER_ACTIVATED" else "CUSTOMER_DEACTIVATED",
+                            details = "Customer ${existing.customerCode} status changed to ${newStatus.name}.",
+                            createdAt = now
+                        )
+                    )
+                }
                 markLocalUpdateLocked(now)
                 val action = if (newStatus == CustomerStatus.ACTIVE) {
                     "CUSTOMER_ACTIVATED"
@@ -397,10 +600,21 @@ class CustomerRepositoryImpl(
         }
         try {
             val result = database.withTransaction {
+                val session = sessionPreferences?.getSessionState()
+                if (session != null && session.isLoggedIn &&
+                    (session.role == SessionRole.CUSTOMER || session.role == SessionRole.ADMIN)
+                ) {
+                    return@withTransaction CustomerResult.Failure(CustomerError.UNAUTHORIZED_ACCESS)
+                }
                 val existing = customerDao.getCustomerById(customerId)
                     ?: return@withTransaction CustomerResult.Failure(CustomerError.CUSTOMER_NOT_FOUND)
                 if (existing.isDeleted) {
                     return@withTransaction CustomerResult.Failure(CustomerError.CUSTOMER_NOT_FOUND)
+                }
+                if (session != null && session.isLoggedIn && session.role == SessionRole.OWNER &&
+                    existing.ownerId != session.ownerId
+                ) {
+                    return@withTransaction CustomerResult.Failure(CustomerError.UNAUTHORIZED_ACCESS)
                 }
 
                 val depCount = customerDao.countCollectionsForCustomer(customerId) +
@@ -426,6 +640,31 @@ class CustomerRepositoryImpl(
                     syncUuid = existing.syncUuid.ifBlank { "CUST_${existing.customerId}" }
                 )
                 customerDao.updateCustomer(updated)
+                GlobalMobileRegistryHelper.releaseActorMobile(database, SessionRole.CUSTOMER, customerId)
+                customerOtpDao.invalidateActiveChallengesForCustomer(customerId)
+                customerAuthMappingDao.getByCustomerId(customerId)?.let { mapping ->
+                    customerAuthMappingDao.upsertMapping(
+                        mapping.copy(
+                            loginEnabled = false,
+                            accountStatus = CustomerStatus.INACTIVE.name,
+                            sessionVersion = mapping.sessionVersion + 1L,
+                            updatedAt = now
+                        )
+                    )
+                    customerAuditDao.insertLog(
+                        CustomerAuditLogEntity(
+                            customerId = customerId,
+                            customerCode = existing.customerCode,
+                            ownerId = existing.ownerId,
+                            dairyId = existing.dairyId,
+                            actorRole = SessionRole.OWNER.name,
+                            actorId = existing.ownerId,
+                            action = "CUSTOMER_SOFT_DELETED",
+                            details = "Customer ${existing.customerCode} soft deleted; login disabled and mobile released.",
+                            createdAt = now
+                        )
+                    )
+                }
                 markLocalUpdateLocked(now)
 
                 val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))

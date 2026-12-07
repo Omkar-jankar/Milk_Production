@@ -132,6 +132,94 @@ interface CustomerDao {
     @Query("SELECT COUNT(*) FROM receipts WHERE customerId = :customerId")
     suspend fun countReceiptsForCustomer(customerId: Long): Int
 
+    @Query("SELECT COUNT(*) FROM customers WHERE isDeleted = 0 AND ownerId = :ownerId")
+    suspend fun countCustomersForOwner(ownerId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM customers WHERE ownerId = :ownerId")
+    suspend fun countAllCustomersIncludingDeletedForOwner(ownerId: Long): Int
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM milk_collections mc
+        INNER JOIN customers c ON mc.customerId = c.customerId
+        WHERE c.ownerId = :ownerId
+        """
+    )
+    suspend fun countCollectionsForOwner(ownerId: Long): Int
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM customer_ledger_transactions clt
+        INNER JOIN customers c ON clt.customerId = c.customerId
+        WHERE c.ownerId = :ownerId
+        """
+    )
+    suspend fun countLedgerTransactionsForOwner(ownerId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM milk_collections WHERE isDeleted = 0")
+    suspend fun countTotalActiveCollections(): Int
+
+    @Query(
+        """
+        SELECT * FROM customers
+        WHERE isDeleted = 0
+          AND ownerId = :ownerId
+          AND (:statusFilter = 'ALL' OR status = :statusFilter)
+          AND (:milkTypeFilter = 'ALL' OR milkType = :milkTypeFilter)
+          AND (
+            :query = ''
+            OR customerName LIKE '%' || :query || '%' COLLATE NOCASE
+            OR customerCode LIKE '%' || :query || '%' COLLATE NOCASE
+            OR mobileNumber LIKE '%' || :query || '%'
+            OR village LIKE '%' || :query || '%' COLLATE NOCASE
+          )
+        ORDER BY
+          CASE WHEN :sortBy = 'NAME_ASC' THEN customerName END COLLATE NOCASE ASC,
+          CASE WHEN :sortBy = 'NAME_DESC' THEN customerName END COLLATE NOCASE DESC,
+          CASE WHEN :sortBy = 'RECENT_FIRST' THEN createdAt END DESC,
+          CASE WHEN :sortBy = 'OLDEST_FIRST' THEN createdAt END ASC,
+          customerId DESC
+        LIMIT :limit
+        """
+    )
+    fun observeFilteredCustomersByOwner(
+        ownerId: Long,
+        query: String,
+        statusFilter: String,
+        milkTypeFilter: String,
+        sortBy: String,
+        limit: Int
+    ): Flow<List<CustomerEntity>>
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM customers
+        WHERE isDeleted = 0
+          AND ownerId = :ownerId
+          AND (:statusFilter = 'ALL' OR status = :statusFilter)
+          AND (:milkTypeFilter = 'ALL' OR milkType = :milkTypeFilter)
+          AND (
+            :query = ''
+            OR customerName LIKE '%' || :query || '%' COLLATE NOCASE
+            OR customerCode LIKE '%' || :query || '%' COLLATE NOCASE
+            OR mobileNumber LIKE '%' || :query || '%'
+            OR village LIKE '%' || :query || '%' COLLATE NOCASE
+          )
+        """
+    )
+    fun observeFilteredCustomerCountByOwner(
+        ownerId: Long,
+        query: String,
+        statusFilter: String,
+        milkTypeFilter: String
+    ): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM customers WHERE isDeleted = 0 AND ownerId = :ownerId")
+    fun observeTotalCustomerCountByOwner(ownerId: Long): Flow<Int>
+
+    @Query("SELECT * FROM customers WHERE isDeleted = 0 AND status = 'ACTIVE' AND ownerId = :ownerId ORDER BY customerName COLLATE NOCASE ASC")
+    fun observeActiveCustomersForCollectionByOwner(ownerId: Long): Flow<List<CustomerEntity>>
+
     @Query("DELETE FROM customers WHERE customerId = :customerId")
     suspend fun deletePermanently(customerId: Long)
 }

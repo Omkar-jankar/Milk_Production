@@ -7,14 +7,19 @@ import com.omkar.dairy.data.local.KeystoreCryptoManager
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.PasswordHasher
 import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.repository.AdminRepositoryImpl
 import com.omkar.dairy.data.repository.DairyProfileRepositoryImpl
 import com.omkar.dairy.data.repository.DashboardRepositoryImpl
 import com.omkar.dairy.data.repository.OwnerRepositoryImpl
 import com.omkar.dairy.data.repository.SettingsRepositoryImpl
+import com.omkar.dairy.domain.model.AccountStatus
 import com.omkar.dairy.domain.model.AppLanguage
 import com.omkar.dairy.domain.model.AuthError
 import com.omkar.dairy.domain.model.AuthSessionDecision
 import com.omkar.dairy.domain.model.DomainResult
+import com.omkar.dairy.domain.model.OwnerRegistrationRequest
+import com.omkar.dairy.domain.model.SubscriptionPaymentStatus
+import com.omkar.dairy.domain.model.SubscriptionPlanType
 import com.omkar.dairy.domain.model.ThemeMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -37,6 +42,7 @@ class OmkarDairyCoreTest {
     private lateinit var context: Context
     private lateinit var database: OmkarDairyDatabase
     private lateinit var sessionPreferences: SessionPreferences
+    private lateinit var adminRepository: AdminRepositoryImpl
     private lateinit var ownerRepository: OwnerRepositoryImpl
     private lateinit var profileRepository: DairyProfileRepositoryImpl
     private lateinit var settingsRepository: SettingsRepositoryImpl
@@ -49,8 +55,9 @@ class OmkarDairyCoreTest {
             .allowMainThreadQueries()
             .build()
         sessionPreferences = SessionPreferences(context, KeystoreCryptoManager())
+        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context)
         ownerRepository = OwnerRepositoryImpl(database, sessionPreferences)
-        profileRepository = DairyProfileRepositoryImpl(context, database)
+        profileRepository = DairyProfileRepositoryImpl(context, database, sessionPreferences)
         settingsRepository = SettingsRepositoryImpl(database)
         dashboardRepository = DashboardRepositoryImpl(database)
     }
@@ -60,10 +67,52 @@ class OmkarDairyCoreTest {
         database.close()
     }
 
+    private suspend fun setupAdminAndRegisterOwner(
+        ownerName: String = "Omkar Jankar",
+        mobileNumber: String = "9876543210",
+        email: String? = "omkar@example.com",
+        password: String = "DairyPassword1"
+    ) {
+        if (!adminRepository.isAdminInitialized()) {
+            adminRepository.initializeGlobalAdmin(
+                adminName = "System Admin",
+                mobileNumber = "9000000001",
+                email = "admin@omkardairy.local",
+                password = "AdminPassword1"
+            )
+        } else {
+            adminRepository.loginAdmin("ADM-001", "AdminPassword1")
+        }
+        val res = adminRepository.registerOwner(
+            OwnerRegistrationRequest(
+                ownerName = ownerName,
+                mobileNumber = mobileNumber,
+                alternateMobile = null,
+                email = email,
+                fullAddress = "Main Road, Shirur",
+                village = "Shirur",
+                taluka = "Shirur",
+                district = "Pune",
+                state = "Maharashtra",
+                dairyName = "Omkar Milk Collection",
+                dairyCode = "OMK-101",
+                dairyContactNumber = mobileNumber,
+                password = password,
+                initialStatus = AccountStatus.ACTIVE,
+                planType = SubscriptionPlanType.MONTHLY,
+                validFrom = "2026-12-01",
+                validTill = "2026-12-31",
+                paymentStatus = SubscriptionPaymentStatus.PAID
+            )
+        )
+        assertTrue(res is DomainResult.Success)
+        adminRepository.logoutAdmin()
+    }
+
     @Test
-    fun `fresh installation shows zero dashboard values and requires registration`() = runBlocking {
+    fun `fresh installation shows zero dashboard values and requires login without public registration`() = runBlocking {
         val decision = ownerRepository.evaluateStartupRoute()
-        assertEquals(AuthSessionDecision.NeedsRegistration, decision)
+        assertTrue(decision is AuthSessionDecision.NeedsLogin)
 
         val summary = dashboardRepository.observeTodaySummary().first()
         assertEquals(0.0, summary.cowMilkLiters, 0.001)
@@ -74,45 +123,57 @@ class OmkarDairyCoreTest {
     }
 
     @Test
-    fun `single owner registration prevents duplicates and hashes password`() = runBlocking {
-        val first = ownerRepository.registerSingleOwner(
+    fun `admin owner registration prevents duplicate mobile and hashes password`() = runBlocking {
+        setupAdminAndRegisterOwner(
             ownerName = "Omkar Jankar",
             mobileNumber = "9876543210",
             email = "omkar@example.com",
             password = "DairyPassword1"
         )
-        assertTrue(first is DomainResult.Success)
-        val payload = (first as DomainResult.Success).data
-        assertTrue(payload.oneTimeRecoveryKey.isNotBlank())
 
-        // Password stored in Room is hashed, never plain-text
-        val storedOwner = database.ownerDao().getOwner()
+        val storedOwner = database.ownerDao().getOwnerByMobile("9876543210")
         assertNotNull(storedOwner)
         assertNotEquals("DairyPassword1", storedOwner!!.passwordHash)
         assertTrue(PasswordHasher.verifySecret("DairyPassword1", storedOwner.passwordHash))
 
-        // Duplicate registration must fail
-        val duplicate = ownerRepository.registerSingleOwner(
-            ownerName = "Second Owner",
-            mobileNumber = "9123456789",
-            email = null,
-            password = "AnotherPassword1"
+        // Duplicate mobile must fail under Admin session
+        adminRepository.loginAdmin("ADM-001", "AdminPassword1")
+        val duplicate = adminRepository.registerOwner(
+            OwnerRegistrationRequest(
+                ownerName = "Second Owner",
+                mobileNumber = "9876543210",
+                alternateMobile = null,
+                email = null,
+                fullAddress = "Station Road",
+                village = "Shirur",
+                taluka = "Shirur",
+                district = "Pune",
+                state = "Maharashtra",
+                dairyName = "Second Dairy",
+                dairyCode = null,
+                dairyContactNumber = "9876543210",
+                password = "AnotherPassword1",
+                initialStatus = AccountStatus.ACTIVE,
+                planType = SubscriptionPlanType.MONTHLY,
+                validFrom = "2026-12-01",
+                validTill = "2026-12-31",
+                paymentStatus = SubscriptionPaymentStatus.PAID
+            )
         )
         assertTrue(duplicate is DomainResult.Failure)
-        assertEquals(AuthError.DUPLICATE_OWNER, (duplicate as DomainResult.Failure).error)
+        assertEquals(AuthError.DUPLICATE_MOBILE, (duplicate as DomainResult.Failure).error)
     }
 
     @Test
-    fun `login validates credentials logout clears session and recovery key resets password`() = runBlocking {
-        val reg = ownerRepository.registerSingleOwner(
+    fun `login validates credentials logout clears session and OTP resets password`() = runBlocking {
+        setupAdminAndRegisterOwner(
             ownerName = "Omkar Jankar",
             mobileNumber = "9876543210",
             email = null,
             password = "DairyPassword1"
-        ) as DomainResult.Success
+        )
 
-        // Logout clears session
-        ownerRepository.logout()
+        // Unauthenticated startup evaluates to NeedsLogin
         assertTrue(ownerRepository.evaluateStartupRoute() is AuthSessionDecision.NeedsLogin)
 
         // Invalid password rejected
@@ -120,38 +181,24 @@ class OmkarDairyCoreTest {
         assertTrue(invalidLogin is DomainResult.Failure)
         assertEquals(AuthError.INVALID_CREDENTIALS, (invalidLogin as DomainResult.Failure).error)
 
-        // Valid login succeeds -> needs dairy setup
+        // Valid login succeeds -> Authenticated (since Admin already initialized dairy profile)
         val validLogin = ownerRepository.login("9876543210", "DairyPassword1")
         assertTrue(validLogin is DomainResult.Success)
-        assertEquals(AuthSessionDecision.NeedsDairyProfileSetup, ownerRepository.evaluateStartupRoute())
+        assertEquals(AuthSessionDecision.Authenticated, ownerRepository.evaluateStartupRoute())
 
-        // Wrong recovery key rejected with RECOVERY_FAILED
-        val badRecovery = ownerRepository.resetPasswordWithRecoveryKey(
+        ownerRepository.logout()
+        assertTrue(ownerRepository.evaluateStartupRoute() is AuthSessionDecision.NeedsLogin)
+
+        // Request OTP, verify, and complete reset
+        val otpDispatch = ownerRepository.requestPasswordResetOtp("9876543210") as DomainResult.Success
+        val verifyRes = ownerRepository.verifyPasswordResetOtp("9876543210", otpDispatch.data.localChannelOtpCode)
+        assertTrue(verifyRes is DomainResult.Success)
+        val resetRes = ownerRepository.completeOtpPasswordReset(
             mobileNumber = "9876543210",
-            recoveryKey = "AAAA-BBBB-CCCC-DDDD",
+            otpCode = otpDispatch.data.localChannelOtpCode,
             newPassword = "NewPassword2"
         )
-        assertTrue(badRecovery is DomainResult.Failure)
-        assertEquals(AuthError.RECOVERY_FAILED, (badRecovery as DomainResult.Failure).error)
-
-        // Unregistered mobile rejected with OWNER_NOT_FOUND
-        val badMobile = ownerRepository.resetPasswordWithRecoveryKey(
-            mobileNumber = "9999999999",
-            recoveryKey = reg.data.oneTimeRecoveryKey,
-            newPassword = "NewPassword2"
-        )
-        assertTrue(badMobile is DomainResult.Failure)
-        assertEquals(AuthError.OWNER_NOT_FOUND, (badMobile as DomainResult.Failure).error)
-
-        // Valid recovery key resets password and rotates key
-        val goodRecovery = ownerRepository.resetPasswordWithRecoveryKey(
-            mobileNumber = "9876543210",
-            recoveryKey = reg.data.oneTimeRecoveryKey,
-            newPassword = "NewPassword2"
-        )
-        assertTrue(goodRecovery is DomainResult.Success)
-        val newKey = (goodRecovery as DomainResult.Success).data
-        assertNotEquals(reg.data.oneTimeRecoveryKey, newKey)
+        assertTrue(resetRes is DomainResult.Success)
 
         // Old password fails, new password succeeds
         assertTrue(ownerRepository.login("9876543210", "DairyPassword1") is DomainResult.Failure)
@@ -160,30 +207,17 @@ class OmkarDairyCoreTest {
 
     @Test
     fun `dairy profile save edit and language theme persistence work accurately`() = runBlocking {
-        ownerRepository.registerSingleOwner(
+        setupAdminAndRegisterOwner(
             ownerName = "Omkar Jankar",
             mobileNumber = "9876543210",
             email = null,
             password = "DairyPassword1"
         )
-
-        val saved = profileRepository.saveDairyProfile(
-            dairyName = "Omkar Milk Collection",
-            dairyCode = "OMK-101",
-            ownerName = "Omkar Jankar",
-            mobileNumber = "9876543210",
-            village = "Shirur",
-            taluka = "Shirur",
-            district = "Pune",
-            state = "Maharashtra",
-            address = "Main Road, Shirur",
-            logoPath = null
-        )
-        assertTrue(saved is DomainResult.Success)
+        assertTrue(ownerRepository.login("9876543210", "DairyPassword1") is DomainResult.Success)
         assertEquals(AuthSessionDecision.Authenticated, ownerRepository.evaluateStartupRoute())
 
         // Edit profile
-        profileRepository.saveDairyProfile(
+        val saved = profileRepository.saveDairyProfile(
             dairyName = "Omkar Dairy Center",
             dairyCode = "OMK-102",
             ownerName = "Omkar Jankar",
@@ -195,6 +229,7 @@ class OmkarDairyCoreTest {
             address = "Near ST Stand, Shirur",
             logoPath = null
         )
+        assertTrue(saved is DomainResult.Success)
         val loadedProfile = profileRepository.getDairyProfile()
         assertEquals("Omkar Dairy Center", loadedProfile?.dairyName)
         assertEquals("OMK-102", loadedProfile?.dairyCode)

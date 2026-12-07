@@ -62,6 +62,14 @@ object PasswordHasher {
         return verifySecret(normalized, storedHash)
     }
 
+    fun generateNumericOtp(digits: Int = 6): String {
+        val sb = StringBuilder(digits)
+        repeat(digits) {
+            sb.append(secureRandom.nextInt(10))
+        }
+        return sb.toString()
+    }
+
     private fun pbkdf2(
         chars: CharArray,
         salt: ByteArray,

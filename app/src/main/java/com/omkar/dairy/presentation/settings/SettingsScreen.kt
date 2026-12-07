@@ -296,8 +296,11 @@ fun SettingsScreen(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (owner != null) {
+                            Text("${appString(R.string.p11_label_owner_id)}: ${owner.ownerCode}")
+                            Text("${appString(R.string.p11_label_dairy_id)}: ${owner.tenantDairyId}")
                             Text("${appString(R.string.label_owner_name)}: ${owner.ownerName}")
                             Text("${appString(R.string.label_mobile_number)}: ${owner.mobileNumber}")
+                            Text("${appString(R.string.p11_label_initial_status)}: ${owner.accountStatus.name}")
                             if (!owner.email.isNullOrBlank()) {
                                 Text("${appString(R.string.label_email_optional)}: ${owner.email}")
                             }

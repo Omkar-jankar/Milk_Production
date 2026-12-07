@@ -85,15 +85,36 @@ class OmkarDairyOperationsRobolectricTest {
 
     @Test
     fun `forgot password sets recovery-key-only validation message when recovery key is wrong`() = runBlocking {
-        val reg = ownerRepository.registerSingleOwner(
-            ownerName = "Omkar Jankar",
-            mobileNumber = "8623010275",
-            email = null,
-            password = "DairyPassword1"
-        ) as DomainResult.Success
-        assertTrue(reg.data.oneTimeRecoveryKey.isNotBlank())
+        val sessionPrefs = SessionPreferences(context, KeystoreCryptoManager())
+        val adminRepo = com.omkar.dairy.data.repository.AdminRepositoryImpl(database, sessionPrefs, context)
+        adminRepo.initializeGlobalAdmin("Admin", "9000000001", null, "AdminPass1")
+        val regRes = adminRepo.registerOwner(
+            com.omkar.dairy.domain.model.OwnerRegistrationRequest(
+                ownerName = "Omkar Jankar",
+                mobileNumber = "8623010275",
+                alternateMobile = null,
+                email = null,
+                fullAddress = "Shirur",
+                village = "Shirur",
+                taluka = "Shirur",
+                district = "Pune",
+                state = "Maharashtra",
+                dairyName = "Omkar Dairy",
+                dairyCode = "OMK-01",
+                dairyContactNumber = "8623010275",
+                password = "DairyPassword1",
+                initialStatus = com.omkar.dairy.domain.model.AccountStatus.ACTIVE,
+                planType = com.omkar.dairy.domain.model.SubscriptionPlanType.MONTHLY,
+                validFrom = "2026-12-01",
+                validTill = "2026-12-31",
+                paymentStatus = com.omkar.dairy.domain.model.SubscriptionPaymentStatus.PAID
+            )
+        )
+        assertTrue(regRes is DomainResult.Success)
+        adminRepo.logoutAdmin()
 
         val vm = AuthViewModel(ownerRepository, dairyProfileRepository)
+        vm.toggleRecoveryMode(true)
         vm.onForgotMobileChange("8623010275")
         vm.onForgotRecoveryKeyChange("AAAA-BBBB-CCCC-DDDD")
         vm.onForgotNewPasswordChange("NewPassword12")

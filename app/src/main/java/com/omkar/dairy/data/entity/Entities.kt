@@ -9,7 +9,9 @@ import androidx.room.PrimaryKey
 @Entity(
     tableName = "owners",
     indices = [
-        Index(value = ["mobileNumber"], unique = true)
+        Index(value = ["mobileNumber"], unique = true),
+        Index(value = ["ownerCode"]),
+        Index(value = ["accountStatus"])
     ]
 )
 data class OwnerEntity(
@@ -21,7 +23,30 @@ data class OwnerEntity(
     val passwordHash: String,
     val recoveryKeyHash: String,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    @ColumnInfo(defaultValue = "''")
+    val ownerCode: String = "",
+    @ColumnInfo(defaultValue = "''")
+    val tenantDairyId: String = "",
+    val alternateMobile: String? = null,
+    val fullAddress: String? = null,
+    @ColumnInfo(defaultValue = "''")
+    val village: String = "",
+    @ColumnInfo(defaultValue = "''")
+    val taluka: String = "",
+    @ColumnInfo(defaultValue = "''")
+    val district: String = "",
+    @ColumnInfo(defaultValue = "'Maharashtra'")
+    val state: String = "Maharashtra",
+    @ColumnInfo(defaultValue = "''")
+    val registrationDate: String = "",
+    @ColumnInfo(defaultValue = "'ACTIVE'")
+    val accountStatus: String = "ACTIVE",
+    val createdByAdminId: Long? = null,
+    @ColumnInfo(defaultValue = "0")
+    val failedLoginAttempts: Int = 0,
+    val lockedUntilMillis: Long? = null,
+    val lastLoginAt: Long? = null
 )
 
 @Entity(
@@ -39,8 +64,8 @@ data class OwnerEntity(
     ]
 )
 data class DairyProfileEntity(
-    @PrimaryKey
-    val dairyId: Long = 1L,
+    @PrimaryKey(autoGenerate = true)
+    val dairyId: Long = 0L,
     val ownerId: Long,
     val dairyName: String,
     val dairyCode: String? = null,
@@ -59,7 +84,11 @@ data class DairyProfileEntity(
     @ColumnInfo(defaultValue = "'PENDING'")
     val syncStatus: String = "PENDING",
     @ColumnInfo(defaultValue = "''")
-    val syncUuid: String = ""
+    val syncUuid: String = "",
+    @ColumnInfo(defaultValue = "''")
+    val tenantDairyCode: String = "",
+    @ColumnInfo(defaultValue = "''")
+    val contactNumber: String = ""
 )
 
 @Entity(tableName = "app_settings")
@@ -204,7 +233,9 @@ data class MilkCollectionEntity(
         Index(value = ["normalizedMobileNumber"], unique = true),
         Index(value = ["status"]),
         Index(value = ["milkType"]),
-        Index(value = ["isDeleted"])
+        Index(value = ["isDeleted"]),
+        Index(value = ["ownerId"]),
+        Index(value = ["dairyId"])
     ]
 )
 data class CustomerEntity(
@@ -232,7 +263,11 @@ data class CustomerEntity(
     @ColumnInfo(defaultValue = "'PENDING'")
     val syncStatus: String = "PENDING",
     @ColumnInfo(defaultValue = "''")
-    val syncUuid: String = ""
+    val syncUuid: String = "",
+    @ColumnInfo(defaultValue = "1")
+    val ownerId: Long = 1L,
+    @ColumnInfo(defaultValue = "1")
+    val dairyId: Long = 1L
 )
 
 @Entity(tableName = "customer_sequences")

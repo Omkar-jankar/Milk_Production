@@ -1,0 +1,743 @@
+package com.omkar.dairy.presentation.customerportal
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.omkar.dairy.domain.model.AdvanceAdjustment
+import com.omkar.dairy.domain.model.CollectionSession
+import com.omkar.dairy.domain.model.CustomerAdvance
+import com.omkar.dairy.domain.model.CustomerFinancialSummary
+import com.omkar.dairy.domain.model.CustomerPortalProfile
+import com.omkar.dairy.domain.model.LedgerTransaction
+import com.omkar.dairy.domain.model.LedgerTransactionWithBalance
+import com.omkar.dairy.domain.model.MilkCollection
+import com.omkar.dairy.domain.model.MonthlyCustomerStatementData
+import com.omkar.dairy.domain.model.RateStatus
+import com.omkar.dairy.domain.model.ReceiptRecord
+import com.omkar.dairy.domain.model.TenDayCycle
+import com.omkar.dairy.domain.model.TenDayMilkSlipData
+import com.omkar.dairy.presentation.components.InfoBannerCard
+import com.omkar.dairy.presentation.components.appString
+import com.omkar.dairy.presentation.customers.CustomerStatusBadge
+import com.omkar.dairy.presentation.customers.MilkTypeBadge
+import com.omkar.dairy.presentation.customers.milkTypeLabel
+import com.omkar.dairy.presentation.theme.OmkarColors
+import com.omkar.dairy.utils.DateTimeFormatterUtil
+import java.math.BigDecimal
+import java.util.Locale
+
+@Composable
+fun CustomerOverviewSection(summary: CustomerFinancialSummary?) {
+    if (summary == null) {
+        PortalEmptyCard(appString(R.string.p12_cust_empty_ledger))
+        return
+    }
+    Column(
+        modifier = Modifier.testTag("customer_portal_overview_section"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = appString(R.string.p12_cust_bal_payable),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = formatInr(summary.outstandingPayableBalance),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "${appString(R.string.p12_cust_bal_net_payable)}: ${formatInr(summary.netPayableAfterAdvance)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
+
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MetricRow(appString(R.string.p12_cust_bal_milk_bill), formatInr(summary.totalMilkAmount))
+                MetricRow(appString(R.string.p12_cust_bal_payments), formatInr(summary.totalPayments))
+                MetricRow(
+                    appString(R.string.p12_cust_bal_pending_rate, summary.pendingMilkCount),
+                    formatInr(summary.pendingMilkAmount)
+                )
+                MetricRow(appString(R.string.p12_cust_bal_advance), formatInr(summary.remainingAdvanceBalance))
+                MetricRow(appString(R.string.p12_cust_bal_feed_dues), formatInr(summary.totalAnimalFeedDues))
+            }
+        }
+    }
+}
+
+@Composable
+fun CustomerMilkCollectionSection(
+    profile: CustomerPortalProfile?,
+    collections: List<MilkCollection>
+) {
+    Column(
+        modifier = Modifier.testTag("customer_portal_milk_section"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        profile?.customer?.let { c ->
+            InfoBannerCard(
+                text = appString(R.string.p12_cust_milk_filter_banner, milkTypeLabel(c.milkType)),
+                icon = Icons.Rounded.WaterDrop
+            )
+        }
+        if (collections.isEmpty()) {
+            PortalEmptyCard(appString(R.string.p12_cust_empty_milk))
+        } else {
+            collections.forEach { item ->
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${DateTimeFormatterUtil.formatIndianDate(item.collectionDate)} • ${
+                                    if (item.session == CollectionSession.MORNING) {
+                                        appString(R.string.session_morning)
+                                    } else {
+                                        appString(R.string.session_evening)
+                                    }
+                                }",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            MilkTypeBadge(milkType = item.milkType)
+                        }
+                        Text(
+                            text = "${formatDecimal(item.liters)} L  •  Fat ${formatDecimal(item.fat)}  •  SNF ${formatDecimal(item.snf)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val rateLabel = item.ratePerLiter?.let { "${formatInr(it)}/L" }
+                                ?: appString(R.string.rate_status_pending)
+                            Text(
+                                text = rateLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (item.rateStatus == RateStatus.CALCULATED) {
+                                    OmkarColors.SuccessGreen
+                                } else {
+                                    OmkarColors.WarningAmber
+                                }
+                            )
+                            Text(
+                                text = item.totalAmount?.let { formatInr(it) } ?: "-",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CustomerPaymentsSection(payments: List<LedgerTransaction>) {
+    Column(
+        modifier = Modifier.testTag("customer_portal_payments_section"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (payments.isEmpty()) {
+            PortalEmptyCard(appString(R.string.p12_cust_empty_payments))
+        } else {
+            payments.forEach { tx ->
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = DateTimeFormatterUtil.formatIndianDate(tx.transactionDate),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = formatInr(tx.debitAmount),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = OmkarColors.SuccessGreen
+                            )
+                        }
+                        Text(
+                            text = "${tx.paymentMode?.name ?: "CASH"} • ${tx.description}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        tx.referenceNumber?.takeIf { it.isNotBlank() }?.let { ref ->
+                            Text(
+                                text = "Ref: $ref",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CustomerLedgerSection(transactions: List<LedgerTransactionWithBalance>) {
+    Column(
+        modifier = Modifier.testTag("customer_portal_ledger_section"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (transactions.isEmpty()) {
+            PortalEmptyCard(appString(R.string.p12_cust_empty_ledger))
+        } else {
+            transactions.reversed().forEach { item ->
+                val tx = item.transaction
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${DateTimeFormatterUtil.formatIndianDate(tx.transactionDate)} • ${tx.transactionType.name}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            val isCredit = tx.creditAmount > BigDecimal.ZERO
+                            Text(
+                                text = if (isCredit) "+${formatInr(tx.creditAmount)}" else "-${formatInr(tx.debitAmount)}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isCredit) MaterialTheme.colorScheme.primary else OmkarColors.SuccessGreen
+                            )
+                        }
+                        Text(
+                            text = tx.description,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            text = "${appString(R.string.p12_cust_bal_payable)}: ${formatInr(item.runningPayableBalance)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CustomerAdvanceSection(
+    advances: List<CustomerAdvance>,
+    adjustments: List<AdvanceAdjustment>
+) {
+    Column(
+        modifier = Modifier.testTag("customer_portal_advance_section"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (advances.isEmpty()) {
+            PortalEmptyCard(appString(R.string.p12_cust_empty_advances))
+        } else {
+            advances.forEach { adv ->
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = DateTimeFormatterUtil.formatIndianDate(adv.advanceDate),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = adv.status.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        MetricRow(appString(R.string.label_advance_amount), formatInr(adv.originalAmount))
+                        MetricRow(appString(R.string.p12_cust_bal_advance), formatInr(adv.remainingAmount))
+                        adv.purpose?.takeIf { it.isNotBlank() }?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (adjustments.isNotEmpty()) {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    adjustments.forEach { adj ->
+                        MetricRow(
+                            "${DateTimeFormatterUtil.formatIndianDate(adj.adjustmentDate)} (${adj.adjustmentKind.name})",
+                            formatInr(adj.adjustmentAmount)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CustomerStatementsSection(
+    state: CustomerPortalUiState,
+    langCode: String,
+    onShiftMonth: (Int) -> Unit,
+    onSelectCycle: (TenDayCycle) -> Unit,
+    onReload: () -> Unit
+) {
+    Column(
+        modifier = Modifier.testTag("customer_portal_statements_section"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Month & Cycle selector
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { onShiftMonth(-1) },
+                        modifier = Modifier.testTag("customer_stmt_prev_month_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronLeft,
+                            contentDescription = appString(R.string.action_back)
+                        )
+                    }
+                    Text(
+                        text = String.format(Locale.US, "%02d / %04d", state.selectedMonth, state.selectedYear),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    IconButton(
+                        onClick = { onShiftMonth(1) },
+                        modifier = Modifier.testTag("customer_stmt_next_month_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = appString(R.string.action_next)
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        TenDayCycle.CYCLE_1_TO_10 to R.string.p12_cust_stmt_cycle_1,
+                        TenDayCycle.CYCLE_11_TO_20 to R.string.p12_cust_stmt_cycle_2,
+                        TenDayCycle.CYCLE_21_TO_END to R.string.p12_cust_stmt_cycle_3
+                    ).forEach { (cycle, labelRes) ->
+                        FilterChip(
+                            selected = state.selectedCycle == cycle,
+                            onClick = { onSelectCycle(cycle) },
+                            label = { Text(appString(labelRes)) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onReload,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .testTag("customer_stmt_reload_button")
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(appString(R.string.p12_cust_stmt_load_btn))
+                }
+            }
+        }
+
+        if (state.isStatementLoading) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(28.dp))
+            }
+        }
+
+        state.monthlyStatement?.let { monthly ->
+            MonthlySummaryCard(monthly)
+        }
+
+        state.tenDaySlip?.let { slip ->
+            TenDaySlipSummaryCard(slip)
+        }
+
+        // Read-only receipt history list
+        Text(
+            text = appString(R.string.p12_cust_stmt_receipts_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+        )
+        if (state.receipts.isEmpty()) {
+            PortalEmptyCard(appString(R.string.p12_cust_empty_receipts))
+        } else {
+            state.receipts.forEach { r ->
+                ReceiptSummaryRowCard(r, langCode)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthlySummaryCard(monthly: MonthlyCustomerStatementData) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("customer_monthly_statement_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "${appString(R.string.p12_cust_stmt_monthly_title)} (${monthly.startDate} → ${monthly.endDate})",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            MetricRow(appString(R.string.p12_cust_stmt_total_liters), "${formatDecimal(monthly.totalMilkLiters)} L")
+            MetricRow(appString(R.string.p12_cust_stmt_total_bill), formatInr(monthly.totalConfirmedMilkAmount))
+            MetricRow(appString(R.string.p12_cust_stmt_total_paid), formatInr(monthly.totalPaymentsInMonth))
+            MetricRow(appString(R.string.p12_cust_stmt_closing_bal), formatInr(monthly.closingOutstandingPayable))
+        }
+    }
+}
+
+@Composable
+private fun TenDaySlipSummaryCard(slip: TenDayMilkSlipData) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("customer_ten_day_slip_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "${appString(R.string.p12_cust_stmt_ten_day_title)} (${slip.startDate} → ${slip.endDate})",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            MetricRow(appString(R.string.p12_cust_stmt_total_liters), "${formatDecimal(slip.totals.combinedLiters)} L")
+            MetricRow(appString(R.string.p12_cust_stmt_total_bill), formatInr(slip.periodMilkAmount))
+            MetricRow(appString(R.string.p12_cust_stmt_deductions), formatInr(slip.totalDeductions))
+            MetricRow(appString(R.string.p12_cust_stmt_net_payable), formatInr(slip.periodNetPayable))
+            MetricRow(appString(R.string.p12_cust_stmt_closing_bal), formatInr(slip.closingOutstandingPayable))
+        }
+    }
+}
+
+@Composable
+private fun ReceiptSummaryRowCard(receipt: ReceiptRecord, langCode: String) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${receipt.receiptNumber} • ${receipt.receiptType.name}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = DateTimeFormatterUtil.formatTimestamp(receipt.generatedAt, langCode),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            receipt.amount?.let { amt ->
+                Text(
+                    text = formatInr(amt),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun CustomerProfileSection(
+    profile: CustomerPortalProfile?,
+    langCode: String,
+    onRequestLogout: () -> Unit
+) {
+    if (profile == null) return
+    val customer = profile.customer
+    val dairy = profile.dairyProfile
+    val auth = profile.authAccount
+
+    Column(
+        modifier = Modifier.testTag("customer_portal_profile_section"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        InfoBannerCard(
+            text = appString(R.string.p12_cust_profile_readonly_note),
+            icon = Icons.Rounded.Lock
+        )
+
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = customer.customerName,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MilkTypeBadge(milkType = customer.milkType)
+                        CustomerStatusBadge(status = customer.status)
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                MetricRow(appString(R.string.label_customer_code), customer.customerCode)
+                MetricRow(appString(R.string.label_customer_mobile), customer.mobileNumber)
+                MetricRow(appString(R.string.label_customer_village), customer.village)
+                MetricRow(
+                    appString(R.string.label_customer_address),
+                    customer.fullAddress ?: appString(R.string.label_not_provided)
+                )
+                MetricRow(appString(R.string.label_account_start_date), customer.accountStartDate)
+                MetricRow(
+                    appString(R.string.p12_label_dairy_name_snapshot),
+                    dairy?.dairyName ?: auth?.dairyName ?: "-"
+                )
+                MetricRow(
+                    appString(R.string.p12_label_dairy_tenant_id),
+                    dairy?.tenantDairyCode ?: auth?.let { "DRY-${it.dairyId}" } ?: "-"
+                )
+                auth?.lastLoginAt?.let { ts ->
+                    MetricRow(
+                        appString(R.string.p12_label_last_login),
+                        DateTimeFormatterUtil.formatTimestamp(ts, langCode)
+                    )
+                }
+            }
+        }
+
+        Button(
+            onClick = onRequestLogout,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("customer_portal_profile_logout_button")
+        ) {
+            Text(appString(R.string.action_logout))
+        }
+    }
+}
+
+@Composable
+private fun PortalEmptyCard(message: String) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun MetricRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.5f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(0.5f)
+        )
+    }
+}
+
+private fun formatInr(amount: BigDecimal): String =
+    String.format(Locale.US, "₹ %.2f", amount.toDouble())
+
+private fun formatDecimal(value: Double): String =
+    String.format(Locale.US, "%.2f", value)

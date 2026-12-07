@@ -1,0 +1,64 @@
+package com.omkar.dairy.domain.repository
+
+import com.omkar.dairy.domain.model.AccountStatus
+import com.omkar.dairy.domain.model.AdminAccount
+import com.omkar.dairy.domain.model.AdminAuditLogItem
+import com.omkar.dairy.domain.model.AdminOverviewStats
+import com.omkar.dairy.domain.model.CustomerWithAuthAccount
+import com.omkar.dairy.domain.model.DomainResult
+import com.omkar.dairy.domain.model.OwnerFullRecord
+import com.omkar.dairy.domain.model.OwnerRegistrationRequest
+import com.omkar.dairy.domain.model.OwnerUpdateRequest
+import kotlinx.coroutines.flow.Flow
+
+interface AdminRepository {
+    fun observeIsAdminInitialized(): Flow<Boolean>
+    suspend fun isAdminInitialized(): Boolean
+    fun observeAdminAccount(): Flow<AdminAccount?>
+    suspend fun isActiveAdminSession(): Boolean
+
+    suspend fun initializeGlobalAdmin(
+        adminName: String,
+        mobileNumber: String,
+        email: String?,
+        password: String
+    ): DomainResult<AdminAccount>
+
+    suspend fun loginAdmin(
+        identifier: String,
+        password: String
+    ): DomainResult<AdminAccount>
+
+    suspend fun logoutAdmin(lockedByInactivity: Boolean = false)
+
+    fun observeAllOwners(
+        searchQuery: String = "",
+        statusFilter: AccountStatus? = null
+    ): Flow<List<OwnerFullRecord>>
+
+    fun observeAdminOverviewStats(): Flow<AdminOverviewStats>
+    fun observeAdminAuditLogs(limit: Int = 50): Flow<List<AdminAuditLogItem>>
+
+    suspend fun getOwnerFullRecord(ownerId: Long): DomainResult<OwnerFullRecord>
+    fun observeCustomersForOwner(ownerId: Long): Flow<List<CustomerWithAuthAccount>>
+    suspend fun previewNextOwnerAndDairyCodes(): Pair<String, String>
+
+    suspend fun registerOwner(request: OwnerRegistrationRequest): DomainResult<OwnerFullRecord>
+    suspend fun updateOwner(request: OwnerUpdateRequest): DomainResult<OwnerFullRecord>
+
+    suspend fun setOwnerAccountStatus(
+        ownerId: Long,
+        newStatus: AccountStatus,
+        reason: String? = null
+    ): DomainResult<Unit>
+
+    suspend fun resetOwnerPasswordByAdmin(
+        ownerId: Long,
+        newPassword: String
+    ): DomainResult<Unit>
+
+    suspend fun deleteOwnerIfNoDependencies(
+        ownerId: Long,
+        reason: String
+    ): DomainResult<Unit>
+}

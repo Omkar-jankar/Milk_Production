@@ -115,6 +115,7 @@ fun CustomerDetailsScreen(
     val detailsFlow = remember(customerId) { viewModel.observeCustomerDetails(customerId) }
     val state by detailsFlow.collectAsStateWithLifecycle(initialValue = CustomerDetailsUiState())
     val statusFeedback by viewModel.statusFeedback.collectAsStateWithLifecycle()
+    val authActionError by viewModel.authActionError.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -126,6 +127,8 @@ fun CustomerDetailsScreen(
     var showSoftDeleteDialog by remember { mutableStateOf(false) }
     var softDeleteReason by remember { mutableStateOf("") }
     var softDeleteReasonError by remember { mutableStateOf(false) }
+    var showEnableLoginDialog by remember { mutableStateOf(false) }
+    var showResetCustomerPasswordDialog by remember { mutableStateOf(false) }
 
     val feedbackText = statusFeedback?.let { appString(it) }
     LaunchedEffect(feedbackText) {
@@ -207,6 +210,23 @@ fun CustomerDetailsScreen(
                         // Header Profile Card
                         item {
                             CustomerProfileHeaderCard(customer = customer, langCode = langCode)
+                        }
+
+                        // Phase 12: Customer Portal Login Management
+                        item {
+                            CustomerLoginManagementCard(
+                                customer = customer,
+                                authAccount = state.authAccount,
+                                langCode = langCode,
+                                onOpenEnableLoginDialog = {
+                                    viewModel.consumeAuthActionError()
+                                    showEnableLoginDialog = true
+                                },
+                                onOpenResetPasswordDialog = {
+                                    viewModel.consumeAuthActionError()
+                                    showResetCustomerPasswordDialog = true
+                                }
+                            )
                         }
 
                         // Quick Actions: Call, Share, Edit, Activate/Deactivate
@@ -479,6 +499,15 @@ fun CustomerDetailsScreen(
                                     }
                                 }
                             }
+                            Spacer(modifier = Modifier.height(14.dp))
+                        }
+
+                        // Phase 12: Customer Auth & Security Audit History
+                        item {
+                            CustomerAuthAuditHistorySection(
+                                auditLogs = state.authAuditLogs,
+                                langCode = langCode
+                            )
                             Spacer(modifier = Modifier.height(16.dp))
                         }
                     }
@@ -652,6 +681,38 @@ fun CustomerDetailsScreen(
                             dismissButton = {
                                 TextButton(onClick = { showSoftDeleteDialog = false }) {
                                     Text(appString(R.string.p9_common_cancel))
+                                }
+                            }
+                        )
+                    }
+
+                    if (showEnableLoginDialog) {
+                        CustomerPasswordActionDialog(
+                            isEnableMode = true,
+                            serverErrorRes = authActionError,
+                            onDismiss = {
+                                viewModel.consumeAuthActionError()
+                                showEnableLoginDialog = false
+                            },
+                            onConfirm = { newPwd ->
+                                viewModel.enableCustomerLogin(customer.customerId, newPwd) {
+                                    showEnableLoginDialog = false
+                                }
+                            }
+                        )
+                    }
+
+                    if (showResetCustomerPasswordDialog) {
+                        CustomerPasswordActionDialog(
+                            isEnableMode = false,
+                            serverErrorRes = authActionError,
+                            onDismiss = {
+                                viewModel.consumeAuthActionError()
+                                showResetCustomerPasswordDialog = false
+                            },
+                            onConfirm = { newPwd ->
+                                viewModel.resetCustomerPassword(customer.customerId, newPwd) {
+                                    showResetCustomerPasswordDialog = false
                                 }
                             }
                         )

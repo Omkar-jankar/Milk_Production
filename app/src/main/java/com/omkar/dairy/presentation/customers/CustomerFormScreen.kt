@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.HomeWork
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -64,6 +65,7 @@ import com.example.R
 import com.omkar.dairy.domain.model.CustomerStatus
 import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.presentation.components.DairyFormTextField
+import com.omkar.dairy.presentation.components.DairyPasswordField
 import com.omkar.dairy.presentation.components.DairyPrimaryButton
 import com.omkar.dairy.presentation.components.InfoBannerCard
 import com.omkar.dairy.presentation.components.appString
@@ -215,12 +217,51 @@ fun CustomerFormScreen(
                         DairyFormTextField(
                             value = state.fullAddress,
                             onValueChange = viewModel::onAddressChange,
-                            label = appString(R.string.label_customer_address),
+                            label = if (state.isEditMode) {
+                                appString(R.string.label_customer_address)
+                            } else {
+                                appString(R.string.p12_label_customer_address_req)
+                            },
                             leadingIcon = Icons.Rounded.LocationOn,
                             singleLine = false,
                             maxLines = 3,
-                            testTag = "customer_address_input"
+                            testTag = "customer_address_input",
+                            errorText = state.addressError?.let { appString(it) }
                         )
+
+                        if (!state.isEditMode) {
+                            Text(
+                                text = appString(R.string.p12_sec_customer_login_creds),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+
+                            DairyPasswordField(
+                                value = state.password,
+                                onValueChange = viewModel::onPasswordChange,
+                                label = appString(R.string.p12_label_customer_password),
+                                leadingIcon = Icons.Rounded.Lock,
+                                passwordVisible = state.passwordVisible,
+                                onToggleVisibility = viewModel::togglePasswordVisibility,
+                                enabled = !state.isLoading,
+                                testTag = "customer_password_input",
+                                errorText = state.passwordError?.let { appString(it) },
+                                supportingHint = appString(R.string.password_rules_hint)
+                            )
+
+                            DairyPasswordField(
+                                value = state.confirmPassword,
+                                onValueChange = viewModel::onConfirmPasswordChange,
+                                label = appString(R.string.p12_label_customer_confirm_password),
+                                leadingIcon = Icons.Rounded.Lock,
+                                passwordVisible = state.passwordVisible,
+                                onToggleVisibility = viewModel::togglePasswordVisibility,
+                                enabled = !state.isLoading,
+                                testTag = "customer_confirm_password_input",
+                                errorText = state.confirmPasswordError?.let { appString(it) }
+                            )
+                        }
 
                         // Milk Type Selector (Cow, Buffalo, Both)
                         Text(

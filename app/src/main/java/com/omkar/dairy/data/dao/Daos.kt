@@ -16,32 +16,68 @@ interface OwnerDao {
     @Query("SELECT * FROM owners ORDER BY ownerId ASC LIMIT 1")
     fun observeOwner(): Flow<OwnerEntity?>
 
+    @Query("SELECT * FROM owners WHERE ownerId = :ownerId LIMIT 1")
+    fun observeOwnerById(ownerId: Long): Flow<OwnerEntity?>
+
+    @Query("SELECT * FROM owners ORDER BY ownerId DESC")
+    fun observeAllOwners(): Flow<List<OwnerEntity>>
+
     @Query("SELECT * FROM owners ORDER BY ownerId ASC LIMIT 1")
     suspend fun getOwner(): OwnerEntity?
+
+    @Query("SELECT * FROM owners WHERE ownerId = :ownerId LIMIT 1")
+    suspend fun getOwnerById(ownerId: Long): OwnerEntity?
 
     @Query("SELECT COUNT(*) FROM owners")
     suspend fun getOwnerCount(): Int
 
+    @Query("SELECT COALESCE(MAX(ownerId), 0) FROM owners")
+    suspend fun getMaxOwnerId(): Long
+
+    @Query("SELECT COUNT(*) FROM owners WHERE ownerCode = :ownerCode")
+    suspend fun countByOwnerCode(ownerCode: String): Int
+
     @Query("SELECT * FROM owners WHERE mobileNumber = :mobileNumber LIMIT 1")
     suspend fun getOwnerByMobile(mobileNumber: String): OwnerEntity?
+
+    @Query("SELECT * FROM owners WHERE mobileNumber = :mobileNumber AND ownerId != :excludeOwnerId LIMIT 1")
+    suspend fun getOwnerByMobileExcludingId(mobileNumber: String, excludeOwnerId: Long): OwnerEntity?
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertOwner(owner: OwnerEntity): Long
 
     @Update
     suspend fun updateOwner(owner: OwnerEntity)
+
+    @Query("DELETE FROM owners WHERE ownerId = :ownerId")
+    suspend fun deleteOwnerById(ownerId: Long)
 }
 
 @Dao
 interface DairyProfileDao {
-    @Query("SELECT * FROM dairy_profiles WHERE dairyId = 1 LIMIT 1")
+    @Query("SELECT * FROM dairy_profiles ORDER BY dairyId ASC LIMIT 1")
     fun observeDairyProfile(): Flow<DairyProfileEntity?>
 
-    @Query("SELECT * FROM dairy_profiles WHERE dairyId = 1 LIMIT 1")
+    @Query("SELECT * FROM dairy_profiles WHERE ownerId = :ownerId LIMIT 1")
+    fun observeDairyProfileByOwnerId(ownerId: Long): Flow<DairyProfileEntity?>
+
+    @Query("SELECT * FROM dairy_profiles")
+    fun observeAllDairyProfiles(): Flow<List<DairyProfileEntity>>
+
+    @Query("SELECT * FROM dairy_profiles ORDER BY dairyId ASC LIMIT 1")
     suspend fun getDairyProfile(): DairyProfileEntity?
 
+    @Query("SELECT * FROM dairy_profiles WHERE ownerId = :ownerId LIMIT 1")
+    suspend fun getDairyProfileByOwnerId(ownerId: Long): DairyProfileEntity?
+
+    @Query("SELECT COUNT(*) FROM dairy_profiles")
+    suspend fun getDairyProfileCount(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertDairyProfile(profile: DairyProfileEntity)
+    suspend fun upsertDairyProfile(profile: DairyProfileEntity): Long
+
+    @Query("DELETE FROM dairy_profiles WHERE ownerId = :ownerId")
+    suspend fun deleteByOwnerId(ownerId: Long)
 }
 
 @Dao

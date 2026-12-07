@@ -40,12 +40,20 @@ object BackupSnapshotSerializer {
      * Ordered strictly parent-before-child so insertion respects all FOREIGN KEY RESTRICT constraints.
      */
     val BACKUP_TABLES_PARENT_FIRST = listOf(
+        "admin_accounts",
         "owners",
+        "owner_sequences",
+        "owner_subscriptions",
+        "owner_auth_mappings",
+        "admin_audit_logs",
         "dairy_profiles",
         "app_settings",
         "milk_producers",
         "customers",
         "customer_sequences",
+        "global_mobile_registry",
+        "customer_auth_mappings",
+        "customer_audit_logs",
         "rate_charts",
         "rate_entries",
         "milk_collections",
@@ -67,12 +75,20 @@ object BackupSnapshotSerializer {
     )
 
     private val PRIMARY_KEY_COLUMN_BY_TABLE = mapOf(
+        "admin_accounts" to "adminId",
         "owners" to "ownerId",
+        "owner_sequences" to "seqId",
+        "owner_subscriptions" to "subscriptionId",
+        "owner_auth_mappings" to "mappingId",
+        "admin_audit_logs" to "auditId",
         "dairy_profiles" to "dairyId",
         "app_settings" to "settingId",
         "milk_producers" to "producerId",
         "customers" to "customerId",
         "customer_sequences" to "seqId",
+        "global_mobile_registry" to "normalizedMobile",
+        "customer_auth_mappings" to "mappingId",
+        "customer_audit_logs" to "auditId",
         "rate_charts" to "rateChartId",
         "rate_entries" to "rateEntryId",
         "milk_collections" to "collectionId",
@@ -196,7 +212,9 @@ object BackupSnapshotSerializer {
 
         db.beginTransaction()
         try {
-            // Delete strictly in reverse dependency order (children before parents)
+            // Delete ephemeral OTP challenges first (FK RESTRICT to owners/customers), then tables in reverse order
+            db.execSQL("DELETE FROM `owner_otp_challenges`")
+            db.execSQL("DELETE FROM `customer_otp_challenges`")
             for (tableName in BACKUP_TABLES_PARENT_FIRST.asReversed()) {
                 db.execSQL("DELETE FROM `$tableName`")
             }
@@ -253,9 +271,26 @@ object BackupSnapshotSerializer {
         val rateChartIds = tables["rate_charts"].orEmpty().mapTo(HashSet()) { it.optLong("rateChartId", -1L) }
         val advanceIds = tables["customer_advances"].orEmpty().mapTo(HashSet()) { it.optLong("advanceId", -1L) }
 
+        for (sub in tables["owner_subscriptions"].orEmpty()) {
+            val ownerId = sub.optLong("ownerId", -1L)
+            if (ownerId !in ownerIds) return "Orphan owner_subscription ownerId=$ownerId"
+        }
+
+        for (mapping in tables["owner_auth_mappings"].orEmpty()) {
+            val ownerId = mapping.optLong("ownerId", -1L)
+            if (ownerId !in ownerIds) return "Orphan owner_auth_mapping ownerId=$ownerId"
+        }
+
         for (profile in tables["dairy_profiles"].orEmpty()) {
             val ownerId = profile.optLong("ownerId", -1L)
             if (ownerId !in ownerIds) return "Orphan dairy_profile ownerId=$ownerId"
+        }
+
+        for (custMapping in tables["customer_auth_mappings"].orEmpty()) {
+            val custId = custMapping.optLong("customerId", -1L)
+            val ownerId = custMapping.optLong("ownerId", -1L)
+            if (custId !in customerIds) return "Orphan customer_auth_mapping customerId=$custId"
+            if (ownerId !in ownerIds) return "Orphan customer_auth_mapping ownerId=$ownerId"
         }
 
         for (collection in tables["milk_collections"].orEmpty()) {
