@@ -84,8 +84,8 @@ class CustomerAuthViewModel(
     fun submitCustomerLogin() {
         val current = _loginState.value
         val normalized = ValidationUseCases.normalizeMobileNumber(current.mobileNumber)
-        val mobileErr = if (ValidationUseCases.validateMobileNumber(normalized)) null else R.string.err_invalid_mobile
-        val passErr = if (current.password.isNotEmpty()) null else R.string.err_password_empty
+        val mobileErr = if (ValidationUseCases.validateMobileNumber(normalized)) null else R.string.err_mobile_invalid
+        val passErr = if (current.password.isNotEmpty()) null else R.string.err_invalid_credentials
 
         if (mobileErr != null || passErr != null) {
             _loginState.update { it.copy(mobileError = mobileErr, passwordError = passErr) }
@@ -150,7 +150,7 @@ class CustomerAuthViewModel(
         val current = _forgotState.value
         val normalized = ValidationUseCases.normalizeMobileNumber(current.mobileNumber)
         if (!ValidationUseCases.validateMobileNumber(normalized)) {
-            _forgotState.update { it.copy(mobileError = R.string.err_invalid_mobile) }
+            _forgotState.update { it.copy(mobileError = R.string.err_mobile_invalid) }
             return
         }
         viewModelScope.launch {

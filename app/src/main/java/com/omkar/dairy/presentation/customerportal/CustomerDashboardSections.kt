@@ -361,7 +361,7 @@ fun CustomerAdvanceSection(
                                 )
                             }
                         }
-                        MetricRow(appString(R.string.label_advance_amount), formatInr(adv.originalAmount))
+                        MetricRow(appString(R.string.advance_original_label), formatInr(adv.originalAmount))
                         MetricRow(appString(R.string.p12_cust_bal_advance), formatInr(adv.remainingAmount))
                         adv.purpose?.takeIf { it.isNotBlank() }?.let {
                             Text(
@@ -445,7 +445,7 @@ fun CustomerStatementsSection(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = appString(R.string.action_next)
+                            contentDescription = appString(R.string.action_continue)
                         )
                     }
                 }
@@ -692,7 +692,7 @@ fun CustomerProfileSection(
                 .height(48.dp)
                 .testTag("customer_portal_profile_logout_button")
         ) {
-            Text(appString(R.string.action_logout))
+            Text(appString(R.string.settings_logout))
         }
     }
 }

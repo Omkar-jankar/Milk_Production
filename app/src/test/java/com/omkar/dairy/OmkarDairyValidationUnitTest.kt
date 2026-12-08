@@ -23,10 +23,17 @@ class OmkarDairyValidationUnitTest {
         assertEquals("9876543210", ValidationUseCases.normalizeMobileNumber("09876543210"))
 
         assertTrue(ValidationUseCases.validateMobileNumber("9876543210"))
+        assertTrue(ValidationUseCases.validateMobileNumber("8623010275"))
+        assertTrue(ValidationUseCases.validateMobileNumber("7123456789"))
+        assertTrue(ValidationUseCases.validateMobileNumber("6123456789"))
         assertTrue(ValidationUseCases.validateMobileNumber("+91 98765 43210"))
         assertFalse(ValidationUseCases.validateMobileNumber("987654321"))
         assertFalse(ValidationUseCases.validateMobileNumber("98765432101"))
         assertFalse(ValidationUseCases.validateMobileNumber("98765abc10"))
+        // Indian mobile numbers must start with 6, 7, 8, or 9
+        assertFalse(ValidationUseCases.validateMobileNumber("5876543210"))
+        assertFalse(ValidationUseCases.validateMobileNumber("1234567890"))
+        assertFalse(ValidationUseCases.validateMobileNumber("0000000000"))
     }
 
     @Test
@@ -53,14 +60,18 @@ class OmkarDairyValidationUnitTest {
             customerName = "Suresh",
             mobileNumber = "9876543210",
             village = "Baramati",
+            fullAddress = "Near Milk Society",
             milkType = MilkType.COW,
             accountStartDate = "2026-11-24",
-            status = CustomerStatus.ACTIVE
+            status = CustomerStatus.ACTIVE,
+            password = "",
+            confirmPassword = ""
         )
         val clean = CustomerFormUiState(
             customerName = "Suresh",
             mobileNumber = "9876543210",
             village = "Baramati",
+            fullAddress = "Near Milk Society",
             milkType = MilkType.COW,
             accountStartDate = "2026-11-24",
             status = CustomerStatus.ACTIVE,
@@ -68,8 +79,14 @@ class OmkarDairyValidationUnitTest {
         )
         assertFalse(clean.hasUnsavedChanges)
 
-        val dirty = clean.copy(village = "Indapur")
-        assertTrue(dirty.hasUnsavedChanges)
+        val dirtyVillage = clean.copy(village = "Indapur")
+        assertTrue(dirtyVillage.hasUnsavedChanges)
+
+        val dirtyAddress = clean.copy(fullAddress = "Plot 7, Market Yard")
+        assertTrue(dirtyAddress.hasUnsavedChanges)
+
+        val dirtyPassword = clean.copy(password = "CustPass1")
+        assertTrue(dirtyPassword.hasUnsavedChanges)
     }
 
     @Test

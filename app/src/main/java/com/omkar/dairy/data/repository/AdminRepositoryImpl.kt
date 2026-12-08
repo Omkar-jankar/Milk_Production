@@ -539,7 +539,10 @@ class AdminRepositoryImpl(
                 val passwordHash = PasswordHasher.hashSecret(request.password)
                 val initialRecoveryHash = PasswordHasher.hashRecoveryKey(PasswordHasher.generateRecoveryKey())
 
-                val created = database.withTransaction {
+                val outcome: DomainResult<OwnerFullRecord> = database.withTransaction {
+                    if (ownerDao.getOwnerByMobile(normalizedMobile) != null) {
+                        return@withTransaction DomainResult.Failure(AuthError.DUPLICATE_MOBILE)
+                    }
                     if (!GlobalMobileRegistryHelper.isMobileAvailableForActor(
                             database = database,
                             normalizedMobile = normalizedMobile,
@@ -547,7 +550,7 @@ class AdminRepositoryImpl(
                             excludeActorId = null
                         )
                     ) {
-                        return@withTransaction null
+                        return@withTransaction DomainResult.Failure(AuthError.DUPLICATE_GLOBAL_MOBILE)
                     }
 
                     val ownerCode = allocateNextUniqueOwnerCodeLocked()
@@ -681,22 +684,22 @@ class AdminRepositoryImpl(
                     )
                     SyncQueueEnqueuer.enqueueDairyProfile(database, finalDairy, "CREATE", now)
 
-                    OwnerFullRecord(
-                        owner = finalOwner.toAdminDomainOwner(),
-                        dairyProfile = finalDairy.toAdminDomainDairy(),
-                        subscription = subEntity.copy(subscriptionId = subId).toDomain(),
-                        linkedCustomerCount = 0,
-                        linkedCollectionCount = 0,
-                        linkedLedgerTransactionCount = 0
+                    DomainResult.Success(
+                        OwnerFullRecord(
+                            owner = finalOwner.toAdminDomainOwner(),
+                            dairyProfile = finalDairy.toAdminDomainDairy(),
+                            subscription = subEntity.copy(subscriptionId = subId).toDomain(),
+                            linkedCustomerCount = 0,
+                            linkedCollectionCount = 0,
+                            linkedLedgerTransactionCount = 0
+                        )
                     )
                 }
 
-                if (created == null) {
-                    DomainResult.Failure(AuthError.DUPLICATE_GLOBAL_MOBILE)
-                } else {
+                if (outcome is DomainResult.Success) {
                     SyncScheduler.enqueueImmediateSync(context)
-                    DomainResult.Success(created)
                 }
+                outcome
             } catch (e: Exception) {
                 DomainResult.Failure(AuthError.DATABASE_ERROR)
             }

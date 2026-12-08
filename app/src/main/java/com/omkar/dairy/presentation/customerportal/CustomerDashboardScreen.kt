@@ -106,7 +106,7 @@ fun CustomerDashboardScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Logout,
-                            contentDescription = appString(R.string.action_logout)
+                            contentDescription = appString(R.string.settings_logout)
                         )
                     }
                 }
@@ -264,7 +264,7 @@ fun CustomerDashboardScreen(
                     },
                     modifier = Modifier.testTag("customer_logout_confirm_button")
                 ) {
-                    Text(appString(R.string.action_logout))
+                    Text(appString(R.string.settings_logout))
                 }
             },
             dismissButton = {
