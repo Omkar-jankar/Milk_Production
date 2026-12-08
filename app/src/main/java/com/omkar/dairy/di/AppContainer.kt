@@ -11,6 +11,7 @@ import com.omkar.dairy.data.local.SessionPreferences
 import com.omkar.dairy.data.rate.RoomRateProvider
 import com.omkar.dairy.data.repository.AdminRepositoryImpl
 import com.omkar.dairy.data.repository.AdvanceRepositoryImpl
+import com.omkar.dairy.data.repository.AnimalFeedRepositoryImpl
 import com.omkar.dairy.data.repository.AuditRepositoryImpl
 import com.omkar.dairy.data.repository.BackupRepositoryImpl
 import com.omkar.dairy.data.repository.CustomerAuthRepositoryImpl
@@ -34,6 +35,7 @@ import com.omkar.dairy.data.sync.SyncPreferences
 import com.omkar.dairy.domain.rate.RateProvider
 import com.omkar.dairy.domain.repository.AdminRepository
 import com.omkar.dairy.domain.repository.AdvanceRepository
+import com.omkar.dairy.domain.repository.AnimalFeedRepository
 import com.omkar.dairy.domain.repository.AuditRepository
 import com.omkar.dairy.domain.repository.BackupRepository
 import com.omkar.dairy.domain.repository.CustomerAuthRepository
@@ -203,5 +205,14 @@ class AppContainer(context: Context) {
 
     val operationsRepository: OperationsRepository by lazy {
         OperationsRepositoryImpl(database, appContext)
+    }
+
+    val animalFeedRepository: AnimalFeedRepository by lazy {
+        AnimalFeedRepositoryImpl(
+            database = database,
+            sessionPreferences = sessionPreferences,
+            receiptRepository = receiptRepository,
+            context = appContext
+        )
     }
 }

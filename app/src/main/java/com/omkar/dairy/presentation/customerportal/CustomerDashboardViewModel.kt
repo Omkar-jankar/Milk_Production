@@ -8,6 +8,7 @@ import com.omkar.dairy.domain.model.CustomerAdvance
 import com.omkar.dairy.domain.model.CustomerFinancialSummary
 import com.omkar.dairy.domain.model.CustomerPortalProfile
 import com.omkar.dairy.domain.model.DomainResult
+import com.omkar.dairy.domain.model.FeedCustomerLedgerDetail
 import com.omkar.dairy.domain.model.LedgerTransaction
 import com.omkar.dairy.domain.model.LedgerTransactionWithBalance
 import com.omkar.dairy.domain.model.MilkCollection
@@ -33,6 +34,7 @@ enum class CustomerPortalTab {
     PAYMENTS,
     LEDGER,
     ADVANCE,
+    ANIMAL_FEED,
     STATEMENTS,
     PROFILE
 }
@@ -46,6 +48,7 @@ data class CustomerPortalUiState(
     val advances: List<CustomerAdvance> = emptyList(),
     val advanceAdjustments: List<AdvanceAdjustment> = emptyList(),
     val receipts: List<ReceiptRecord> = emptyList(),
+    val feedLedgerDetail: FeedCustomerLedgerDetail? = null,
     val selectedTab: CustomerPortalTab = CustomerPortalTab.OVERVIEW,
     val selectedMonth: Int = Calendar.getInstance().get(Calendar.MONTH) + 1,
     val selectedYear: Int = Calendar.getInstance().get(Calendar.YEAR),
@@ -67,7 +70,8 @@ private data class PortalPrimaryBundle(
 private data class PortalSecondaryBundle(
     val advances: List<CustomerAdvance>,
     val adjustments: List<AdvanceAdjustment>,
-    val receipts: List<ReceiptRecord>
+    val receipts: List<ReceiptRecord>,
+    val feedLedgerDetail: FeedCustomerLedgerDetail?
 )
 
 private data class PortalSelectionState(
@@ -116,12 +120,14 @@ class CustomerDashboardViewModel(
     private val secondaryBundleFlow = combine(
         customerAuthRepository.observeMyAdvances(),
         customerAuthRepository.observeMyAdvanceAdjustments(),
-        customerAuthRepository.observeMyReceipts()
-    ) { advances, adjustments, receipts ->
+        customerAuthRepository.observeMyReceipts(),
+        customerAuthRepository.observeMyFeedLedgerDetail()
+    ) { advances, adjustments, receipts, feedLedgerDetail ->
         PortalSecondaryBundle(
             advances = advances,
             adjustments = adjustments,
-            receipts = receipts
+            receipts = receipts,
+            feedLedgerDetail = feedLedgerDetail
         )
     }
 
@@ -139,6 +145,7 @@ class CustomerDashboardViewModel(
             advances = secondary.advances,
             advanceAdjustments = secondary.adjustments,
             receipts = secondary.receipts,
+            feedLedgerDetail = secondary.feedLedgerDetail,
             selectedTab = sel.selectedTab,
             selectedMonth = sel.selectedMonth,
             selectedYear = sel.selectedYear,

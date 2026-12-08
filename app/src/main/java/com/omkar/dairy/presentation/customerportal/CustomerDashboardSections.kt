@@ -42,6 +42,9 @@ import com.omkar.dairy.domain.model.CollectionSession
 import com.omkar.dairy.domain.model.CustomerAdvance
 import com.omkar.dairy.domain.model.CustomerFinancialSummary
 import com.omkar.dairy.domain.model.CustomerPortalProfile
+import com.omkar.dairy.domain.model.FeedCustomerLedgerDetail
+import com.omkar.dairy.domain.model.FeedOrderStatus
+import com.omkar.dairy.domain.model.FeedPaymentStatus
 import com.omkar.dairy.domain.model.LedgerTransaction
 import com.omkar.dairy.domain.model.LedgerTransactionWithBalance
 import com.omkar.dairy.domain.model.MilkCollection
@@ -693,6 +696,153 @@ fun CustomerProfileSection(
                 .testTag("customer_portal_profile_logout_button")
         ) {
             Text(appString(R.string.settings_logout))
+        }
+    }
+}
+
+@Composable
+fun CustomerAnimalFeedSection(detail: FeedCustomerLedgerDetail?) {
+    if (detail == null || (detail.orders.isEmpty() && detail.payments.isEmpty() && detail.legacySales.isEmpty())) {
+        PortalEmptyCard(appString(R.string.p13_cust_feed_empty))
+        return
+    }
+    val s = detail.summary
+    Column(
+        modifier = Modifier.testTag("customer_portal_animal_feed_section"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = appString(R.string.p13_cust_feed_summary_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                MetricRow(appString(R.string.p13_cust_feed_total_purchased), formatInr(s.totalPurchasedAmount))
+                MetricRow(appString(R.string.p13_cust_feed_paid_direct), formatInr(s.totalPaidDirect))
+                MetricRow(appString(R.string.p13_cust_feed_bill_deducted), formatInr(s.totalBillDeducted))
+                MetricRow(appString(R.string.p13_cust_feed_outstanding_due), formatInr(s.outstandingDueAmount))
+            }
+        }
+
+        Text(
+            text = appString(R.string.p13_cust_feed_orders_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+        )
+        detail.orders.forEach { order ->
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${order.orderNumber} • ${DateTimeFormatterUtil.formatIndianDate(order.saleDate)}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (order.status == FeedOrderStatus.CANCELLED) {
+                                OmkarColors.ErrorBg
+                            } else if (order.pendingDueAmount > BigDecimal.ZERO) {
+                                OmkarColors.WarningBg
+                            } else {
+                                OmkarColors.SuccessBg
+                            }
+                        ) {
+                            Text(
+                                text = when {
+                                    order.status == FeedOrderStatus.CANCELLED -> appString(R.string.p13_status_cancelled)
+                                    order.pendingDueAmount > BigDecimal.ZERO -> appString(R.string.p13_status_due)
+                                    else -> appString(R.string.p13_status_settled)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = when {
+                                    order.status == FeedOrderStatus.CANCELLED -> OmkarColors.ErrorRed
+                                    order.pendingDueAmount > BigDecimal.ZERO -> OmkarColors.WarningAmber
+                                    else -> OmkarColors.SuccessGreen
+                                },
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    order.items.forEach { item ->
+                        Text(
+                            text = "• ${item.productNameSnapshot}: ${formatDecimal(item.quantity)} x ${formatInr(item.unitPrice)} = ${formatInr(item.lineTotal)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                    MetricRow(appString(R.string.p13_label_total), formatInr(order.totalAmount))
+                    if (order.pendingDueAmount > BigDecimal.ZERO) {
+                        MetricRow(appString(R.string.p13_label_pending_due), formatInr(order.pendingDueAmount))
+                    }
+                }
+            }
+        }
+
+        if (detail.payments.isNotEmpty()) {
+            Text(
+                text = appString(R.string.p13_cust_feed_payments_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            detail.payments.forEach { pay ->
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${pay.paymentNumber} • ${DateTimeFormatterUtil.formatIndianDate(pay.paymentDate)}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = pay.paymentMode.name + if (pay.status == FeedPaymentStatus.REVERSED) " (${appString(R.string.p13_status_reversed)})" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = formatInr(pay.amount),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (pay.status == FeedPaymentStatus.REVERSED) OmkarColors.ErrorRed else OmkarColors.SuccessGreen
+                        )
+                    }
+                }
+            }
         }
     }
 }

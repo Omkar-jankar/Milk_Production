@@ -211,6 +211,7 @@ fun CustomerDashboardScreen(
                             CustomerPortalTab.PAYMENTS to R.string.p12_cust_dash_tab_payments,
                             CustomerPortalTab.LEDGER to R.string.p12_cust_dash_tab_ledger,
                             CustomerPortalTab.ADVANCE to R.string.p12_cust_dash_tab_advance,
+                            CustomerPortalTab.ANIMAL_FEED to R.string.p13_cust_dash_tab_feed,
                             CustomerPortalTab.STATEMENTS to R.string.p12_cust_dash_tab_statements,
                             CustomerPortalTab.PROFILE to R.string.p12_cust_dash_tab_profile
                         )
@@ -231,6 +232,7 @@ fun CustomerDashboardScreen(
                         CustomerPortalTab.PAYMENTS -> CustomerPaymentsSection(state.payments)
                         CustomerPortalTab.LEDGER -> CustomerLedgerSection(state.ledgerTransactions)
                         CustomerPortalTab.ADVANCE -> CustomerAdvanceSection(state.advances, state.advanceAdjustments)
+                        CustomerPortalTab.ANIMAL_FEED -> CustomerAnimalFeedSection(state.feedLedgerDetail)
                         CustomerPortalTab.STATEMENTS -> CustomerStatementsSection(
                             state = state,
                             langCode = settings.language.code,

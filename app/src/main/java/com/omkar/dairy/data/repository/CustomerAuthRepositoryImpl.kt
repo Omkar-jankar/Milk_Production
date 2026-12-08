@@ -34,6 +34,7 @@ import com.omkar.dairy.domain.model.CustomerStatus
 import com.omkar.dairy.domain.model.CustomerWithAuthAccount
 import com.omkar.dairy.domain.model.DairyProfile
 import com.omkar.dairy.domain.model.DomainResult
+import com.omkar.dairy.domain.model.FeedCustomerLedgerDetail
 import com.omkar.dairy.domain.model.LedgerTransaction
 import com.omkar.dairy.domain.model.LedgerTransactionWithBalance
 import com.omkar.dairy.domain.model.MilkCollection
@@ -49,6 +50,7 @@ import com.omkar.dairy.domain.model.TenDayMilkSlipData
 import com.omkar.dairy.domain.rate.CollectionMoneyCalculator
 import com.omkar.dairy.domain.repository.CustomerAuthRepository
 import com.omkar.dairy.domain.repository.ReceiptRepository
+import com.omkar.dairy.domain.usecase.AnimalFeedValidation
 import com.omkar.dairy.domain.usecase.LedgerValidation
 import com.omkar.dairy.domain.usecase.ValidationUseCases
 import kotlinx.coroutines.Dispatchers
@@ -155,6 +157,8 @@ class CustomerAuthRepositoryImpl(
     private val advanceDao = database.customerAdvanceDao()
     private val adjustmentDao = database.advanceAdjustmentDao()
     private val receiptDao = database.receiptDao()
+    private val animalFeedDao = database.animalFeedDao()
+    private val legacyFeedDao = database.animalFeedSaleDao()
 
     private val resolvedReceiptRepository: ReceiptRepository? by lazy {
         receiptRepository ?: context?.let { ReceiptRepositoryImpl(it, database) }
@@ -1025,6 +1029,48 @@ class CustomerAuthRepositoryImpl(
                 val customer = custEntity?.takeIf { !it.isDeleted }?.toLedgerCustomerDomain()
                     ?: return@combine emptyList()
                 rows.map { it.toPortalReceiptDomain(customer) }
+            }
+        }
+    }
+
+    override fun observeMyFeedLedgerDetail(): Flow<FeedCustomerLedgerDetail?> {
+        return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
+            val cid = activeCustomerIdFromSession(session) ?: return@flatMapLatest flowOf(null)
+            combine(
+                customerDao.observeCustomerById(cid),
+                animalFeedDao.observeOrdersForCustomer(cid),
+                animalFeedDao.observeOrderItemsForCustomer(cid),
+                animalFeedDao.observePaymentsForCustomer(cid),
+                legacyFeedDao.observeAllActive()
+            ) { custEntity, orderEntities, orderItems, paymentEntities, legacyEntities ->
+                val customer = custEntity?.takeIf { !it.isDeleted }?.toLedgerCustomerDomain()
+                    ?: return@combine null
+                val itemsByOrder = orderItems.groupBy { it.orderId }
+                val orders = orderEntities.map { o ->
+                    o.toDomain(itemsByOrder[o.orderId].orEmpty().map { it.toDomain() })
+                }
+                val payments = paymentEntities.map { it.toDomain() }
+                val legacy = legacyEntities
+                    .filter { it.customerId == cid && !it.isDeleted }
+                    .map { it.toLegacyFeedDomain() }
+                val summary = AnimalFeedValidation.computeCustomerSummaries(
+                    customers = listOf(customer),
+                    orders = orders,
+                    payments = payments,
+                    legacySales = legacy
+                ).first()
+                val entries = AnimalFeedValidation.buildCustomerLedgerEntries(
+                    orders = orders,
+                    payments = payments,
+                    legacySales = legacy
+                )
+                FeedCustomerLedgerDetail(
+                    summary = summary,
+                    orders = orders,
+                    payments = payments,
+                    legacySales = legacy,
+                    entries = entries
+                )
             }
         }
     }

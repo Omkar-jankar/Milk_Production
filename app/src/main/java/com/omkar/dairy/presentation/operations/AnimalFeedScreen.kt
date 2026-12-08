@@ -706,6 +706,8 @@ private fun FeedSaleCard(
 private fun feedUnitLabel(unit: FeedUnit): String = when (unit) {
     FeedUnit.BAGS -> appString(R.string.feed_unit_bags)
     FeedUnit.KG -> appString(R.string.feed_unit_kg)
+    FeedUnit.PACKET -> appString(R.string.p13_unit_packet)
+    FeedUnit.PIECE -> appString(R.string.p13_unit_piece)
 }
 
 @Composable
