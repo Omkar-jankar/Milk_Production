@@ -26,6 +26,8 @@ data class SessionState(
     val dairyId: Long? = null,
     val customerId: Long? = null,
     val sessionVersion: Long = 0L,
+    val sessionId: String? = null,
+    val deviceId: String? = null,
     val lastActiveAtMillis: Long = 0L,
     val lockedByInactivity: Boolean = false
 )
@@ -42,9 +44,23 @@ class SessionPreferences(
         val DAIRY_ID = longPreferencesKey("dairy_id")
         val CUSTOMER_ID = longPreferencesKey("customer_id")
         val SESSION_VERSION = longPreferencesKey("session_version")
+        val SESSION_ID = stringPreferencesKey("session_id")
+        val INSTALLATION_DEVICE_ID = stringPreferencesKey("installation_device_id")
         val ENCRYPTED_SESSION_TOKEN = stringPreferencesKey("encrypted_session_token")
         val LAST_ACTIVE_AT = longPreferencesKey("last_active_at")
         val LOCKED_BY_INACTIVITY = booleanPreferencesKey("locked_by_inactivity")
+    }
+
+    suspend fun getOrCreateInstallationDeviceId(): String {
+        val existing = context.sessionDataStore.data.first()[Keys.INSTALLATION_DEVICE_ID]
+        if (!existing.isNullOrBlank()) return existing
+        val generated = "DEV-${UUID.randomUUID().toString().replace("-", "").take(12).uppercase()}"
+        context.sessionDataStore.edit { prefs ->
+            if (prefs[Keys.INSTALLATION_DEVICE_ID].isNullOrBlank()) {
+                prefs[Keys.INSTALLATION_DEVICE_ID] = generated
+            }
+        }
+        return context.sessionDataStore.data.first()[Keys.INSTALLATION_DEVICE_ID] ?: generated
     }
 
     val sessionStateFlow: Flow<SessionState> = context.sessionDataStore.data.map { prefs ->
@@ -59,7 +75,9 @@ class SessionPreferences(
         val storedOwnerId = prefs[Keys.OWNER_ID]
         val storedDairyId = prefs[Keys.DAIRY_ID]
         val storedCustomerId = prefs[Keys.CUSTOMER_ID]
-        val storedSessionVersion = prefs[Keys.SESSION_VERSION] ?: 0L
+        val storedSessionVersion = prefs[Keys.SESSION_VERSION] ?: 1L
+        val storedSessionId = prefs[Keys.SESSION_ID]
+        val storedDeviceId = prefs[Keys.INSTALLATION_DEVICE_ID]
 
         val roleMatches = decrypted != null &&
             tokenRole != SessionRole.NONE &&
@@ -87,7 +105,9 @@ class SessionPreferences(
             ownerId = if (loggedIn && (tokenRole == SessionRole.OWNER || tokenRole == SessionRole.CUSTOMER)) storedOwnerId else null,
             dairyId = if (loggedIn && (tokenRole == SessionRole.OWNER || tokenRole == SessionRole.CUSTOMER)) storedDairyId else null,
             customerId = if (loggedIn && tokenRole == SessionRole.CUSTOMER) storedCustomerId else null,
-            sessionVersion = if (loggedIn && tokenRole == SessionRole.CUSTOMER) storedSessionVersion else 0L,
+            sessionVersion = if (loggedIn) storedSessionVersion else 0L,
+            sessionId = if (loggedIn) storedSessionId else null,
+            deviceId = storedDeviceId,
             lastActiveAtMillis = prefs[Keys.LAST_ACTIVE_AT] ?: 0L,
             lockedByInactivity = prefs[Keys.LOCKED_BY_INACTIVITY] == true
         )
@@ -95,8 +115,13 @@ class SessionPreferences(
 
     suspend fun getSessionState(): SessionState = sessionStateFlow.first()
 
-    suspend fun startAdminSession(adminId: Long, nowMillis: Long = System.currentTimeMillis()) {
-        val rawToken = "${SessionRole.ADMIN.name}:$adminId:0:${UUID.randomUUID()}:$nowMillis"
+    suspend fun startAdminSession(
+        adminId: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+        sessionVersion: Long = 1L,
+        sessionId: String = UUID.randomUUID().toString()
+    ) {
+        val rawToken = "${SessionRole.ADMIN.name}:$adminId:0:$sessionVersion:$sessionId:$nowMillis"
         val encrypted = cryptoManager.encrypt(rawToken)
         context.sessionDataStore.edit { prefs ->
             prefs[Keys.IS_LOGGED_IN] = true
@@ -105,7 +130,8 @@ class SessionPreferences(
             prefs.remove(Keys.OWNER_ID)
             prefs.remove(Keys.DAIRY_ID)
             prefs.remove(Keys.CUSTOMER_ID)
-            prefs.remove(Keys.SESSION_VERSION)
+            prefs[Keys.SESSION_VERSION] = sessionVersion
+            prefs[Keys.SESSION_ID] = sessionId
             prefs[Keys.ENCRYPTED_SESSION_TOKEN] = encrypted
             prefs[Keys.LAST_ACTIVE_AT] = nowMillis
             prefs[Keys.LOCKED_BY_INACTIVITY] = false
@@ -115,9 +141,11 @@ class SessionPreferences(
     suspend fun startOwnerSession(
         ownerId: Long,
         dairyId: Long?,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        sessionVersion: Long = 1L,
+        sessionId: String = UUID.randomUUID().toString()
     ) {
-        val rawToken = "${SessionRole.OWNER.name}:$ownerId:${dairyId ?: 0L}:${UUID.randomUUID()}:$nowMillis"
+        val rawToken = "${SessionRole.OWNER.name}:$ownerId:${dairyId ?: 0L}:$sessionVersion:$sessionId:$nowMillis"
         val encrypted = cryptoManager.encrypt(rawToken)
         context.sessionDataStore.edit { prefs ->
             prefs[Keys.IS_LOGGED_IN] = true
@@ -130,7 +158,8 @@ class SessionPreferences(
                 prefs.remove(Keys.DAIRY_ID)
             }
             prefs.remove(Keys.CUSTOMER_ID)
-            prefs.remove(Keys.SESSION_VERSION)
+            prefs[Keys.SESSION_VERSION] = sessionVersion
+            prefs[Keys.SESSION_ID] = sessionId
             prefs[Keys.ENCRYPTED_SESSION_TOKEN] = encrypted
             prefs[Keys.LAST_ACTIVE_AT] = nowMillis
             prefs[Keys.LOCKED_BY_INACTIVITY] = false
@@ -142,9 +171,10 @@ class SessionPreferences(
         ownerId: Long,
         dairyId: Long,
         sessionVersion: Long,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        sessionId: String = UUID.randomUUID().toString()
     ) {
-        val rawToken = "${SessionRole.CUSTOMER.name}:$customerId:$ownerId:$dairyId:$sessionVersion:${UUID.randomUUID()}:$nowMillis"
+        val rawToken = "${SessionRole.CUSTOMER.name}:$customerId:$ownerId:$dairyId:$sessionVersion:$sessionId:$nowMillis"
         val encrypted = cryptoManager.encrypt(rawToken)
         context.sessionDataStore.edit { prefs ->
             prefs[Keys.IS_LOGGED_IN] = true
@@ -154,6 +184,7 @@ class SessionPreferences(
             prefs[Keys.DAIRY_ID] = dairyId
             prefs[Keys.CUSTOMER_ID] = customerId
             prefs[Keys.SESSION_VERSION] = sessionVersion
+            prefs[Keys.SESSION_ID] = sessionId
             prefs[Keys.ENCRYPTED_SESSION_TOKEN] = encrypted
             prefs[Keys.LAST_ACTIVE_AT] = nowMillis
             prefs[Keys.LOCKED_BY_INACTIVITY] = false
@@ -162,6 +193,36 @@ class SessionPreferences(
 
     suspend fun startSession(ownerId: Long, nowMillis: Long = System.currentTimeMillis()) {
         startOwnerSession(ownerId = ownerId, dairyId = null, nowMillis = nowMillis)
+    }
+
+    suspend fun updateSessionVersion(newVersion: Long) {
+        context.sessionDataStore.edit { prefs ->
+            if (prefs[Keys.IS_LOGGED_IN] == true) {
+                prefs[Keys.SESSION_VERSION] = newVersion
+                val role = SessionRole.fromName(prefs[Keys.SESSION_ROLE])
+                val sid = prefs[Keys.SESSION_ID] ?: UUID.randomUUID().toString()
+                val nowMillis = System.currentTimeMillis()
+                val rawToken = when (role) {
+                    SessionRole.ADMIN -> {
+                        val aid = prefs[Keys.ADMIN_ID] ?: return@edit
+                        "${SessionRole.ADMIN.name}:$aid:0:$newVersion:$sid:$nowMillis"
+                    }
+                    SessionRole.OWNER -> {
+                        val oid = prefs[Keys.OWNER_ID] ?: return@edit
+                        val did = prefs[Keys.DAIRY_ID] ?: 0L
+                        "${SessionRole.OWNER.name}:$oid:$did:$newVersion:$sid:$nowMillis"
+                    }
+                    SessionRole.CUSTOMER -> {
+                        val cid = prefs[Keys.CUSTOMER_ID] ?: return@edit
+                        val oid = prefs[Keys.OWNER_ID] ?: return@edit
+                        val did = prefs[Keys.DAIRY_ID] ?: return@edit
+                        "${SessionRole.CUSTOMER.name}:$cid:$oid:$did:$newVersion:$sid:$nowMillis"
+                    }
+                    SessionRole.NONE -> return@edit
+                }
+                prefs[Keys.ENCRYPTED_SESSION_TOKEN] = cryptoManager.encrypt(rawToken)
+            }
+        }
     }
 
     suspend fun updateLastActive(nowMillis: Long = System.currentTimeMillis()) {
@@ -181,6 +242,7 @@ class SessionPreferences(
             prefs.remove(Keys.DAIRY_ID)
             prefs.remove(Keys.CUSTOMER_ID)
             prefs.remove(Keys.SESSION_VERSION)
+            prefs.remove(Keys.SESSION_ID)
             prefs.remove(Keys.ENCRYPTED_SESSION_TOKEN)
             prefs[Keys.LOCKED_BY_INACTIVITY] = lockedByInactivity
         }

@@ -547,7 +547,15 @@ class FirestoreSyncService(
             SyncEntityType.RECYCLE_BIN -> {
                 database.recycleBinDao().updateSyncStatus(localId, syncStatus)
             }
-            SyncEntityType.ADVANCE_ADJUSTMENT -> Unit
+            SyncEntityType.ADVANCE_ADJUSTMENT,
+            SyncEntityType.FEED_PRODUCT,
+            SyncEntityType.FEED_STOCK_MOVEMENT,
+            SyncEntityType.FEED_PURCHASE,
+            SyncEntityType.FEED_ORDER,
+            SyncEntityType.FEED_PAYMENT,
+            SyncEntityType.DAIRY_EXPENSE,
+            SyncEntityType.DAIRY_INCOME,
+            SyncEntityType.SECURITY_EVENT -> Unit
         }
     }
 

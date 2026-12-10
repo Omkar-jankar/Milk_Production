@@ -13,6 +13,7 @@ import com.omkar.dairy.domain.model.BackupSettingsState
 import com.omkar.dairy.domain.model.BackupType
 import com.omkar.dairy.domain.model.RemoteBackupItem
 import com.omkar.dairy.domain.model.RestoreExecutionSummary
+import com.omkar.dairy.domain.model.RestoreHistoryItem
 import kotlinx.coroutines.flow.Flow
 
 interface BackupRepository {
@@ -20,6 +21,7 @@ interface BackupRepository {
     fun observeBackupSettings(): Flow<BackupSettingsState>
     fun observeLatestSuccessfulBackup(): Flow<BackupRecord?>
     fun observePendingBackups(): Flow<List<BackupRecord>>
+    fun observeRestoreHistory(): Flow<List<RestoreHistoryItem>>
 
     suspend fun getRecoveryPassphrase(): String?
     suspend fun saveRecoveryPassphrase(passphrase: String, hint: String?): BackupResult<Unit>

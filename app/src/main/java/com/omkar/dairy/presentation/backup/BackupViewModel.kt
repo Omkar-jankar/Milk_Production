@@ -21,6 +21,7 @@ import com.omkar.dairy.domain.model.BackupStatus
 import com.omkar.dairy.domain.model.BackupType
 import com.omkar.dairy.domain.model.RemoteBackupItem
 import com.omkar.dairy.domain.model.RestoreExecutionSummary
+import com.omkar.dairy.domain.model.RestoreHistoryItem
 import com.omkar.dairy.domain.repository.BackupRepository
 import com.omkar.dairy.utils.ConnectivityMonitor
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +54,7 @@ data class BackupDashboardDataState(
     val history: List<BackupRecord> = emptyList(),
     val latestSuccessful: BackupRecord? = null,
     val pendingBackups: List<BackupRecord> = emptyList(),
+    val restoreHistory: List<RestoreHistoryItem> = emptyList(),
     val isOnline: Boolean = true
 )
 
@@ -94,19 +96,24 @@ class BackupViewModel(
 ) : ViewModel() {
 
     val dataState: StateFlow<BackupDashboardDataState> = combine(
-        backupRepository.observeBackupSettings(),
-        backupRepository.observeBackupHistory(),
-        backupRepository.observeLatestSuccessfulBackup(),
-        backupRepository.observePendingBackups(),
-        connectivityMonitor.observeIsOnline()
-    ) { settings, history, latest, pending, isOnline ->
-        BackupDashboardDataState(
-            settings = settings,
-            history = history,
-            latestSuccessful = latest,
-            pendingBackups = pending,
-            isOnline = isOnline
-        )
+        combine(
+            backupRepository.observeBackupSettings(),
+            backupRepository.observeBackupHistory(),
+            backupRepository.observeLatestSuccessfulBackup(),
+            backupRepository.observePendingBackups(),
+            connectivityMonitor.observeIsOnline()
+        ) { settings, history, latest, pending, isOnline ->
+            BackupDashboardDataState(
+                settings = settings,
+                history = history,
+                latestSuccessful = latest,
+                pendingBackups = pending,
+                isOnline = isOnline
+            )
+        },
+        backupRepository.observeRestoreHistory()
+    ) { base, restoreHistory ->
+        base.copy(restoreHistory = restoreHistory)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),

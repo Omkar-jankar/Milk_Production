@@ -70,8 +70,19 @@ object BackupSnapshotSerializer {
         "recycle_bin",
         "sync_queue",
         "animal_feed_sales",
+        "feed_sequences",
+        "feed_products",
+        "feed_stock_movements",
+        "feed_purchases",
+        "feed_purchase_items",
+        "feed_orders",
+        "feed_order_items",
+        "feed_customer_payments",
         "milk_sales",
-        "dairy_expenses"
+        "dairy_expenses",
+        "finance_sequences",
+        "dairy_custom_expense_categories",
+        "dairy_incomes"
     )
 
     private val PRIMARY_KEY_COLUMN_BY_TABLE = mapOf(
@@ -105,8 +116,19 @@ object BackupSnapshotSerializer {
         "recycle_bin" to "recycleId",
         "sync_queue" to "queueId",
         "animal_feed_sales" to "feedSaleId",
+        "feed_sequences" to "sequenceKey",
+        "feed_products" to "productId",
+        "feed_stock_movements" to "movementId",
+        "feed_purchases" to "purchaseId",
+        "feed_purchase_items" to "itemId",
+        "feed_orders" to "orderId",
+        "feed_order_items" to "itemId",
+        "feed_customer_payments" to "paymentId",
         "milk_sales" to "saleId",
-        "dairy_expenses" to "expenseId"
+        "dairy_expenses" to "expenseId",
+        "finance_sequences" to "sequenceKey",
+        "dairy_custom_expense_categories" to "categoryId",
+        "dairy_incomes" to "incomeId"
     )
 
     fun exportSnapshot(database: OmkarDairyDatabase, exportedAtMillis: Long): ExportedDatabaseSnapshot {
@@ -328,6 +350,39 @@ object BackupSnapshotSerializer {
         for (feedSale in tables["animal_feed_sales"].orEmpty()) {
             val custId = feedSale.optLong("customerId", -1L)
             if (custId !in customerIds) return "Orphan animal_feed_sale customerId=$custId"
+        }
+
+        val feedProductIds = tables["feed_products"].orEmpty().mapTo(HashSet()) { it.optLong("productId", -1L) }
+        val feedPurchaseIds = tables["feed_purchases"].orEmpty().mapTo(HashSet()) { it.optLong("purchaseId", -1L) }
+        val feedOrderIds = tables["feed_orders"].orEmpty().mapTo(HashSet()) { it.optLong("orderId", -1L) }
+
+        for (mov in tables["feed_stock_movements"].orEmpty()) {
+            val prodId = mov.optLong("productId", -1L)
+            if (prodId !in feedProductIds) return "Orphan feed_stock_movement productId=$prodId"
+        }
+
+        for (pi in tables["feed_purchase_items"].orEmpty()) {
+            val purId = pi.optLong("purchaseId", -1L)
+            val prodId = pi.optLong("productId", -1L)
+            if (purId !in feedPurchaseIds) return "Orphan feed_purchase_item purchaseId=$purId"
+            if (prodId !in feedProductIds) return "Orphan feed_purchase_item productId=$prodId"
+        }
+
+        for (ord in tables["feed_orders"].orEmpty()) {
+            val custId = ord.optLong("customerId", -1L)
+            if (custId !in customerIds) return "Orphan feed_order customerId=$custId"
+        }
+
+        for (oi in tables["feed_order_items"].orEmpty()) {
+            val ordId = oi.optLong("orderId", -1L)
+            val prodId = oi.optLong("productId", -1L)
+            if (ordId !in feedOrderIds) return "Orphan feed_order_item orderId=$ordId"
+            if (prodId !in feedProductIds) return "Orphan feed_order_item productId=$prodId"
+        }
+
+        for (fp in tables["feed_customer_payments"].orEmpty()) {
+            val custId = fp.optLong("customerId", -1L)
+            if (custId !in customerIds) return "Orphan feed_customer_payment customerId=$custId"
         }
 
         return null

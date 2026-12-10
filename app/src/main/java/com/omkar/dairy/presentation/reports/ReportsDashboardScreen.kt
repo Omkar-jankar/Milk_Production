@@ -54,6 +54,13 @@ import com.omkar.dairy.presentation.components.appString
 import com.omkar.dairy.presentation.theme.OmkarColors
 import com.omkar.dairy.utils.DateTimeFormatterUtil
 
+import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.CompareArrows
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Storefront
+
 private data class ReportCategoryMeta(
     val category: ReportCategory,
     val titleRes: Int,
@@ -67,7 +74,9 @@ private data class ReportCategoryMeta(
 fun ReportsDashboardScreen(
     viewModel: ReportViewModel,
     onBack: () -> Unit,
-    onOpenCategory: (ReportCategory) -> Unit
+    onOpenCategory: (ReportCategory) -> Unit,
+    onOpenFinanceReports: () -> Unit = {},
+    onOpenAnalytics: () -> Unit = {}
 ) {
     val language by viewModel.activeLanguage.collectAsStateWithLifecycle()
     val audits by viewModel.recentAudits.collectAsStateWithLifecycle()
@@ -168,6 +177,70 @@ fun ReportsDashboardScreen(
             icon = Icons.Rounded.TrendingUp,
             accent = OmkarColors.NavyInk,
             badgeBg = OmkarColors.MintSurface
+        ),
+        ReportCategoryMeta(
+            category = ReportCategory.FAT_SNF_ANALYSIS,
+            titleRes = R.string.p15_rep_fat_snf,
+            subtitleRes = R.string.p15_analytics_quality_metrics,
+            icon = Icons.Rounded.Science,
+            accent = OmkarColors.TealPrimary,
+            badgeBg = OmkarColors.MintSurface
+        ),
+        ReportCategoryMeta(
+            category = ReportCategory.ANIMAL_FEED_SALES_STOCK,
+            titleRes = R.string.p15_rep_feed_sales_stock,
+            subtitleRes = R.string.p15_analytics_feed_summary,
+            icon = Icons.Rounded.Inventory2,
+            accent = OmkarColors.TealDark,
+            badgeBg = OmkarColors.MintSoftBackground
+        ),
+        ReportCategoryMeta(
+            category = ReportCategory.ANIMAL_FEED_CUSTOMER_LEDGER,
+            titleRes = R.string.p15_rep_feed_ledger,
+            subtitleRes = R.string.p15_rep_feed_ledger,
+            icon = Icons.Rounded.Groups,
+            accent = OmkarColors.NavyInk,
+            badgeBg = OmkarColors.MintSurface
+        ),
+        ReportCategoryMeta(
+            category = ReportCategory.DAIRY_EXPENSES,
+            titleRes = R.string.p14_tab_expenses,
+            subtitleRes = R.string.p14_reports_banner_sub,
+            icon = Icons.Rounded.ReceiptLong,
+            accent = OmkarColors.ErrorRed,
+            badgeBg = OmkarColors.ErrorBg
+        ),
+        ReportCategoryMeta(
+            category = ReportCategory.DAIRY_INCOME,
+            titleRes = R.string.p14_tab_income,
+            subtitleRes = R.string.p14_reports_banner_sub,
+            icon = Icons.Rounded.AccountBalanceWallet,
+            accent = OmkarColors.SuccessGreen,
+            badgeBg = OmkarColors.SuccessBg
+        ),
+        ReportCategoryMeta(
+            category = ReportCategory.PROFIT_LOSS,
+            titleRes = R.string.p14_tab_profit_loss,
+            subtitleRes = R.string.p14_reports_banner_sub,
+            icon = Icons.Rounded.TrendingUp,
+            accent = OmkarColors.TealPrimary,
+            badgeBg = OmkarColors.MintSurface
+        ),
+        ReportCategoryMeta(
+            category = ReportCategory.DAIRY_PERFORMANCE,
+            titleRes = R.string.p15_rep_dairy_performance,
+            subtitleRes = R.string.p15_analytics_dairy_perf,
+            icon = Icons.Rounded.Storefront,
+            accent = OmkarColors.NavyInk,
+            badgeBg = OmkarColors.MintSoftBackground
+        ),
+        ReportCategoryMeta(
+            category = ReportCategory.MONTHLY_YEARLY_COMPARISON,
+            titleRes = R.string.p15_rep_period_comparison,
+            subtitleRes = R.string.p15_analytics_comparison,
+            icon = Icons.Rounded.CompareArrows,
+            accent = OmkarColors.TealPrimary,
+            badgeBg = OmkarColors.MintSurface
         )
     )
 
@@ -219,6 +292,108 @@ fun ReportsDashboardScreen(
                                 text = appString(R.string.p7_reports_dashboard_subtitle),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.9f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = OmkarColors.MintSoftBackground,
+                    border = BorderStroke(1.dp, OmkarColors.NavyInk.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onOpenAnalytics)
+                        .testTag("reports_open_analytics_card")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(OmkarColors.NavyInk),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Analytics,
+                                contentDescription = appString(R.string.p15_analytics_title),
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = appString(R.string.p15_analytics_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = OmkarColors.NavyInk
+                            )
+                            Text(
+                                text = appString(R.string.p15_analytics_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OmkarColors.NavyMuted
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = OmkarColors.MintSurface,
+                    border = BorderStroke(1.dp, OmkarColors.TealPrimary.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onOpenFinanceReports)
+                        .testTag("reports_open_finance_card")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(OmkarColors.TealPrimary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.TrendingUp,
+                                contentDescription = appString(R.string.p14_reports_banner_title),
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = appString(R.string.p14_reports_banner_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = OmkarColors.NavyInk
+                            )
+                            Text(
+                                text = appString(R.string.p14_reports_banner_sub),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OmkarColors.NavyMuted
                             )
                         }
                     }
@@ -381,4 +556,12 @@ fun reportCategoryTitle(category: ReportCategory): String = when (category) {
     ReportCategory.ADVANCE -> appString(R.string.p7_cat_advance)
     ReportCategory.OUTSTANDING -> appString(R.string.p7_cat_outstanding)
     ReportCategory.FINANCIAL_SUMMARY -> appString(R.string.p7_cat_financial)
+    ReportCategory.FAT_SNF_ANALYSIS -> appString(R.string.p15_rep_fat_snf)
+    ReportCategory.ANIMAL_FEED_SALES_STOCK -> appString(R.string.p15_rep_feed_sales_stock)
+    ReportCategory.ANIMAL_FEED_CUSTOMER_LEDGER -> appString(R.string.p15_rep_feed_ledger)
+    ReportCategory.DAIRY_EXPENSES -> appString(R.string.p14_tab_expenses)
+    ReportCategory.DAIRY_INCOME -> appString(R.string.p14_tab_income)
+    ReportCategory.PROFIT_LOSS -> appString(R.string.p14_tab_profit_loss)
+    ReportCategory.DAIRY_PERFORMANCE -> appString(R.string.p15_rep_dairy_performance)
+    ReportCategory.MONTHLY_YEARLY_COMPARISON -> appString(R.string.p15_rep_period_comparison)
 }

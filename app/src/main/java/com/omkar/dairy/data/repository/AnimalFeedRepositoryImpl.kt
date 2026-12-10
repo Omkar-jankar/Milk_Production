@@ -66,6 +66,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -366,7 +367,7 @@ class AnimalFeedRepositoryImpl(
         val custOrders = orders.filter { it.customerId == customer.customerId }
         val custPayments = payments.filter { it.customerId == customer.customerId }
         val custLegacy = legacyEntities
-            .filter { it.customerId == customer.customerId && !it.isDeleted }
+            .filter { it.customerId == customer.customerId && it.isDeleted == 0 }
             .map { it.toLegacyFeedDomain() }
         val summary = AnimalFeedValidation.computeCustomerSummaries(
             customers = listOf(customer),
@@ -1834,20 +1835,11 @@ class AnimalFeedRepositoryImpl(
                 val allPayments = feedDao.getPaymentsSnapshot(ownerId, dairyId).map { it.toDomain() }
                 val allMovements = feedDao.getStockMovementsSnapshot(ownerId, dairyId).map { it.toDomain() }
 
-                val ownerCustomers = customerDao.getCustomerById(filter.customerId ?: -1L)?.let {
-                    if (!it.isDeleted && it.ownerId == ownerId) listOf(it.toLedgerCustomerDomain()) else emptyList()
-                } ?: customerDao.let {
-                    // Snapshot via Flow/query
-                    val custList = mutableListOf<CustomerEntity>()
-                    // Fallback: inspect unique customerIds in orders/payments or collect query
-                    custList
-                }
                 val customersSnapshot = loadCustomersSnapshot(ownerId)
                 val ownerCustIds = customersSnapshot.map { it.customerId }.toSet()
-                val legacySales = allOrders.let {
-                    // include legacy active feed sales for these customers
-                    emptyList<com.omkar.dairy.domain.model.AnimalFeedSale>()
-                }
+                val legacySales = legacyFeedDao.observeAllActive().first()
+                    .filter { it.customerId in ownerCustIds }
+                    .map { it.toLegacyFeedDomain() }
                 val filteredProducts = allProducts.filter { p ->
                     (filter.productId == null || p.productId == filter.productId) &&
                         (!filter.lowStockOnly || p.isLowStock)
@@ -1970,21 +1962,9 @@ class AnimalFeedRepositoryImpl(
     // --- Internal Helpers ---
 
     private suspend fun loadCustomersSnapshot(ownerId: Long): List<com.omkar.dairy.domain.model.Customer> {
-        val ids = linkedSetOf<Long>()
-        feedDao.getOrdersSnapshot(ownerId, ownerId).forEach { ids.add(it.customerId) }
-        val dairyId = dairyProfileDao.getDairyProfileByOwnerId(ownerId)?.dairyId ?: ownerId
-        feedDao.getOrdersSnapshot(ownerId, dairyId).forEach { ids.add(it.customerId) }
-        feedDao.getPaymentsSnapshot(ownerId, dairyId).forEach { ids.add(it.customerId) }
-
-        val list = mutableListOf<com.omkar.dairy.domain.model.Customer>()
-        for (cid in ids) {
-            customerDao.getCustomerById(cid)?.let { ce ->
-                if (!ce.isDeleted && ce.ownerId == ownerId) {
-                    list.add(ce.toLedgerCustomerDomain())
-                }
-            }
-        }
-        return list
+        return customerDao.observeAllCustomers().first()
+            .filter { !it.isDeleted && it.ownerId == ownerId }
+            .map { it.toLedgerCustomerDomain() }
     }
 
     private suspend fun syncOrderDuesLedgerTxLocked(

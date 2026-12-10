@@ -7,7 +7,9 @@ enum class ReceiptType {
     PAYMENT,
     ADVANCE,
     CUSTOMER_LEDGER_STATEMENT,
-    MONTHLY_STATEMENT;
+    MONTHLY_STATEMENT,
+    ANIMAL_FEED_SALE,
+    ANIMAL_FEED_PAYMENT;
 
     companion object {
         fun fromCode(code: String?): ReceiptType {

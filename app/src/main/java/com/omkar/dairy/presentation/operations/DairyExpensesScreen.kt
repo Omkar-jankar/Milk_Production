@@ -589,11 +589,18 @@ private fun DairyExpenseCard(
 
 @Composable
 private fun expenseCategoryLabel(category: ExpenseCategory): String = when (category) {
+    ExpenseCategory.ANIMAL_FEED_PURCHASE -> appString(R.string.p14_exp_cat_feed_purchase)
+    ExpenseCategory.SALARY -> appString(R.string.expenses_cat_salary)
     ExpenseCategory.ELECTRICITY -> appString(R.string.expenses_cat_electricity)
     ExpenseCategory.RENT -> appString(R.string.expenses_cat_rent)
-    ExpenseCategory.SALARY -> appString(R.string.expenses_cat_salary)
+    ExpenseCategory.VEHICLE_DIESEL -> appString(R.string.p14_exp_cat_vehicle_diesel)
+    ExpenseCategory.VEHICLE_MAINTENANCE -> appString(R.string.p14_exp_cat_vehicle_maint)
+    ExpenseCategory.MILK_TRANSPORTATION -> appString(R.string.p14_exp_cat_milk_transport)
     ExpenseCategory.TRANSPORT -> appString(R.string.expenses_cat_transport)
     ExpenseCategory.MAINTENANCE -> appString(R.string.expenses_cat_maintenance)
     ExpenseCategory.EQUIPMENT -> appString(R.string.expenses_cat_equipment)
+    ExpenseCategory.PACKAGING_EXPENSES -> appString(R.string.p14_exp_cat_packaging)
+    ExpenseCategory.MEDICAL_VETERINARY -> appString(R.string.p14_exp_cat_medical_vet)
     ExpenseCategory.OTHER -> appString(R.string.expenses_cat_other)
+    ExpenseCategory.CUSTOM -> appString(R.string.p14_exp_cat_custom)
 }

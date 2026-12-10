@@ -208,6 +208,28 @@ fun ReportPdfPreviewScreen(
 
                             OutlinedButton(
                                 onClick = {
+                                    val ok = WhatsAppShareHelper.sharePdf(
+                                        context = context,
+                                        pdfFile = pdf.file,
+                                        caption = "${pdf.fileName} (${pdf.dateRangeLabel})",
+                                        preferWhatsApp = true
+                                    )
+                                    if (ok) {
+                                        viewModel.logReportShareOrPrint("REPORT_PDF_WHATSAPP_SHARED")
+                                    } else {
+                                        scope.launch { snackbarHostState.showSnackbar(shareFailedMsg) }
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.testTag("report_pdf_whatsapp_button")
+                            ) {
+                                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(appString(R.string.p15_action_share_whatsapp))
+                            }
+
+                            OutlinedButton(
+                                onClick = {
                                     val ok = PdfPrintHelper.printPdfFile(
                                         context = context,
                                         pdfFile = pdf.file,

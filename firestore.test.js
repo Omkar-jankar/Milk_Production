@@ -316,3 +316,87 @@ test("Phase 9 recycle_bin supports IN_BIN -> RESTORED/PERMANENTLY_DELETED once a
 
   await assertFails(binRef.delete());
 });
+
+test("Phase 15 supports WEEKLY backup setting, Feed/Finance sync entities, and immutable security_events", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/settings/backup`).set({
+      userId: ALICE_UID,
+      autoBackupEnabled: true,
+      frequency: "WEEKLY",
+      driveEnabled: false,
+      firebaseEnabled: true,
+      wifiOnly: true,
+      updatedAt: now,
+    })
+  );
+
+  const feedOrder = buildValidSyncRecordPayload(ALICE_UID, "FEED_ORDER_10", true, 1, now);
+  feedOrder.entityType = "FEED_ORDER";
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/sync_records`).doc("FEED_ORDER_10").set(feedOrder)
+  );
+
+  const secRef = aliceDb.collection(`users/${ALICE_UID}/security_events`).doc("sec_evt_1");
+  await assertSucceeds(
+    secRef.set({
+      userId: ALICE_UID,
+      eventId: "sec_evt_1",
+      role: "OWNER",
+      eventType: "LOGIN_SUCCESS",
+      severity: "INFO",
+      dairyId: 1,
+      summary: "Owner login succeeded",
+      occurredAt: now,
+    })
+  );
+  await assertFails(secRef.update({ severity: "CRITICAL" }));
+  await assertFails(secRef.delete());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/security_events`).get());
+});
+
+test("Phase 15 enforces customer_portal and admins multi-role isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const custDb = testEnv.authenticatedContext("cust_uid_1").firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  const portalRef = aliceDb.doc("dairies/DRY_00001/customer_portal/cust_uid_1");
+  await assertSucceeds(
+    portalRef.set({
+      dairyId: "DRY_00001",
+      customerUid: "cust_uid_1",
+      ownerUid: ALICE_UID,
+      customerCode: "C001",
+      totalMilkLiters: 145.5,
+      outstandingBalance: 1200,
+      feedOutstanding: 450,
+      updatedAt: now,
+    })
+  );
+
+  // Customer can read own portal summary, cannot write or read other dairy
+  await assertSucceeds(custDb.doc("dairies/DRY_00001/customer_portal/cust_uid_1").get());
+  await assertFails(
+    custDb.doc("dairies/DRY_00001/customer_portal/cust_uid_1").update({ outstandingBalance: 0, updatedAt: now })
+  );
+  // Other owner Bob strictly denied
+  await assertFails(bobDb.doc("dairies/DRY_00001/customer_portal/cust_uid_1").get());
+
+  // Admin collection self-only and never listable
+  const adminDb = testEnv.authenticatedContext("admin_uid_1").firestore();
+  await assertSucceeds(
+    adminDb.doc("admins/admin_uid_1").set({
+      adminUid: "admin_uid_1",
+      role: "ADMIN",
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(adminDb.doc("admins/admin_uid_1").get());
+  await assertFails(adminDb.collection("admins").get());
+  await assertFails(bobDb.doc("admins/admin_uid_1").get());
+});
+

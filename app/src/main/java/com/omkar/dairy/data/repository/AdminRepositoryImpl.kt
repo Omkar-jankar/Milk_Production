@@ -2,6 +2,7 @@ package com.omkar.dairy.data.repository
 
 import android.content.Context
 import androidx.room.withTransaction
+import com.omkar.dairy.data.audit.AuditRecorder
 import com.omkar.dairy.data.entity.AdminAccountEntity
 import com.omkar.dairy.data.entity.AdminAuditLogEntity
 import com.omkar.dairy.data.entity.AppSettingsEntity
@@ -14,6 +15,7 @@ import com.omkar.dairy.data.entity.OwnerSubscriptionEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.PasswordHasher
 import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.AccountStatus
@@ -21,6 +23,8 @@ import com.omkar.dairy.domain.model.AdminAccount
 import com.omkar.dairy.domain.model.AdminAuditLogItem
 import com.omkar.dairy.domain.model.AdminOverviewStats
 import com.omkar.dairy.domain.model.AppLanguage
+import com.omkar.dairy.domain.model.AuditActionType
+import com.omkar.dairy.domain.model.AuditModule
 import com.omkar.dairy.domain.model.AuthError
 import com.omkar.dairy.domain.model.CustomerWithAuthAccount
 import com.omkar.dairy.domain.model.DairyProfile
@@ -49,8 +53,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private const val ADMIN_MAX_FAILED_ATTEMPTS = 5
-private const val ADMIN_LOCKOUT_DURATION_MILLIS = 5 * 60_000L
+private const val ADMIN_MAX_FAILED_ATTEMPTS = SecurityCoordinator.MAX_FAILED_LOGIN_ATTEMPTS
+private const val ADMIN_LOCKOUT_DURATION_MILLIS = SecurityCoordinator.BASE_LOCKOUT_MILLIS
 
 private fun AdminAccountEntity.toDomain() = AdminAccount(
     adminId = adminId,
@@ -131,6 +135,7 @@ class AdminRepositoryImpl(
     private val customerAuthMappingDao = database.customerAuthMappingDao()
     private val settingsDao = database.appSettingsDao()
     private val activityDao = database.applicationActivityDao()
+    private val securityDao = database.phase15SecurityDao()
 
     override fun observeIsAdminInitialized(): Flow<Boolean> {
         return adminDao.observeIsAdminInitialized()
@@ -227,7 +232,25 @@ class AdminRepositoryImpl(
             }
             when (created) {
                 is DomainResult.Success -> {
-                    sessionPreferences.startAdminSession(created.data.adminId, now)
+                    val registeredSession = database.withTransaction {
+                        SecurityCoordinator.registerLoginSession(
+                            database = database,
+                            sessionPreferences = sessionPreferences,
+                            role = SessionRole.ADMIN,
+                            actorId = created.data.adminId,
+                            ownerId = null,
+                            dairyId = null,
+                            actorLabel = "${created.data.adminCode} (${created.data.adminName})",
+                            sessionVersion = created.data.sessionVersion,
+                            nowMillis = now
+                        )
+                    }
+                    sessionPreferences.startAdminSession(
+                        adminId = created.data.adminId,
+                        nowMillis = now,
+                        sessionVersion = created.data.sessionVersion,
+                        sessionId = registeredSession.sessionId
+                    )
                     DomainResult.Success(created.data.toDomain())
                 }
                 is DomainResult.Failure -> created
@@ -256,24 +279,39 @@ class AdminRepositoryImpl(
                 ?: return@withContext DomainResult.Failure(AuthError.INVALID_CREDENTIALS)
 
             val now = System.currentTimeMillis()
-            val lockedUntil = admin.lockedUntilMillis
+            val bucketKeyId = admin.adminCode.ifBlank { admin.mobileNumber }
+            val bucketLockedUntil = SecurityCoordinator.isLoginCurrentlyLocked(
+                database = database,
+                role = SessionRole.ADMIN,
+                identifier = bucketKeyId,
+                nowMillis = now
+            )
+            val lockedUntil = listOfNotNull(admin.lockedUntilMillis, bucketLockedUntil).maxOrNull()
             if (lockedUntil != null && lockedUntil > now) {
                 return@withContext DomainResult.Failure(AuthError.ACCOUNT_LOCKED)
             }
 
             if (!PasswordHasher.verifySecret(password, admin.passwordHash)) {
-                val nextAttempts = admin.failedAttempts + 1
-                val shouldLock = nextAttempts >= ADMIN_MAX_FAILED_ATTEMPTS
-                val nextLockedUntil = if (shouldLock) now + ADMIN_LOCKOUT_DURATION_MILLIS else null
-                adminDao.updateAdmin(
-                    admin.copy(
-                        failedAttempts = nextAttempts,
-                        lockedUntilMillis = nextLockedUntil,
-                        updatedAt = now
+                val failureOutcome = database.withTransaction {
+                    val outcome = SecurityCoordinator.recordFailedLoginAttempt(
+                        database = database,
+                        role = SessionRole.ADMIN,
+                        identifier = bucketKeyId,
+                        dairyId = null,
+                        actorLabel = admin.adminCode,
+                        nowMillis = now
                     )
-                )
+                    adminDao.updateAdmin(
+                        admin.copy(
+                            failedAttempts = if (outcome.shouldLock) 0 else outcome.attemptCount,
+                            lockedUntilMillis = outcome.lockedUntilMillis,
+                            updatedAt = now
+                        )
+                    )
+                    outcome
+                }
                 return@withContext DomainResult.Failure(
-                    if (shouldLock) AuthError.ACCOUNT_LOCKED else AuthError.INVALID_CREDENTIALS
+                    if (failureOutcome.shouldLock) AuthError.ACCOUNT_LOCKED else AuthError.INVALID_CREDENTIALS
                 )
             }
 
@@ -283,8 +321,9 @@ class AdminRepositoryImpl(
                 lastLoginAt = now,
                 updatedAt = now
             )
-            database.withTransaction {
+            val registeredSession = database.withTransaction {
                 adminDao.updateAdmin(updatedAdmin)
+                SecurityCoordinator.clearLoginRateLimit(database, SessionRole.ADMIN, bucketKeyId)
                 adminAuditDao.insertLog(
                     AdminAuditLogEntity(
                         adminId = updatedAdmin.adminId,
@@ -296,8 +335,25 @@ class AdminRepositoryImpl(
                         createdAt = now
                     )
                 )
+                SecurityCoordinator.registerLoginSession(
+                    database = database,
+                    sessionPreferences = sessionPreferences,
+                    role = SessionRole.ADMIN,
+                    actorId = updatedAdmin.adminId,
+                    ownerId = null,
+                    dairyId = null,
+                    actorLabel = "${updatedAdmin.adminCode} (${updatedAdmin.adminName})",
+                    sessionVersion = updatedAdmin.sessionVersion,
+                    hadPriorFailures = admin.failedAttempts > 0,
+                    nowMillis = now
+                )
             }
-            sessionPreferences.startAdminSession(updatedAdmin.adminId, now)
+            sessionPreferences.startAdminSession(
+                adminId = updatedAdmin.adminId,
+                nowMillis = now,
+                sessionVersion = updatedAdmin.sessionVersion,
+                sessionId = registeredSession.sessionId
+            )
             DomainResult.Success(updatedAdmin.toDomain())
         } catch (e: Exception) {
             DomainResult.Failure(AuthError.DATABASE_ERROR)
@@ -307,20 +363,40 @@ class AdminRepositoryImpl(
     override suspend fun logoutAdmin(lockedByInactivity: Boolean) = withContext(Dispatchers.IO) {
         val currentSession = sessionPreferences.getSessionState()
         sessionPreferences.clearSession(lockedByInactivity = lockedByInactivity)
+        val now = System.currentTimeMillis()
         if (currentSession.role == SessionRole.ADMIN && currentSession.adminId != null) {
             val admin = adminDao.getAdmin()
-            if (admin != null) {
-                adminAuditDao.insertLog(
-                    AdminAuditLogEntity(
-                        adminId = admin.adminId,
-                        actorCode = admin.adminCode,
-                        action = if (lockedByInactivity) "ADMIN_AUTO_LOCK" else "ADMIN_LOGOUT",
-                        targetOwnerId = null,
-                        targetOwnerCode = null,
-                        details = if (lockedByInactivity) "Admin session locked due to inactivity" else "Admin signed out",
-                        createdAt = System.currentTimeMillis()
+            database.withTransaction {
+                currentSession.sessionId?.let { sid ->
+                    securityDao.revokeSessionById(
+                        sessionId = sid,
+                        nowMillis = now,
+                        reason = if (lockedByInactivity) "Auto-locked due to inactivity" else "Admin signed out"
                     )
-                )
+                }
+                if (admin != null) {
+                    adminAuditDao.insertLog(
+                        AdminAuditLogEntity(
+                            adminId = admin.adminId,
+                            actorCode = admin.adminCode,
+                            action = if (lockedByInactivity) "ADMIN_AUTO_LOCK" else "ADMIN_LOGOUT",
+                            targetOwnerId = null,
+                            targetOwnerCode = null,
+                            details = if (lockedByInactivity) "Admin session locked due to inactivity" else "Admin signed out",
+                            createdAt = now
+                        )
+                    )
+                    AuditRecorder.recordInTransaction(
+                        database = database,
+                        module = AuditModule.SESSION,
+                        action = if (lockedByInactivity) AuditActionType.AUTO_LOCK_TRIGGERED else AuditActionType.SESSION_LOGOUT,
+                        recordId = currentSession.sessionId ?: admin.adminCode,
+                        recordTitle = admin.adminCode,
+                        diffSummary = if (lockedByInactivity) "Admin session auto-locked" else "Admin signed out",
+                        performedByOverride = admin.adminCode,
+                        createdAtMillis = now
+                    )
+                }
             }
         }
         Unit
@@ -944,6 +1020,14 @@ class AdminRepositoryImpl(
                         mapping.copy(accountStatus = newStatus.name, updatedAt = now)
                     )
                 }
+                if (newStatus != AccountStatus.ACTIVE) {
+                    securityDao.revokeAllSessionsForActor(
+                        actorRole = SessionRole.OWNER.name,
+                        actorId = ownerId,
+                        nowMillis = now,
+                        reason = "Owner account set to ${newStatus.name} by Admin"
+                    )
+                }
 
                 val cleanReason = reason?.trim()?.takeIf { it.isNotEmpty() }
                 val details = buildString {
@@ -992,10 +1076,18 @@ class AdminRepositoryImpl(
                         passwordHash = passwordHash,
                         failedLoginAttempts = 0,
                         lockedUntilMillis = null,
+                        sessionVersion = owner.sessionVersion + 1L,
                         updatedAt = now
                     )
                 )
                 otpChallengeDao.invalidateActiveChallengesForOwner(ownerId)
+                SecurityCoordinator.clearLoginRateLimit(database, SessionRole.OWNER, owner.mobileNumber)
+                securityDao.revokeAllSessionsForActor(
+                    actorRole = SessionRole.OWNER.name,
+                    actorId = ownerId,
+                    nowMillis = now,
+                    reason = "Owner password reset by Admin"
+                )
                 adminAuditDao.insertLog(
                     AdminAuditLogEntity(
                         adminId = admin.adminId,
@@ -1006,6 +1098,16 @@ class AdminRepositoryImpl(
                         details = "Admin reset login password for owner $ownerCode (${owner.ownerName})",
                         createdAt = now
                     )
+                )
+                AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.SECURITY,
+                    action = AuditActionType.PASSWORD_CHANGED,
+                    recordId = ownerCode,
+                    recordTitle = owner.ownerName,
+                    diffSummary = "Owner password reset by Admin (all sessions invalidated)",
+                    performedByOverride = admin.adminCode,
+                    createdAtMillis = now
                 )
                 DomainResult.Success(Unit)
             }
@@ -1085,5 +1187,75 @@ class AdminRepositoryImpl(
         }
         ownerSequenceDao.upsertSequence(OwnerSequenceEntity(seqId = 1L, lastNumber = nextNum))
         return code
+    }
+
+    override suspend fun changeAdminPassword(
+        currentPassword: String,
+        newPassword: String
+    ): DomainResult<Unit> = withContext(Dispatchers.IO) {
+        val admin = requireAdminSession()
+            ?: return@withContext DomainResult.Failure(AuthError.UNAUTHORIZED_ADMIN_ACCESS)
+        if (!ValidationUseCases.validatePasswordStrength(newPassword)) {
+            return@withContext DomainResult.Failure(AuthError.INVALID_INPUT)
+        }
+        if (!PasswordHasher.verifySecret(currentPassword, admin.passwordHash)) {
+            return@withContext DomainResult.Failure(AuthError.WRONG_CURRENT_PASSWORD)
+        }
+        try {
+            val now = System.currentTimeMillis()
+            val currentSession = sessionPreferences.getSessionState()
+            val keepSid = currentSession.sessionId ?: ""
+            val nextVersion = admin.sessionVersion + 1L
+            val newHash = PasswordHasher.hashSecret(newPassword)
+
+            database.withTransaction {
+                adminDao.updateAdmin(
+                    admin.copy(
+                        passwordHash = newHash,
+                        failedAttempts = 0,
+                        lockedUntilMillis = null,
+                        sessionVersion = nextVersion,
+                        updatedAt = now
+                    )
+                )
+                securityDao.revokeOtherSessionsForActor(
+                    actorRole = SessionRole.ADMIN.name,
+                    actorId = admin.adminId,
+                    keepSessionId = keepSid,
+                    nowMillis = now,
+                    reason = "Admin password changed"
+                )
+                if (keepSid.isNotBlank()) {
+                    securityDao.getSessionById(keepSid)?.let { cur ->
+                        securityDao.upsertSession(cur.copy(sessionVersion = nextVersion, lastActiveAtMillis = now))
+                    }
+                }
+                adminAuditDao.insertLog(
+                    AdminAuditLogEntity(
+                        adminId = admin.adminId,
+                        actorCode = admin.adminCode,
+                        action = "ADMIN_PASSWORD_CHANGED",
+                        targetOwnerId = null,
+                        targetOwnerCode = null,
+                        details = "Global Admin changed password; older sessions invalidated.",
+                        createdAt = now
+                    )
+                )
+                AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.SECURITY,
+                    action = AuditActionType.PASSWORD_CHANGED,
+                    recordId = admin.adminCode,
+                    recordTitle = admin.adminName,
+                    diffSummary = "Admin password changed (other sessions revoked)",
+                    performedByOverride = admin.adminCode,
+                    createdAtMillis = now
+                )
+            }
+            sessionPreferences.updateSessionVersion(nextVersion)
+            DomainResult.Success(Unit)
+        } catch (e: Exception) {
+            DomainResult.Failure(AuthError.DATABASE_ERROR)
+        }
     }
 }

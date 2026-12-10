@@ -10,6 +10,7 @@ import com.omkar.dairy.data.entity.DairyExpenseEntity
 import com.omkar.dairy.data.entity.LedgerAuditEntity
 import com.omkar.dairy.data.entity.MilkSaleEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
+import com.omkar.dairy.data.local.SessionPreferences
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.AnimalFeedSale
@@ -18,6 +19,7 @@ import com.omkar.dairy.domain.model.AuditModule
 import com.omkar.dairy.domain.model.CollectionSession
 import com.omkar.dairy.domain.model.DairyExpense
 import com.omkar.dairy.domain.model.ExpenseCategory
+import com.omkar.dairy.domain.model.ExpensePaymentStatus
 import com.omkar.dairy.domain.model.FeedSettlementMode
 import com.omkar.dairy.domain.model.FeedUnit
 import com.omkar.dairy.domain.model.LedgerSourceType
@@ -27,6 +29,7 @@ import com.omkar.dairy.domain.model.MilkSale
 import com.omkar.dairy.domain.model.MilkSaleBuyerType
 import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.model.PaymentMode
+import com.omkar.dairy.domain.model.SessionRole
 import com.omkar.dairy.domain.model.SyncRecordStatus
 import com.omkar.dairy.domain.repository.OperationsRepository
 import com.omkar.dairy.domain.usecase.LedgerValidation
@@ -72,7 +75,9 @@ private fun MilkSaleEntity.toDomain() = MilkSale(
     isPaid = isPaid == 1,
     remarks = remarks,
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    ownerId = ownerId,
+    dairyId = dairyId
 )
 
 private fun DairyExpenseEntity.toDomain() = DairyExpense(
@@ -85,12 +90,27 @@ private fun DairyExpenseEntity.toDomain() = DairyExpense(
     paidTo = paidTo,
     remarks = remarks,
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    ownerId = ownerId,
+    dairyId = dairyId,
+    expenseNumber = expenseNumber.ifBlank { "EXP-${expenseId.toString().padStart(5, '0')}" },
+    customCategoryId = customCategoryId,
+    customCategoryName = customCategoryName,
+    paymentStatus = ExpensePaymentStatus.fromCode(paymentStatus),
+    receiptAttachmentUri = receiptAttachmentUri,
+    createdBy = createdBy,
+    updatedBy = updatedBy,
+    isDeleted = isDeleted == 1,
+    deletedAt = deletedAt,
+    deletedBy = deletedBy,
+    deletionReason = deletionReason,
+    syncUuid = syncUuid
 )
 
 class OperationsRepositoryImpl(
     private val database: OmkarDairyDatabase,
-    private val context: Context? = null
+    private val context: Context? = null,
+    private val sessionPreferences: SessionPreferences? = null
 ) : OperationsRepository {
 
     private val feedDao = database.animalFeedSaleDao()
@@ -100,7 +120,22 @@ class OperationsRepositoryImpl(
     private val ledgerDao = database.customerLedgerDao()
     private val ledgerAuditDao = database.ledgerAuditDao()
     private val ownerDao = database.ownerDao()
+    private val dairyProfileDao = database.dairyProfileDao()
     private val activityDao = database.applicationActivityDao()
+
+    private suspend fun resolveOwnerDairyTriple(): Triple<Long, Long, String> {
+        val session = sessionPreferences?.getSessionState()
+        if (session != null && session.isLoggedIn && session.role == SessionRole.OWNER && session.ownerId != null) {
+            val oid = session.ownerId
+            val did = session.dairyId ?: dairyProfileDao.getDairyProfileByOwnerId(oid)?.dairyId ?: oid
+            val name = ownerDao.getOwnerById(oid)?.ownerName ?: "Dairy Owner"
+            return Triple(oid, did, name)
+        }
+        val owner = ownerDao.getOwner()
+        val oid = owner?.ownerId ?: 1L
+        val did = dairyProfileDao.getDairyProfileByOwnerId(oid)?.dairyId ?: owner?.ownerId ?: 1L
+        return Triple(oid, did, owner?.ownerName ?: "Dairy Owner")
+    }
 
     override fun observeAnimalFeedSales(): Flow<List<AnimalFeedSale>> =
         feedDao.observeAllActive().map { list -> list.map { it.toDomain() } }
@@ -402,6 +437,7 @@ class OperationsRepositoryImpl(
                 .toPlainString()
 
             val now = System.currentTimeMillis()
+            val (ownerId, dairyId, actorName) = resolveOwnerDairyTriple()
             database.withTransaction {
                 val id = milkSaleDao.insert(
                     MilkSaleEntity(
@@ -418,7 +454,9 @@ class OperationsRepositoryImpl(
                         isPaid = if (isPaid) 1 else 0,
                         remarks = remarks?.trim()?.takeIf { it.isNotEmpty() },
                         createdAt = now,
-                        updatedAt = now
+                        updatedAt = now,
+                        ownerId = ownerId,
+                        dairyId = dairyId
                     )
                 )
                 activityDao.insertActivity(
@@ -427,6 +465,16 @@ class OperationsRepositoryImpl(
                         description = "$cleanBuyer: ${String.format(Locale.US, "%.2f", liters)}L (₹$totalStr)",
                         createdAt = now
                     )
+                )
+                AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.INCOME,
+                    action = AuditActionType.INCOME_CREATED,
+                    recordId = "MS-$id",
+                    recordTitle = "$cleanBuyer (Milk Sale)",
+                    newValue = "₹$totalStr (${milkType.name})",
+                    performedByOverride = actorName,
+                    createdAtMillis = now
                 )
                 id
             }
@@ -465,7 +513,14 @@ class OperationsRepositoryImpl(
             val amountScaled = amount.setScale(2, RoundingMode.HALF_UP)
             require(amountScaled > BigDecimal.ZERO) { "Amount must be positive" }
             val now = System.currentTimeMillis()
+            val (ownerId, dairyId, actorName) = resolveOwnerDairyTriple()
+            val financeDao = database.dairyFinanceDao()
             database.withTransaction {
+                val seqKey = "EXP_${dairyId}_${expenseDate.take(4)}"
+                val nextNum = (financeDao.getSequence(seqKey)?.lastNumber ?: 0L) + 1L
+                financeDao.upsertSequence(com.omkar.dairy.data.entity.FinanceSequenceEntity(seqKey, nextNum))
+                val expenseNum = "EXP-${expenseDate.take(4)}-${nextNum.toString().padStart(5, '0')}"
+
                 val id = expenseDao.insert(
                     DairyExpenseEntity(
                         expenseDate = expenseDate,
@@ -476,15 +531,33 @@ class OperationsRepositoryImpl(
                         paidTo = paidTo?.trim()?.takeIf { it.isNotEmpty() },
                         remarks = remarks?.trim()?.takeIf { it.isNotEmpty() },
                         createdAt = now,
-                        updatedAt = now
+                        updatedAt = now,
+                        ownerId = ownerId,
+                        dairyId = dairyId,
+                        expenseNumber = expenseNum,
+                        paymentStatus = ExpensePaymentStatus.PAID.name,
+                        createdBy = actorName,
+                        updatedBy = actorName,
+                        syncUuid = SyncQueueEnqueuer.newSyncUuid("EXP")
                     )
                 )
                 activityDao.insertActivity(
                     ApplicationActivityEntity(
                         action = "DAIRY_EXPENSE_RECORDED",
-                        description = "$cleanTitle: ₹${amountScaled.toPlainString()}",
+                        description = "$expenseNum: $cleanTitle ₹${amountScaled.toPlainString()}",
                         createdAt = now
                     )
+                )
+                AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.EXPENSE,
+                    action = AuditActionType.EXPENSE_CREATED,
+                    recordId = id.toString(),
+                    recordTitle = "$expenseNum • $cleanTitle",
+                    newValue = "₹${amountScaled.toPlainString()} (${category.name})",
+                    reasonOrRemark = remarks,
+                    performedByOverride = actorName,
+                    createdAtMillis = now
                 )
                 id
             }
@@ -494,7 +567,31 @@ class OperationsRepositoryImpl(
     override suspend fun deleteDairyExpense(expenseId: Long): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                expenseDao.softDelete(expenseId, System.currentTimeMillis())
+                val now = System.currentTimeMillis()
+                val (_, _, actorName) = resolveOwnerDairyTriple()
+                database.withTransaction {
+                    val existing = expenseDao.getById(expenseId) ?: return@withTransaction
+                    expenseDao.update(
+                        existing.copy(
+                            isDeleted = 1,
+                            deletedAt = now,
+                            deletedBy = actorName,
+                            updatedBy = actorName,
+                            updatedAt = now,
+                            recordVersion = existing.recordVersion + 1
+                        )
+                    )
+                    AuditRecorder.recordInTransaction(
+                        database = database,
+                        module = AuditModule.EXPENSE,
+                        action = AuditActionType.EXPENSE_DELETED,
+                        recordId = expenseId.toString(),
+                        recordTitle = "${existing.expenseNumber.ifBlank { "EXP-$expenseId" }} • ${existing.title}",
+                        previousValue = "₹${existing.amount}",
+                        performedByOverride = actorName,
+                        createdAtMillis = now
+                    )
+                }
             }
         }
 }

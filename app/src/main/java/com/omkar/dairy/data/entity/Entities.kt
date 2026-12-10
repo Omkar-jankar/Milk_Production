@@ -46,7 +46,9 @@ data class OwnerEntity(
     @ColumnInfo(defaultValue = "0")
     val failedLoginAttempts: Int = 0,
     val lockedUntilMillis: Long? = null,
-    val lastLoginAt: Long? = null
+    val lastLoginAt: Long? = null,
+    @ColumnInfo(defaultValue = "1")
+    val sessionVersion: Long = 1L
 )
 
 @Entity(
@@ -708,7 +710,8 @@ data class AnimalFeedSaleEntity(
     indices = [
         Index(value = ["saleDate"]),
         Index(value = ["isPaid"]),
-        Index(value = ["isDeleted"])
+        Index(value = ["isDeleted"]),
+        Index(value = ["ownerId", "dairyId"])
     ]
 )
 data class MilkSaleEntity(
@@ -730,7 +733,11 @@ data class MilkSaleEntity(
     @ColumnInfo(defaultValue = "0")
     val isDeleted: Int = 0,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    @ColumnInfo(defaultValue = "1")
+    val ownerId: Long = 1L,
+    @ColumnInfo(defaultValue = "1")
+    val dairyId: Long = 1L
 )
 
 @Entity(
@@ -738,7 +745,10 @@ data class MilkSaleEntity(
     indices = [
         Index(value = ["expenseDate"]),
         Index(value = ["category"]),
-        Index(value = ["isDeleted"])
+        Index(value = ["isDeleted"]),
+        Index(value = ["ownerId", "dairyId"]),
+        Index(value = ["paymentStatus"]),
+        Index(value = ["ownerId", "dairyId", "expenseDate"])
     ]
 )
 data class DairyExpenseEntity(
@@ -754,6 +764,31 @@ data class DairyExpenseEntity(
     @ColumnInfo(defaultValue = "0")
     val isDeleted: Int = 0,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    @ColumnInfo(defaultValue = "1")
+    val ownerId: Long = 1L,
+    @ColumnInfo(defaultValue = "1")
+    val dairyId: Long = 1L,
+    @ColumnInfo(defaultValue = "''")
+    val expenseNumber: String = "",
+    val customCategoryId: Long? = null,
+    val customCategoryName: String? = null,
+    @ColumnInfo(defaultValue = "'PAID'")
+    val paymentStatus: String = "PAID",
+    val receiptAttachmentUri: String? = null,
+    @ColumnInfo(defaultValue = "'Dairy Owner'")
+    val createdBy: String = "Dairy Owner",
+    @ColumnInfo(defaultValue = "'Dairy Owner'")
+    val updatedBy: String = "Dairy Owner",
+    val deletedAt: Long? = null,
+    val deletedBy: String? = null,
+    val deletionReason: String? = null,
+    val duplicateGuardKey: String? = null,
+    @ColumnInfo(defaultValue = "1")
+    val recordVersion: Int = 1,
+    @ColumnInfo(defaultValue = "'PENDING'")
+    val syncStatus: String = "PENDING",
+    @ColumnInfo(defaultValue = "''")
+    val syncUuid: String = ""
 )
 

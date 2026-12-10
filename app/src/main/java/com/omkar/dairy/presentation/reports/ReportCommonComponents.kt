@@ -84,6 +84,8 @@ fun ReportScaffold(
     onBack: () -> Unit,
     showPdfExport: Boolean = true,
     onExportPdf: () -> Unit = {},
+    showCsvExport: Boolean = false,
+    onExportCsv: () -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     content: @Composable (PaddingValues) -> Unit
 ) {
@@ -111,6 +113,20 @@ fun ReportScaffold(
                     }
                 },
                 actions = {
+                    if (showCsvExport) {
+                        TextButton(
+                            onClick = onExportCsv,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("report_export_csv_button")
+                        ) {
+                            Text(
+                                text = "CSV",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                     if (showPdfExport) {
                         TextButton(
                             onClick = onExportPdf,
@@ -120,7 +136,7 @@ fun ReportScaffold(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PictureAsPdf,
-                                contentDescription = null,
+                                contentDescription = appString(R.string.p15_msg_pdf_ready),
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -577,10 +593,47 @@ fun ReportEmptyCard(message: String = appString(R.string.p7_empty_report)) {
 }
 
 @Composable
+fun ReportExportActionBar(
+    onExportPdf: () -> Unit,
+    onExportCsv: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Button(
+            onClick = onExportPdf,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .testTag("report_action_pdf_button")
+        ) {
+            Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("PDF")
+        }
+        OutlinedButton(
+            onClick = onExportCsv,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .testTag("report_action_csv_button")
+        ) {
+            Text(appString(R.string.p15_action_export_csv))
+        }
+    }
+}
+
+@Composable
 fun presetLabel(preset: ReportDatePreset): String = when (preset) {
     ReportDatePreset.TODAY -> appString(R.string.p7_filter_today)
     ReportDatePreset.YESTERDAY -> appString(R.string.p7_filter_yesterday)
+    ReportDatePreset.LAST_7_DAYS -> appString(R.string.p15_filter_last_7_days)
     ReportDatePreset.THIS_WEEK -> appString(R.string.p7_filter_this_week)
+    ReportDatePreset.LAST_30_DAYS -> appString(R.string.p15_filter_last_30_days)
     ReportDatePreset.THIS_MONTH -> appString(R.string.p7_filter_this_month)
     ReportDatePreset.PREVIOUS_MONTH -> appString(R.string.p7_filter_prev_month)
     ReportDatePreset.THIS_YEAR -> appString(R.string.p7_filter_this_year)
@@ -595,6 +648,7 @@ fun paymentModeLabel(mode: PaymentMode): String = when (mode) {
     PaymentMode.PAYTM -> "Paytm"
     PaymentMode.UPI -> "UPI"
     PaymentMode.BANK_TRANSFER -> appString(R.string.payment_mode_bank)
+    PaymentMode.CHEQUE -> appString(R.string.p14_payment_mode_cheque)
     PaymentMode.OTHER -> appString(R.string.payment_mode_other)
 }
 

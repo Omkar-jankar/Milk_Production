@@ -240,6 +240,24 @@ interface ReportDao {
         endDate: String,
         customerIdFilter: Long = 0L
     ): Flow<List<AdvanceAdjustmentEntity>>
+
+    @Query("SELECT * FROM feed_products WHERE isDeleted = 0 ORDER BY productName COLLATE NOCASE ASC, productId DESC")
+    fun observeAllFeedProducts(): Flow<List<com.omkar.dairy.data.entity.FeedProductEntity>>
+
+    @Query("SELECT * FROM feed_orders WHERE isDeleted = 0 ORDER BY saleDate DESC, createdAt DESC, orderId DESC")
+    fun observeAllFeedOrders(): Flow<List<com.omkar.dairy.data.entity.FeedOrderEntity>>
+
+    @Query("SELECT * FROM feed_order_items ORDER BY itemId ASC")
+    fun observeAllFeedOrderItems(): Flow<List<com.omkar.dairy.data.entity.FeedOrderItemEntity>>
+
+    @Query("SELECT * FROM feed_purchases WHERE isDeleted = 0 ORDER BY purchaseDate DESC, createdAt DESC, purchaseId DESC")
+    fun observeAllFeedPurchases(): Flow<List<com.omkar.dairy.data.entity.FeedPurchaseEntity>>
+
+    @Query("SELECT * FROM feed_customer_payments ORDER BY paymentDate DESC, createdAt DESC, paymentId DESC")
+    fun observeAllFeedPayments(): Flow<List<com.omkar.dairy.data.entity.FeedCustomerPaymentEntity>>
+
+    @Query("SELECT * FROM animal_feed_sales WHERE isDeleted = 0 ORDER BY saleDate DESC, createdAt DESC, feedSaleId DESC")
+    fun observeAllLegacyFeedSales(): Flow<List<com.omkar.dairy.data.entity.AnimalFeedSaleEntity>>
 }
 
 @Dao

@@ -107,7 +107,10 @@ class CustomerAuthViewModel(
                     }
                 }
                 is DomainResult.Failure -> {
-                    val errRes = mapAuthErrorRes(res.error)
+                    val errRes = when (res.error) {
+                        AuthError.ACCOUNT_LOCKED -> R.string.p15_err_account_locked_15m
+                        else -> R.string.p15_err_login_generic
+                    }
                     _loginState.update { it.copy(isLoading = false, formError = errRes) }
                 }
             }
@@ -170,8 +173,12 @@ class CustomerAuthViewModel(
                     }
                 }
                 is DomainResult.Failure -> {
+                    val errRes = when (res.error) {
+                        AuthError.OTP_RESEND_LIMIT_EXCEEDED -> R.string.p12_err_otp_resend_limit
+                        else -> R.string.p15_err_otp_request_generic
+                    }
                     _forgotState.update {
-                        it.copy(isLoading = false, formError = mapAuthErrorRes(res.error))
+                        it.copy(isLoading = false, formError = errRes)
                     }
                 }
             }
@@ -270,12 +277,12 @@ class CustomerAuthViewModel(
 
     @StringRes
     private fun mapAuthErrorRes(error: AuthError): Int = when (error) {
-        AuthError.CUSTOMER_NOT_FOUND -> R.string.p12_err_customer_not_found
-        AuthError.CUSTOMER_LOGIN_DISABLED -> R.string.p12_err_customer_login_disabled
-        AuthError.ACCOUNT_INACTIVE -> R.string.p12_err_customer_inactive
-        AuthError.ACCOUNT_SUSPENDED -> R.string.p11_err_account_suspended
-        AuthError.ACCOUNT_LOCKED -> R.string.p11_err_account_locked
-        AuthError.INVALID_CREDENTIALS -> R.string.err_invalid_credentials
+        AuthError.CUSTOMER_NOT_FOUND,
+        AuthError.CUSTOMER_LOGIN_DISABLED,
+        AuthError.ACCOUNT_INACTIVE,
+        AuthError.ACCOUNT_SUSPENDED,
+        AuthError.INVALID_CREDENTIALS -> R.string.p15_err_login_generic
+        AuthError.ACCOUNT_LOCKED -> R.string.p15_err_account_locked_15m
         AuthError.OTP_EXPIRED -> R.string.p11_otp_err_expired
         AuthError.OTP_INVALID -> R.string.p11_otp_err_invalid
         AuthError.OTP_RETRY_LIMIT_EXCEEDED -> R.string.p11_otp_err_retry_exceeded

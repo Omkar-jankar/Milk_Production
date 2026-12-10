@@ -57,8 +57,14 @@ import com.omkar.dairy.presentation.customerportal.CustomerDashboardScreen
 import com.omkar.dairy.presentation.customerportal.CustomerDashboardViewModel
 import com.omkar.dairy.presentation.customerportal.CustomerForgotPasswordScreen
 import com.omkar.dairy.presentation.customerportal.CustomerLoginScreen
+import androidx.compose.ui.platform.LocalContext
 import com.omkar.dairy.presentation.dashboard.DashboardScreen
 import com.omkar.dairy.presentation.dashboard.DashboardViewModel
+import com.omkar.dairy.presentation.feed.AnimalFeedManagementScreen
+import com.omkar.dairy.presentation.feed.AnimalFeedViewModel
+import com.omkar.dairy.presentation.finance.AdminFinanceOverviewScreen
+import com.omkar.dairy.presentation.finance.DairyFinanceHubScreen
+import com.omkar.dairy.presentation.finance.DairyFinanceViewModel
 import com.omkar.dairy.presentation.ledger.AdvanceEntryScreen
 import com.omkar.dairy.presentation.ledger.AdvanceHistoryScreen
 import com.omkar.dairy.presentation.ledger.AdvanceViewModel
@@ -107,6 +113,9 @@ import com.omkar.dairy.presentation.reports.YearlyReportScreen
 import com.omkar.dairy.domain.model.ReportCategory
 import com.omkar.dairy.presentation.helper.AppHelperScreen
 import com.omkar.dairy.presentation.helper.HelperTargetRoute
+import com.omkar.dairy.presentation.security.SecurityDashboardScreen
+import com.omkar.dairy.presentation.security.SecurityDashboardViewModel
+import com.omkar.dairy.presentation.security.SessionsAndDevicesScreen
 import com.omkar.dairy.presentation.settings.SettingsScreen
 import com.omkar.dairy.presentation.settings.SettingsViewModel
 import com.omkar.dairy.presentation.splash.SplashScreen
@@ -212,10 +221,19 @@ object OmkarRoutes {
     // App Helper & Visual Guide
     const val APP_HELPER = "helper/guide"
 
-    // Operations: Animal Feed, Milk Sales, Dairy Expenses
+    // Operations: Animal Feed, Milk Sales, Dairy Expenses & Finance Hub (Phase 14)
     const val ANIMAL_FEED = "operations/animal_feed"
     const val MILK_SALES = "operations/milk_sales"
     const val DAIRY_EXPENSES = "operations/dairy_expenses"
+    const val FINANCE_HUB = "operations/finance_hub?tab={tab}"
+    const val ADMIN_FINANCE_OVERVIEW = "admin/finance_overview"
+
+    // Phase 15: Security, Sessions & Analytics
+    const val SECURITY_DASHBOARD = "security/dashboard"
+    const val SESSIONS_DEVICES = "security/sessions_devices"
+    const val ANALYTICS_DASHBOARD = "reports/analytics"
+
+    fun financeHubRoute(tab: Int = 0): String = "operations/finance_hub?tab=$tab"
 
     fun loginRoute(lockedByInactivity: Boolean = false): String =
         "owner_login?locked=$lockedByInactivity"
@@ -373,6 +391,30 @@ fun OmkarDairyNavHost(
         )
     )
 
+    val animalFeedViewModel: AnimalFeedViewModel = viewModel(
+        factory = AnimalFeedViewModel.Factory(
+            feedRepository = container.animalFeedRepository,
+            customerRepository = container.customerRepository,
+            settingsRepository = container.settingsRepository
+        )
+    )
+
+    val appContext = LocalContext.current.applicationContext
+    val financeViewModel: DairyFinanceViewModel = viewModel(
+        factory = DairyFinanceViewModel.Factory(
+            financeRepository = container.dairyFinanceRepository,
+            settingsRepository = container.settingsRepository,
+            context = appContext
+        )
+    )
+
+    val securityViewModel: SecurityDashboardViewModel = viewModel(
+        factory = SecurityDashboardViewModel.Factory(
+            securityRepository = container.securityRepository,
+            sessionPreferences = container.sessionPreferences
+        )
+    )
+
     val isProtectedRoute = currentRoute in setOf(
         OmkarRoutes.DASHBOARD,
         OmkarRoutes.SETTINGS,
@@ -435,6 +477,7 @@ fun OmkarDairyNavHost(
         OmkarRoutes.ANIMAL_FEED,
         OmkarRoutes.MILK_SALES,
         OmkarRoutes.DAIRY_EXPENSES,
+        OmkarRoutes.FINANCE_HUB,
         OmkarRoutes.APP_HELPER
     )
 
@@ -442,12 +485,20 @@ fun OmkarDairyNavHost(
         OmkarRoutes.ADMIN_DASHBOARD,
         OmkarRoutes.ADMIN_OWNER_REGISTER,
         OmkarRoutes.ADMIN_OWNER_EDIT,
-        OmkarRoutes.ADMIN_OWNER_DETAIL
+        OmkarRoutes.ADMIN_OWNER_DETAIL,
+        OmkarRoutes.ADMIN_FINANCE_OVERVIEW
     )
 
     val isCustomerProtectedRoute = currentRoute == OmkarRoutes.CUSTOMER_DASHBOARD
 
-    val anyProtectedRoute = isProtectedRoute || isAdminProtectedRoute || isCustomerProtectedRoute
+    val isSecurityDashboardRoute = currentRoute == OmkarRoutes.SECURITY_DASHBOARD
+    val isSessionsDevicesRoute = currentRoute == OmkarRoutes.SESSIONS_DEVICES
+
+    val anyProtectedRoute = isProtectedRoute ||
+        isAdminProtectedRoute ||
+        isCustomerProtectedRoute ||
+        isSecurityDashboardRoute ||
+        isSessionsDevicesRoute
 
     // Role-based route guards: strict 3-role separation across ADMIN, OWNER, CUSTOMER
     LaunchedEffect(currentRoute, sessionState) {
@@ -470,6 +521,20 @@ fun OmkarDairyNavHost(
                     else -> OmkarRoutes.customerLoginRoute(sessionState.lockedByInactivity)
                 }
                 navController.navigate(target) {
+                    popUpTo(0) { inclusive = true }
+                }
+            }
+            isSecurityDashboardRoute && (!sessionState.isLoggedIn || sessionState.role == SessionRole.CUSTOMER) -> {
+                val target = when {
+                    sessionState.isLoggedIn && sessionState.role == SessionRole.CUSTOMER -> OmkarRoutes.CUSTOMER_DASHBOARD
+                    else -> OmkarRoutes.loginRoute(sessionState.lockedByInactivity)
+                }
+                navController.navigate(target) {
+                    popUpTo(0) { inclusive = true }
+                }
+            }
+            isSessionsDevicesRoute && (!sessionState.isLoggedIn || sessionState.role == SessionRole.NONE) -> {
+                navController.navigate(OmkarRoutes.loginRoute(sessionState.lockedByInactivity)) {
                     popUpTo(0) { inclusive = true }
                 }
             }
@@ -695,6 +760,9 @@ fun OmkarDairyNavHost(
                     navController.navigate(OmkarRoutes.customerLoginRoute(false)) {
                         popUpTo(0) { inclusive = true }
                     }
+                },
+                onOpenSessionsAndDevices = {
+                    navController.navigate(OmkarRoutes.SESSIONS_DEVICES)
                 }
             )
         }
@@ -746,7 +814,20 @@ fun OmkarDairyNavHost(
                     navController.navigate(OmkarRoutes.loginRoute(false)) {
                         popUpTo(0) { inclusive = true }
                     }
+                },
+                onOpenAdminFinance = {
+                    navController.navigate(OmkarRoutes.ADMIN_FINANCE_OVERVIEW)
+                },
+                onOpenSecurityDashboard = {
+                    navController.navigate(OmkarRoutes.SECURITY_DASHBOARD)
                 }
+            )
+        }
+
+        composable(OmkarRoutes.ADMIN_FINANCE_OVERVIEW) {
+            AdminFinanceOverviewScreen(
+                viewModel = financeViewModel,
+                onBack = { navController.popBackStack() }
             )
         }
 
@@ -830,7 +911,8 @@ fun OmkarDairyNavHost(
                     dairyProfileRepository = container.dairyProfileRepository,
                     dashboardRepository = container.dashboardRepository,
                     settingsRepository = container.settingsRepository,
-                    connectivityMonitor = container.connectivityMonitor
+                    connectivityMonitor = container.connectivityMonitor,
+                    dairyFinanceRepository = container.dairyFinanceRepository
                 )
             )
             DashboardScreen(
@@ -877,7 +959,10 @@ fun OmkarDairyNavHost(
                     navController.navigate(OmkarRoutes.MILK_SALES)
                 },
                 onOpenExpenses = {
-                    navController.navigate(OmkarRoutes.DAIRY_EXPENSES)
+                    navController.navigate(OmkarRoutes.financeHubRoute(0))
+                },
+                onOpenFinanceHub = { tab ->
+                    navController.navigate(OmkarRoutes.financeHubRoute(tab))
                 }
             )
         }
@@ -898,6 +983,8 @@ fun OmkarDairyNavHost(
                 onOpenAuditHistory = { navController.navigate(OmkarRoutes.AUDIT_HISTORY) },
                 onOpenRecycleBin = { navController.navigate(OmkarRoutes.RECYCLE_BIN) },
                 onOpenSyncStatus = { navController.navigate(OmkarRoutes.SYNC_STATUS) },
+                onOpenSecurityDashboard = { navController.navigate(OmkarRoutes.SECURITY_DASHBOARD) },
+                onOpenSessionsAndDevices = { navController.navigate(OmkarRoutes.SESSIONS_DEVICES) },
                 onLoggedOut = {
                     navController.navigate(OmkarRoutes.loginRoute(lockedByInactivity = false)) {
                         popUpTo(0) { inclusive = true }
@@ -1576,6 +1663,9 @@ fun OmkarDairyNavHost(
                         ReportCategory.FINANCIAL_SUMMARY -> OmkarRoutes.REPORT_FINANCIAL
                     }
                     navController.navigate(route)
+                },
+                onOpenFinanceReports = {
+                    navController.navigate(OmkarRoutes.financeHubRoute(4))
                 }
             )
         }
@@ -1778,8 +1868,11 @@ fun OmkarDairyNavHost(
 
         // Operations: Animal Feed, Milk Sales & Dairy Expenses
         composable(OmkarRoutes.ANIMAL_FEED) {
-            AnimalFeedScreen(
-                viewModel = operationsViewModel,
+            AnimalFeedManagementScreen(
+                viewModel = animalFeedViewModel,
+                onOpenReceiptPdf = { receiptId ->
+                    navController.navigate(OmkarRoutes.pdfPreviewRoute(receiptId))
+                },
                 onBack = { navController.popBackStack() }
             )
         }
@@ -1795,6 +1888,63 @@ fun OmkarDairyNavHost(
             DairyExpensesScreen(
                 viewModel = operationsViewModel,
                 onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = OmkarRoutes.FINANCE_HUB,
+            arguments = listOf(
+                navArgument("tab") {
+                    type = NavType.IntType
+                    defaultValue = 0
+                }
+            )
+        ) { entry ->
+            val tab = entry.arguments?.getInt("tab") ?: 0
+            DairyFinanceHubScreen(
+                viewModel = financeViewModel,
+                initialTab = tab,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        // Phase 15: Security Dashboard & Active Sessions
+        composable(OmkarRoutes.SECURITY_DASHBOARD) {
+            SecurityDashboardScreen(
+                viewModel = securityViewModel,
+                languageCode = settings.language.code,
+                onBack = { navController.popBackStack() },
+                onLoggedOutCurrentDevice = {
+                    val target = when (sessionState.role) {
+                        SessionRole.ADMIN -> OmkarRoutes.ADMIN_LOGIN
+                        SessionRole.CUSTOMER -> OmkarRoutes.customerLoginRoute(false)
+                        else -> OmkarRoutes.loginRoute(false)
+                    }
+                    navController.navigate(target) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
+                onOpenSessionsScreen = {
+                    navController.navigate(OmkarRoutes.SESSIONS_DEVICES)
+                }
+            )
+        }
+
+        composable(OmkarRoutes.SESSIONS_DEVICES) {
+            SessionsAndDevicesScreen(
+                viewModel = securityViewModel,
+                languageCode = settings.language.code,
+                onBack = { navController.popBackStack() },
+                onLoggedOutCurrentDevice = {
+                    val target = when (sessionState.role) {
+                        SessionRole.ADMIN -> OmkarRoutes.ADMIN_LOGIN
+                        SessionRole.CUSTOMER -> OmkarRoutes.customerLoginRoute(false)
+                        else -> OmkarRoutes.loginRoute(false)
+                    }
+                    navController.navigate(target) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
             )
         }
     }

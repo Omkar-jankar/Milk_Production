@@ -102,7 +102,7 @@
         },
         "frequency": {
           "type": "string",
-          "enum": ["DAILY", "EVERY_10_DAYS", "MONTHLY", "YEARLY", "MANUAL_ONLY"]
+          "enum": ["DAILY", "WEEKLY", "EVERY_10_DAYS", "MONTHLY", "YEARLY", "MANUAL_ONLY"]
         },
         "driveEnabled": {
           "type": "boolean"
@@ -157,7 +157,15 @@
             "ADVANCE_ADJUSTMENT",
             "RECEIPT",
             "DAIRY_PROFILE",
-            "APP_SETTINGS"
+            "APP_SETTINGS",
+            "FEED_PRODUCT",
+            "FEED_STOCK_MOVEMENT",
+            "FEED_PURCHASE",
+            "FEED_ORDER",
+            "FEED_PAYMENT",
+            "DAIRY_EXPENSE",
+            "DAIRY_INCOME",
+            "SECURITY_EVENT"
           ]
         },
         "localRecordId": {
@@ -234,7 +242,15 @@
             "ADVANCE_ADJUSTMENT",
             "RECEIPT",
             "DAIRY_PROFILE",
-            "APP_SETTINGS"
+            "APP_SETTINGS",
+            "FEED_PRODUCT",
+            "FEED_STOCK_MOVEMENT",
+            "FEED_PURCHASE",
+            "FEED_ORDER",
+            "FEED_PAYMENT",
+            "DAIRY_EXPENSE",
+            "DAIRY_INCOME",
+            "SECURITY_EVENT"
           ]
         },
         "localRecordId": {
@@ -402,6 +418,22 @@
         "deletedAtMillis",
         "updatedAt"
       ]
+    },
+    "SecurityEventSyncDoc": {
+      "title": "SecurityEventSyncDoc",
+      "description": "Immutable per-owner security telemetry entry without sensitive credentials or tokens.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "eventId": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "OWNER", "CUSTOMER", "SYSTEM"] },
+        "eventType": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "WARN", "CRITICAL"] },
+        "dairyId": { "type": "integer" },
+        "summary": { "type": "string" },
+        "occurredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "eventId", "role", "eventType", "severity", "dairyId", "summary", "occurredAt"]
     }
   },
   "firestore": {
@@ -440,6 +472,12 @@
         "$ref": "#/entities/RecycleBinSyncDoc"
       },
       "description": "Per-owner soft-deleted record recycle bin metadata mirrored from Room."
+    },
+    "/users/{userId}/security_events/{eventId}": {
+      "schema": {
+        "$ref": "#/entities/SecurityEventSyncDoc"
+      },
+      "description": "Per-owner append-only security event log mirrored from local Room database."
     }
   }
 }

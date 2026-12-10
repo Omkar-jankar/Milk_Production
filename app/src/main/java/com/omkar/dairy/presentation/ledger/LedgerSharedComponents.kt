@@ -89,6 +89,7 @@ fun paymentModeLabel(mode: PaymentMode): String = when (mode) {
     PaymentMode.PAYTM -> appString(R.string.payment_mode_paytm)
     PaymentMode.UPI -> appString(R.string.payment_mode_upi)
     PaymentMode.BANK_TRANSFER -> appString(R.string.payment_mode_bank)
+    PaymentMode.CHEQUE -> appString(R.string.p14_payment_mode_cheque)
     PaymentMode.OTHER -> appString(R.string.payment_mode_other)
 }
 

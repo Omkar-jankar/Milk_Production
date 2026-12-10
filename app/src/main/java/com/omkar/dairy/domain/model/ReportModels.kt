@@ -15,17 +15,34 @@ enum class ReportCategory {
     PAYMENT,
     ADVANCE,
     OUTSTANDING,
-    FINANCIAL_SUMMARY
+    FINANCIAL_SUMMARY,
+    FAT_SNF_ANALYSIS,
+    ANIMAL_FEED_SALES_STOCK,
+    ANIMAL_FEED_CUSTOMER_LEDGER,
+    DAIRY_EXPENSES,
+    DAIRY_INCOME,
+    PROFIT_LOSS,
+    DAIRY_PERFORMANCE,
+    MONTHLY_YEARLY_COMPARISON
 }
 
 enum class ReportDatePreset {
     TODAY,
     YESTERDAY,
+    LAST_7_DAYS,
     THIS_WEEK,
+    LAST_30_DAYS,
     THIS_MONTH,
     PREVIOUS_MONTH,
     THIS_YEAR,
     CUSTOM
+}
+
+enum class PaymentStatusFilter {
+    ALL,
+    PAID,
+    OUTSTANDING,
+    ADVANCE
 }
 
 enum class ReportDateError {
@@ -40,7 +57,11 @@ data class ReportDateFilterState(
     val endDate: String,
     val selectedMonth: Int,
     val selectedYear: Int,
-    val selectedCustomerId: Long? = null
+    val selectedCustomerId: Long? = null,
+    val selectedDairyId: Long? = null,
+    val milkTypeFilter: MilkType? = null,
+    val sessionFilter: CollectionSession? = null,
+    val paymentStatusFilter: PaymentStatusFilter = PaymentStatusFilter.ALL
 )
 
 data class MilkSessionBreakdown(
@@ -332,3 +353,207 @@ sealed interface ReportPdfResult {
     data class Success(val pdf: GeneratedReportPdf) : ReportPdfResult
     data class Failure(val reason: String) : ReportPdfResult
 }
+
+// --- Phase 15 Advanced Reports, Analytics & CSV Export Models ---
+
+data class FatSnfCustomerQualityRow(
+    val customerId: Long,
+    val customerCode: String,
+    val customerName: String,
+    val collectionCount: Int,
+    val totalLiters: Double,
+    val avgFat: Double,
+    val avgSnf: Double,
+    val minFat: Double,
+    val maxFat: Double,
+    val minSnf: Double,
+    val maxSnf: Double,
+    val confirmedAmount: BigDecimal
+)
+
+data class FatSnfAnalysisReportData(
+    val startDate: String,
+    val endDate: String,
+    val totalRecords: Int,
+    val totalLiters: Double,
+    val overallAvgFat: Double,
+    val overallAvgSnf: Double,
+    val cowAvgFat: Double,
+    val cowAvgSnf: Double,
+    val buffaloAvgFat: Double,
+    val buffaloAvgSnf: Double,
+    val minFat: Double,
+    val maxFat: Double,
+    val minSnf: Double,
+    val maxSnf: Double,
+    val customerRows: List<FatSnfCustomerQualityRow>,
+    val dailyTrend: List<DailyTrendPoint>
+)
+
+data class FeedProductStockRow(
+    val productId: Long,
+    val productCode: String,
+    val productName: String,
+    val categoryName: String,
+    val unitLabel: String,
+    val stockQuantity: Double,
+    val lowStockThreshold: Double,
+    val isLowStock: Boolean,
+    val purchasePrice: BigDecimal,
+    val sellingPrice: BigDecimal,
+    val inventoryValue: BigDecimal,
+    val soldQuantityInRange: Double,
+    val soldAmountInRange: BigDecimal
+)
+
+data class FeedSalesStockReportData(
+    val startDate: String,
+    val endDate: String,
+    val totalProducts: Int,
+    val activeProducts: Int,
+    val lowStockProductsCount: Int,
+    val totalInventoryValue: BigDecimal,
+    val totalSalesAmountInRange: BigDecimal,
+    val totalPaidAtSaleInRange: BigDecimal,
+    val totalBillDeductedInRange: BigDecimal,
+    val totalPurchaseAmountInRange: BigDecimal,
+    val totalCustomerOutstanding: BigDecimal,
+    val productRows: List<FeedProductStockRow>,
+    val recentOrders: List<FeedOrder>
+)
+
+data class FeedCustomerLedgerReportRow(
+    val customerId: Long,
+    val customerCode: String,
+    val customerName: String,
+    val mobileNumber: String,
+    val ordersCount: Int,
+    val totalFeedPurchased: BigDecimal,
+    val totalFeedPaidDirect: BigDecimal,
+    val totalFeedBillDeducted: BigDecimal,
+    val feedOutstandingDue: BigDecimal,
+    val lastOrderDate: String?
+)
+
+data class FeedCustomerLedgerReportData(
+    val startDate: String,
+    val endDate: String,
+    val totalCustomersWithFeed: Int,
+    val totalSalesAmount: BigDecimal,
+    val totalDirectPaid: BigDecimal,
+    val totalBillDeducted: BigDecimal,
+    val totalOutstandingDue: BigDecimal,
+    val rows: List<FeedCustomerLedgerReportRow>
+)
+
+data class DairyPerformanceRow(
+    val dairyId: Long,
+    val ownerId: Long,
+    val dairyCode: String,
+    val dairyName: String,
+    val ownerName: String,
+    val customerCount: Int,
+    val totalLiters: Double,
+    val cowLiters: Double,
+    val buffaloLiters: Double,
+    val avgFat: Double,
+    val avgSnf: Double,
+    val confirmedMilkAmount: BigDecimal,
+    val feedSalesAmount: BigDecimal,
+    val totalIncome: BigDecimal,
+    val totalExpenses: BigDecimal,
+    val netProfitOrLoss: BigDecimal
+)
+
+data class DairyPerformanceReportData(
+    val startDate: String,
+    val endDate: String,
+    val isCrossDairyAdmin: Boolean,
+    val totalDairies: Int,
+    val totalLiters: Double,
+    val totalIncome: BigDecimal,
+    val totalExpenses: BigDecimal,
+    val totalNetProfitOrLoss: BigDecimal,
+    val rows: List<DairyPerformanceRow>
+)
+
+data class PeriodComparisonMetrics(
+    val periodLabel: String,
+    val startDate: String,
+    val endDate: String,
+    val totalLiters: Double,
+    val cowLiters: Double,
+    val buffaloLiters: Double,
+    val avgFat: Double,
+    val avgSnf: Double,
+    val confirmedMilkAmount: BigDecimal,
+    val totalIncome: BigDecimal,
+    val totalExpenses: BigDecimal,
+    val netProfitOrLoss: BigDecimal
+)
+
+data class PeriodComparisonReportData(
+    val currentMonth: PeriodComparisonMetrics,
+    val previousMonth: PeriodComparisonMetrics,
+    val currentYear: PeriodComparisonMetrics,
+    val previousYear: PeriodComparisonMetrics,
+    val momLitersDeltaPct: Double,
+    val momIncomeDeltaPct: Double,
+    val momProfitDeltaPct: Double,
+    val yoyLitersDeltaPct: Double,
+    val yoyIncomeDeltaPct: Double,
+    val yoyProfitDeltaPct: Double,
+    val monthlyComparisons: List<MonthlyComparisonRow>
+)
+
+data class DairyOption(
+    val dairyId: Long,
+    val dairyCode: String,
+    val dairyName: String
+)
+
+data class AnalyticsDashboardData(
+    val startDate: String,
+    val endDate: String,
+    val isAdminScope: Boolean,
+    val isAuthorized: Boolean,
+    val availableDairies: List<DairyOption>,
+    val dailyTrend: List<DailyTrendPoint>,
+    val cowLiters: Double,
+    val buffaloLiters: Double,
+    val morningLiters: Double,
+    val eveningLiters: Double,
+    val totalLiters: Double,
+    val avgFat: Double,
+    val avgSnf: Double,
+    val fatRangeLabel: String,
+    val snfRangeLabel: String,
+    val totalMilkPayableOutstanding: BigDecimal,
+    val totalAdvanceOutstanding: BigDecimal,
+    val feedSalesInRange: BigDecimal,
+    val feedOutstandingTotal: BigDecimal,
+    val lowStockFeedCount: Int,
+    val recognizedIncome: BigDecimal,
+    val totalExpenses: BigDecimal,
+    val salaryExpenses: BigDecimal,
+    val netProfitOrLoss: BigDecimal,
+    val momLitersDeltaPct: Double,
+    val momIncomeDeltaPct: Double,
+    val yoyLitersDeltaPct: Double,
+    val dairyPerformanceRows: List<DairyPerformanceRow>,
+    val topCustomersByLiters: List<FatSnfCustomerQualityRow>
+)
+
+data class GeneratedReportCsv(
+    val file: File,
+    val fileName: String,
+    val reportCategory: ReportCategory,
+    val dateRangeLabel: String,
+    val generatedAtMillis: Long
+)
+
+sealed interface ReportCsvResult {
+    data class Success(val csv: GeneratedReportCsv) : ReportCsvResult
+    data class Failure(val reason: String) : ReportCsvResult
+}
+

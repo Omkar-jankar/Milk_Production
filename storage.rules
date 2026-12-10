@@ -18,5 +18,20 @@ service firebase.storage {
                       fileName.matches('^[a-zA-Z0-9._-]+$') &&
                       (request.resource == null || request.resource.size <= 52428800);
     }
+
+    // Expense/Income attachments & dairy logos strictly owner-isolated and type/size bounded
+    match /receipts/{userId}/{fileName} {
+      allow read: if request.auth != null &&
+                     request.auth.uid == userId &&
+                     fileName.matches('^[a-zA-Z0-9._-]+$');
+
+      allow write: if request.auth != null &&
+                      request.auth.uid == userId &&
+                      fileName.matches('^[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp|pdf)$') &&
+                      (request.resource == null || (
+                        request.resource.size <= 10485760 &&
+                        request.resource.contentType.matches('^(image/(jpeg|png|webp)|application/pdf)$')
+                      ));
+    }
   }
 }

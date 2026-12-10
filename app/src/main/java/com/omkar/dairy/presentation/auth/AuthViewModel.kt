@@ -117,11 +117,8 @@ class AuthViewModel(
                 }
                 is DomainResult.Failure -> {
                     val errRes = when (res.error) {
-                        AuthError.OWNER_NOT_FOUND -> R.string.p11_err_owner_not_registered
-                        AuthError.ACCOUNT_INACTIVE -> R.string.p11_err_account_inactive
-                        AuthError.ACCOUNT_SUSPENDED -> R.string.p11_err_account_suspended
-                        AuthError.ACCOUNT_LOCKED -> R.string.p11_err_account_locked
-                        else -> R.string.err_invalid_credentials
+                        AuthError.ACCOUNT_LOCKED -> R.string.p15_err_account_locked_15m
+                        else -> R.string.p15_err_login_generic
                     }
                     _loginState.update {
                         it.copy(
@@ -207,19 +204,12 @@ class AuthViewModel(
                     }
                 }
                 is DomainResult.Failure -> {
-                    when (res.error) {
-                        AuthError.OWNER_NOT_FOUND -> _forgotState.update {
-                            it.copy(isLoading = false, mobileError = R.string.p11_err_owner_not_registered)
-                        }
-                        AuthError.ACCOUNT_INACTIVE -> _forgotState.update {
-                            it.copy(isLoading = false, formError = R.string.p11_err_account_inactive)
-                        }
-                        AuthError.ACCOUNT_SUSPENDED -> _forgotState.update {
-                            it.copy(isLoading = false, formError = R.string.p11_err_account_suspended)
-                        }
-                        else -> _forgotState.update {
-                            it.copy(isLoading = false, formError = R.string.err_generic_db)
-                        }
+                    val errRes = when (res.error) {
+                        AuthError.OTP_RESEND_LIMIT_EXCEEDED -> R.string.p12_err_otp_resend_limit
+                        else -> R.string.p15_err_otp_request_generic
+                    }
+                    _forgotState.update {
+                        it.copy(isLoading = false, formError = errRes)
                     }
                 }
             }
@@ -301,8 +291,9 @@ class AuthViewModel(
                         AuthError.OTP_EXPIRED -> R.string.p11_otp_err_expired
                         AuthError.OTP_NOT_VERIFIED -> R.string.p11_otp_err_not_verified
                         AuthError.OTP_INVALID -> R.string.p11_otp_err_invalid
-                        AuthError.ACCOUNT_INACTIVE -> R.string.p11_err_account_inactive
-                        AuthError.ACCOUNT_SUSPENDED -> R.string.p11_err_account_suspended
+                        AuthError.OWNER_NOT_FOUND,
+                        AuthError.ACCOUNT_INACTIVE,
+                        AuthError.ACCOUNT_SUSPENDED -> R.string.p15_err_login_generic
                         else -> R.string.err_generic_db
                     }
                     _forgotState.update { it.copy(isLoading = false, formError = err) }
@@ -360,15 +351,10 @@ class AuthViewModel(
                 }
                 is DomainResult.Failure -> {
                     when (res.error) {
-                        AuthError.OWNER_NOT_FOUND -> {
-                            _forgotState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    mobileError = R.string.err_mobile_not_registered
-                                )
-                            }
-                        }
-                        AuthError.RECOVERY_FAILED -> {
+                        AuthError.OWNER_NOT_FOUND,
+                        AuthError.RECOVERY_FAILED,
+                        AuthError.ACCOUNT_INACTIVE,
+                        AuthError.ACCOUNT_SUSPENDED -> {
                             _forgotState.update {
                                 it.copy(
                                     isLoading = false,

@@ -59,7 +59,8 @@ import com.omkar.dairy.presentation.theme.OmkarColors
 fun CustomerDashboardScreen(
     viewModel: CustomerDashboardViewModel,
     settings: AppSettings,
-    onLoggedOut: () -> Unit
+    onLoggedOut: () -> Unit,
+    onOpenSessionsAndDevices: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val loggedOut by viewModel.loggedOut.collectAsStateWithLifecycle()
@@ -243,7 +244,8 @@ fun CustomerDashboardScreen(
                         CustomerPortalTab.PROFILE -> CustomerProfileSection(
                             profile = state.profile,
                             langCode = settings.language.code,
-                            onRequestLogout = { showLogoutDialog = true }
+                            onRequestLogout = { showLogoutDialog = true },
+                            onOpenSessionsAndDevices = onOpenSessionsAndDevices
                         )
                     }
 

@@ -61,6 +61,8 @@ import com.omkar.dairy.domain.model.BackupLocation
 import com.omkar.dairy.domain.model.BackupRecord
 import com.omkar.dairy.domain.model.BackupStatus
 import com.omkar.dairy.domain.model.RemoteBackupItem
+import com.omkar.dairy.domain.model.RestoreHistoryItem
+import com.omkar.dairy.domain.model.RestoreOutcomeStatus
 import com.omkar.dairy.presentation.components.appString
 import com.omkar.dairy.presentation.theme.OmkarColors
 import com.omkar.dairy.utils.DateTimeFormatterUtil
@@ -238,6 +240,14 @@ fun BackupRestoreScreen(
                         },
                         onRestoreItem = viewModel::prepareRestoreFromRemoteItem
                     )
+                }
+
+                // 4. Restore History Log
+                item {
+                    RestoreHistoryCard(
+                        entries = dataState.restoreHistory,
+                        languageCode = languageCode
+                    )
                     Spacer(modifier = Modifier.height(12.dp))
                 }
             }
@@ -411,6 +421,99 @@ private fun RemoteSourceCard(
                                 Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(appString(R.string.p8_action_restore))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RestoreHistoryCard(
+    entries: List<RestoreHistoryItem>,
+    languageCode: String
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, OmkarColors.DividerStroke),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("restore_history_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = appString(R.string.p15_restore_history_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = OmkarColors.NavyInk
+            )
+            if (entries.isEmpty()) {
+                Text(
+                    text = appString(R.string.p15_restore_history_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OmkarColors.NavyMuted
+                )
+            } else {
+                entries.take(15).forEach { item ->
+                    val statusColor = when (item.status) {
+                        RestoreOutcomeStatus.SUCCESS -> OmkarColors.SuccessGreen
+                        RestoreOutcomeStatus.REJECTED_TAMPERED,
+                        RestoreOutcomeStatus.FAILED -> OmkarColors.ErrorRed
+                        RestoreOutcomeStatus.CANCELLED -> OmkarColors.WarningAmber
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = OmkarColors.MintSoftBackground,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = item.fileName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = OmkarColors.NavyInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = item.status.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = statusColor
+                                )
+                            }
+                            Text(
+                                text = "${
+                                    DateTimeFormatterUtil.formatTimestamp(item.restoredAtMillis, languageCode)
+                                } • ${locationLabel(item.sourceLocation)} • ${
+                                    appString(R.string.p15_restore_records_count, item.restoredRecordCount)
+                                }",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = OmkarColors.NavyMuted
+                            )
+                            item.errorDetails?.let { err ->
+                                Text(
+                                    text = err,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OmkarColors.ErrorRed,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }

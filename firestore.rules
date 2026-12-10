@@ -38,7 +38,15 @@ service cloud.firestore {
         'ADVANCE_ADJUSTMENT',
         'RECEIPT',
         'DAIRY_PROFILE',
-        'APP_SETTINGS'
+        'APP_SETTINGS',
+        'FEED_PRODUCT',
+        'FEED_STOCK_MOVEMENT',
+        'FEED_PURCHASE',
+        'FEED_ORDER',
+        'FEED_PAYMENT',
+        'DAIRY_EXPENSE',
+        'DAIRY_INCOME',
+        'SECURITY_EVENT'
       ];
     }
 
@@ -63,7 +71,7 @@ service cloud.firestore {
     function isValidBackupAccountSettings(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.autoBackupEnabled is bool &&
-             data.frequency in ['DAILY', 'EVERY_10_DAYS', 'MONTHLY', 'YEARLY', 'MANUAL_ONLY'] &&
+             data.frequency in ['DAILY', 'WEEKLY', 'EVERY_10_DAYS', 'MONTHLY', 'YEARLY', 'MANUAL_ONLY'] &&
              data.driveEnabled is bool &&
              data.firebaseEnabled is bool &&
              data.wifiOnly is bool &&
@@ -129,6 +137,34 @@ service cloud.firestore {
              data.deletedAtMillis is int && data.deletedAtMillis >= 0 &&
              (!('restoredAtMillis' in data) || data.restoredAtMillis == null || (data.restoredAtMillis is int && data.restoredAtMillis >= 0)) &&
              (!('permanentlyDeletedAtMillis' in data) || data.permanentlyDeletedAtMillis == null || (data.permanentlyDeletedAtMillis is int && data.permanentlyDeletedAtMillis >= 0)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSecurityEventDoc(data, userId, eventId) {
+      return data.userId is string && data.userId == userId &&
+             data.eventId is string && data.eventId == eventId &&
+             data.role in ['ADMIN', 'OWNER', 'CUSTOMER', 'SYSTEM'] &&
+             data.eventType in [
+               'LOGIN_SUCCESS', 'LOGIN_FAILED', 'ACCOUNT_LOCKED',
+               'OTP_REQUESTED', 'OTP_VERIFIED', 'PASSWORD_CHANGED',
+               'SESSION_CREATED', 'SESSION_LOGOUT', 'SESSION_REVOKED',
+               'ALL_OTHER_SESSIONS_REVOKED', 'SUSPICIOUS_LOGIN_DETECTED',
+               'UNAUTHORIZED_ACCESS_BLOCKED', 'BACKUP_CREATED', 'BACKUP_RESTORED'
+             ] &&
+             data.severity in ['INFO', 'WARN', 'CRITICAL'] &&
+             data.dairyId is int && data.dairyId >= 0 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300 &&
+             data.occurredAt is timestamp && data.occurredAt <= request.time;
+    }
+
+    function isValidCustomerPortalSummaryDoc(data, dairyId, customerUid) {
+      return data.dairyId is string && data.dairyId == dairyId &&
+             data.customerUid is string && data.customerUid == customerUid &&
+             data.ownerUid is string && isValidId(data.ownerUid) &&
+             data.customerCode is string && data.customerCode.size() >= 1 && data.customerCode.size() <= 40 &&
+             data.totalMilkLiters is number && data.totalMilkLiters >= 0 &&
+             data.outstandingBalance is number &&
+             data.feedOutstanding is number && data.feedOutstanding >= 0 &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -319,6 +355,74 @@ service cloud.firestore {
                          'status', 'restoredAtMillis', 'permanentlyDeletedAtMillis', 'updatedAt'
                        ]);
 
+      allow delete: if false;
+    }
+
+    // Phase 15: Immutable per-owner security telemetry & audit events (strictly zero credentials)
+    match /users/{userId}/security_events/{eventId} {
+      allow get: if isOwner(userId) && isValidId(eventId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(eventId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'eventId', 'role', 'eventType',
+                         'severity', 'dairyId', 'summary', 'occurredAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'eventId', 'role', 'eventType',
+                         'severity', 'dairyId', 'summary', 'occurredAt'
+                       ]) &&
+                       isValidSecurityEventDoc(incoming(), userId, eventId);
+
+      allow update, delete: if false;
+    }
+
+    // Phase 15: Tenant-isolated customer portal read summary (written by owner, read by owner or owning customer)
+    match /dairies/{dairyId}/customer_portal/{customerUid} {
+      allow get: if isSignedIn() &&
+                    isValidId(dairyId) &&
+                    isValidId(customerUid) &&
+                    (request.auth.uid == customerUid || request.auth.uid == existing().ownerUid);
+      allow list: if isSignedIn() &&
+                     isValidId(dairyId) &&
+                     resource.data.ownerUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(dairyId) &&
+                       isValidId(customerUid) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'dairyId', 'customerUid', 'ownerUid', 'customerCode',
+                         'totalMilkLiters', 'outstandingBalance', 'feedOutstanding', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'dairyId', 'customerUid', 'ownerUid', 'customerCode',
+                         'totalMilkLiters', 'outstandingBalance', 'feedOutstanding', 'updatedAt'
+                       ]) &&
+                       isValidCustomerPortalSummaryDoc(incoming(), dairyId, customerUid);
+
+      allow update: if isSignedIn() &&
+                       isValidId(dairyId) &&
+                       isValidId(customerUid) &&
+                       existing().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().dairyId == existing().dairyId &&
+                       incoming().customerUid == existing().customerUid &&
+                       isValidCustomerPortalSummaryDoc(incoming(), dairyId, customerUid);
+
+      allow delete: if isSignedIn() && existing().ownerUid == request.auth.uid;
+    }
+
+    // Phase 15: Admin profile doc strictly self-scoped, never publicly listable
+    match /admins/{adminUid} {
+      allow get: if isOwner(adminUid) && isValidId(adminUid);
+      allow list: if false;
+      allow create, update: if isOwner(adminUid) &&
+                               isValidId(adminUid) &&
+                               incoming().adminUid == adminUid &&
+                               incoming().role == 'ADMIN' &&
+                               incoming().keys().hasOnly(['adminUid', 'role', 'updatedAt']);
       allow delete: if false;
     }
   }

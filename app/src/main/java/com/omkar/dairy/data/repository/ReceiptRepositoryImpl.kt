@@ -10,6 +10,7 @@ import com.omkar.dairy.data.entity.LedgerAuditEntity
 import com.omkar.dairy.data.entity.ReceiptEntity
 import com.omkar.dairy.data.entity.ReceiptSequenceEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
+import com.omkar.dairy.data.receipt.FeedPdfGenerator
 import com.omkar.dairy.data.receipt.PdfGenerator
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
@@ -61,6 +62,7 @@ class ReceiptRepositoryImpl(
 
     private val appContext = context.applicationContext
     private val pdfGenerator by lazy { PdfGenerator(appContext) }
+    private val feedPdfGenerator by lazy { FeedPdfGenerator(appContext) }
 
     private val receiptDao = database.receiptDao()
     private val sequenceDao = database.receiptSequenceDao()
@@ -68,6 +70,8 @@ class ReceiptRepositoryImpl(
     private val collectionDao = database.milkCollectionDao()
     private val ledgerDao = database.customerLedgerDao()
     private val advanceDao = database.customerAdvanceDao()
+    private val feedDao = database.animalFeedDao()
+    private val legacyFeedDao = database.animalFeedSaleDao()
     private val dairyProfileDao = database.dairyProfileDao()
     private val ownerDao = database.ownerDao()
     private val auditDao = database.ledgerAuditDao()
@@ -1165,6 +1169,240 @@ class ReceiptRepositoryImpl(
             ReceiptType.MONTHLY_STATEMENT -> {
                 regenerateExistingMonthlyReceipt(existing, language)
             }
+
+            ReceiptType.ANIMAL_FEED_SALE -> {
+                val srcId = existing.sourceTransactionId
+                    ?: return@withContext ReceiptResult.Failure(ReceiptError.RECEIPT_NOT_FOUND)
+                generateFeedSaleReceipt(srcId, language)
+            }
+
+            ReceiptType.ANIMAL_FEED_PAYMENT -> {
+                val srcId = existing.sourceTransactionId
+                    ?: return@withContext ReceiptResult.Failure(ReceiptError.PAYMENT_NOT_FOUND)
+                generateFeedPaymentReceipt(srcId, language)
+            }
+        }
+    }
+
+    override suspend fun generateFeedSaleReceipt(
+        orderId: Long,
+        language: AppLanguage
+    ): ReceiptResult<ReceiptRecord> = withContext(Dispatchers.IO) {
+        try {
+            val result = database.withTransaction {
+                val orderEntity = feedDao.getOrderById(orderId)
+                    ?: return@withTransaction ReceiptResult.Failure(ReceiptError.RECEIPT_NOT_FOUND)
+                val orderItems = feedDao.getOrderItems(orderId).map { it.toDomain() }
+                val order = orderEntity.toDomain(orderItems)
+                val custEntity = customerDao.getCustomerById(order.customerId)
+                    ?: return@withTransaction ReceiptResult.Failure(ReceiptError.CUSTOMER_NOT_FOUND)
+                val customer = custEntity.toLedgerCustomerDomain()
+                val dairyProfile = dairyProfileDao.getDairyProfileByOwnerId(order.ownerId)?.toDomain()
+                    ?: dairyProfileDao.getDairyProfile()?.toDomain()
+                val now = System.currentTimeMillis()
+
+                val existing = receiptDao.findBySource(ReceiptType.ANIMAL_FEED_SALE.name, orderId)
+                val receiptNumber = existing?.receiptNumber ?: allocateNextReceiptNumberLocked(ReceiptType.ANIMAL_FEED_SALE, now)
+                val fileName = existing?.fileName ?: PdfGenerator.buildSafeFileName(
+                    prefix = "FeedSaleReceipt",
+                    customerCode = customer.customerCode,
+                    dateToken = "${order.saleDate}_${receiptNumber}"
+                )
+                val targetFile = PdfGenerator.resolveReceiptFile(appContext, fileName)
+
+                val generated = feedPdfGenerator.generateFeedSaleReceiptPdf(
+                    file = targetFile,
+                    receiptNumber = receiptNumber,
+                    dairyProfile = dairyProfile,
+                    customer = customer,
+                    order = order,
+                    language = language
+                )
+                if (!generated || !targetFile.exists() || targetFile.length() <= 0L) {
+                    runCatching { targetFile.delete() }
+                    return@withTransaction ReceiptResult.Failure(ReceiptError.PDF_GENERATION_FAILED)
+                }
+
+                val savedEntity = if (existing == null) {
+                    persistReceiptNumberSequenceLocked(ReceiptType.ANIMAL_FEED_SALE, receiptNumber, now)
+                    val newEntity = ReceiptEntity(
+                        receiptNumber = receiptNumber,
+                        receiptType = ReceiptType.ANIMAL_FEED_SALE.name,
+                        customerId = customer.customerId,
+                        sourceTransactionId = orderId,
+                        periodStartDate = order.saleDate,
+                        periodEndDate = order.saleDate,
+                        amountText = order.totalAmount.toPlainString(),
+                        rateStatusSnapshot = order.settlementMode.name,
+                        generatedAt = now,
+                        fileName = fileName,
+                        fileUri = targetFile.absolutePath,
+                        status = ReceiptStatus.GENERATED.name,
+                        recordVersion = 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = SyncQueueEnqueuer.newSyncUuid("RCPT")
+                    )
+                    val id = receiptDao.insert(newEntity)
+                    val saved = newEntity.copy(receiptId = id)
+                    SyncQueueEnqueuer.enqueueReceipt(database, saved, "CREATE", now)
+                    saved
+                } else {
+                    val updated = existing.copy(
+                        amountText = order.totalAmount.toPlainString(),
+                        rateStatusSnapshot = order.settlementMode.name,
+                        generatedAt = now,
+                        fileUri = targetFile.absolutePath,
+                        status = ReceiptStatus.REGENERATED.name,
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = existing.syncUuid.ifBlank { "RCPT_${existing.receiptId}" }
+                    )
+                    receiptDao.update(updated)
+                    SyncQueueEnqueuer.enqueueReceipt(database, updated, "UPDATE", now)
+                    updated
+                }
+
+                val action = if (existing == null) "PDF_GENERATED" else "RECEIPT_REGENERATED"
+                logAuditLocked(
+                    customerId = customer.customerId,
+                    customerCode = customer.customerCode,
+                    receiptId = savedEntity.receiptId,
+                    receiptNumber = receiptNumber,
+                    action = action,
+                    oldValue = existing?.receiptNumber,
+                    newValue = "$receiptNumber (${ReceiptType.ANIMAL_FEED_SALE.name}) -> $fileName",
+                    remarks = "Feed Order ${order.orderNumber} ₹${order.totalAmount.toPlainString()}",
+                    now = now
+                )
+                ReceiptResult.Success(
+                    savedEntity.toDomain(customer.customerCode, customer.customerName, customer.mobileNumber)
+                )
+            }
+            if (result is ReceiptResult.Success) {
+                SyncScheduler.enqueueImmediateSync(appContext)
+            }
+            result
+        } catch (_: Throwable) {
+            ReceiptResult.Failure(ReceiptError.DATABASE_ERROR)
+        }
+    }
+
+    override suspend fun generateFeedPaymentReceipt(
+        paymentId: Long,
+        language: AppLanguage
+    ): ReceiptResult<ReceiptRecord> = withContext(Dispatchers.IO) {
+        try {
+            val result = database.withTransaction {
+                val paymentEntity = feedDao.getPaymentById(paymentId)
+                    ?: return@withTransaction ReceiptResult.Failure(ReceiptError.PAYMENT_NOT_FOUND)
+                val payment = paymentEntity.toDomain()
+                val custEntity = customerDao.getCustomerById(payment.customerId)
+                    ?: return@withTransaction ReceiptResult.Failure(ReceiptError.CUSTOMER_NOT_FOUND)
+                val customer = custEntity.toLedgerCustomerDomain()
+                val dairyProfile = dairyProfileDao.getDairyProfileByOwnerId(payment.ownerId)?.toDomain()
+                    ?: dairyProfileDao.getDairyProfile()?.toDomain()
+
+                val allOrders = feedDao.getOrdersSnapshot(payment.ownerId, payment.dairyId)
+                    .filter { it.customerId == customer.customerId }
+                    .map { it.toDomain(feedDao.getOrderItems(it.orderId).map { item -> item.toDomain() }) }
+                val allPayments = feedDao.getPaymentsSnapshot(payment.ownerId, payment.dairyId)
+                    .filter { it.customerId == customer.customerId }
+                    .map { it.toDomain() }
+                val legacySales = legacyFeedDao.observeAllActive().first()
+                    .filter { it.customerId == customer.customerId }
+                    .map { it.toLegacyFeedDomain() }
+                val custSummary = com.omkar.dairy.domain.usecase.AnimalFeedValidation.computeCustomerSummaries(
+                    customers = listOf(customer),
+                    orders = allOrders,
+                    payments = allPayments,
+                    legacySales = legacySales
+                ).first()
+
+                val now = System.currentTimeMillis()
+                val existing = receiptDao.findBySource(ReceiptType.ANIMAL_FEED_PAYMENT.name, paymentId)
+                val receiptNumber = existing?.receiptNumber ?: allocateNextReceiptNumberLocked(ReceiptType.ANIMAL_FEED_PAYMENT, now)
+                val fileName = existing?.fileName ?: PdfGenerator.buildSafeFileName(
+                    prefix = "FeedPaymentReceipt",
+                    customerCode = customer.customerCode,
+                    dateToken = "${payment.paymentDate}_${receiptNumber}"
+                )
+                val targetFile = PdfGenerator.resolveReceiptFile(appContext, fileName)
+
+                val generated = feedPdfGenerator.generateFeedPaymentReceiptPdf(
+                    file = targetFile,
+                    receiptNumber = receiptNumber,
+                    dairyProfile = dairyProfile,
+                    customer = customer,
+                    payment = payment,
+                    remainingDueAfterPayment = custSummary.outstandingDueAmount,
+                    language = language
+                )
+                if (!generated || !targetFile.exists() || targetFile.length() <= 0L) {
+                    runCatching { targetFile.delete() }
+                    return@withTransaction ReceiptResult.Failure(ReceiptError.PDF_GENERATION_FAILED)
+                }
+
+                val savedEntity = if (existing == null) {
+                    persistReceiptNumberSequenceLocked(ReceiptType.ANIMAL_FEED_PAYMENT, receiptNumber, now)
+                    val newEntity = ReceiptEntity(
+                        receiptNumber = receiptNumber,
+                        receiptType = ReceiptType.ANIMAL_FEED_PAYMENT.name,
+                        customerId = customer.customerId,
+                        sourceTransactionId = paymentId,
+                        periodStartDate = payment.paymentDate,
+                        periodEndDate = payment.paymentDate,
+                        amountText = payment.amount.toPlainString(),
+                        rateStatusSnapshot = payment.status.name,
+                        generatedAt = now,
+                        fileName = fileName,
+                        fileUri = targetFile.absolutePath,
+                        status = ReceiptStatus.GENERATED.name,
+                        recordVersion = 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = SyncQueueEnqueuer.newSyncUuid("RCPT")
+                    )
+                    val id = receiptDao.insert(newEntity)
+                    val saved = newEntity.copy(receiptId = id)
+                    SyncQueueEnqueuer.enqueueReceipt(database, saved, "CREATE", now)
+                    saved
+                } else {
+                    val updated = existing.copy(
+                        amountText = payment.amount.toPlainString(),
+                        rateStatusSnapshot = payment.status.name,
+                        generatedAt = now,
+                        fileUri = targetFile.absolutePath,
+                        status = ReceiptStatus.REGENERATED.name,
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = existing.syncUuid.ifBlank { "RCPT_${existing.receiptId}" }
+                    )
+                    receiptDao.update(updated)
+                    SyncQueueEnqueuer.enqueueReceipt(database, updated, "UPDATE", now)
+                    updated
+                }
+
+                val action = if (existing == null) "PDF_GENERATED" else "RECEIPT_REGENERATED"
+                logAuditLocked(
+                    customerId = customer.customerId,
+                    customerCode = customer.customerCode,
+                    receiptId = savedEntity.receiptId,
+                    receiptNumber = receiptNumber,
+                    action = action,
+                    oldValue = existing?.receiptNumber,
+                    newValue = "$receiptNumber (${ReceiptType.ANIMAL_FEED_PAYMENT.name}) -> $fileName",
+                    remarks = "Feed Payment ${payment.paymentNumber} ₹${payment.amount.toPlainString()}",
+                    now = now
+                )
+                ReceiptResult.Success(
+                    savedEntity.toDomain(customer.customerCode, customer.customerName, customer.mobileNumber)
+                )
+            }
+            if (result is ReceiptResult.Success) {
+                SyncScheduler.enqueueImmediateSync(appContext)
+            }
+            result
+        } catch (_: Throwable) {
+            ReceiptResult.Failure(ReceiptError.DATABASE_ERROR)
         }
     }
 
@@ -1605,10 +1843,76 @@ class ReceiptRepositoryImpl(
                     )
                 }
             }
+
+            ReceiptType.ANIMAL_FEED_SALE -> entity.sourceTransactionId?.let {
+                buildShareDraftForFeedSale(it, channel)
+            }
+
+            ReceiptType.ANIMAL_FEED_PAYMENT -> entity.sourceTransactionId?.let {
+                buildShareDraftForFeedPayment(it, channel)
+            }
         }
         draft?.copy(
             sourceReceiptId = entity.receiptId,
             pdfFileUri = validUri ?: draft.pdfFileUri
+        )
+    }
+
+    override suspend fun buildShareDraftForFeedSale(
+        orderId: Long,
+        channel: ShareChannel
+    ): ShareMessageDraft? = withContext(Dispatchers.IO) {
+        val orderEntity = feedDao.getOrderById(orderId) ?: return@withContext null
+        val order = orderEntity.toDomain(feedDao.getOrderItems(orderId).map { it.toDomain() })
+        val cust = customerDao.getCustomerById(order.customerId)?.toLedgerCustomerDomain() ?: return@withContext null
+        val dairy = dairyProfileDao.getDairyProfileByOwnerId(order.ownerId)?.toDomain()
+            ?: dairyProfileDao.getDairyProfile()?.toDomain()
+        val receipt = receiptDao.findBySource(ReceiptType.ANIMAL_FEED_SALE.name, orderId)
+        val validUri = receipt?.fileUri?.takeIf { File(it).exists() }
+        MessageTemplateProvider.buildFeedSaleDraft(
+            dairyProfile = dairy,
+            customer = cust,
+            order = order,
+            channel = channel,
+            receiptId = receipt?.receiptId,
+            pdfFileUri = validUri
+        )
+    }
+
+    override suspend fun buildShareDraftForFeedPayment(
+        paymentId: Long,
+        channel: ShareChannel
+    ): ShareMessageDraft? = withContext(Dispatchers.IO) {
+        val paymentEntity = feedDao.getPaymentById(paymentId) ?: return@withContext null
+        val payment = paymentEntity.toDomain()
+        val cust = customerDao.getCustomerById(payment.customerId)?.toLedgerCustomerDomain() ?: return@withContext null
+        val dairy = dairyProfileDao.getDairyProfileByOwnerId(payment.ownerId)?.toDomain()
+            ?: dairyProfileDao.getDairyProfile()?.toDomain()
+        val allOrders = feedDao.getOrdersSnapshot(payment.ownerId, payment.dairyId)
+            .filter { it.customerId == cust.customerId }
+            .map { it.toDomain(feedDao.getOrderItems(it.orderId).map { item -> item.toDomain() }) }
+        val allPayments = feedDao.getPaymentsSnapshot(payment.ownerId, payment.dairyId)
+            .filter { it.customerId == cust.customerId }
+            .map { it.toDomain() }
+        val legacySales = legacyFeedDao.observeAllActive().first()
+            .filter { it.customerId == cust.customerId }
+            .map { it.toLegacyFeedDomain() }
+        val custSummary = com.omkar.dairy.domain.usecase.AnimalFeedValidation.computeCustomerSummaries(
+            customers = listOf(cust),
+            orders = allOrders,
+            payments = allPayments,
+            legacySales = legacySales
+        ).first()
+        val receipt = receiptDao.findBySource(ReceiptType.ANIMAL_FEED_PAYMENT.name, paymentId)
+        val validUri = receipt?.fileUri?.takeIf { File(it).exists() }
+        MessageTemplateProvider.buildFeedPaymentDraft(
+            dairyProfile = dairy,
+            customer = cust,
+            payment = payment,
+            remainingDueAfterPayment = custSummary.outstandingDueAmount,
+            channel = channel,
+            receiptId = receipt?.receiptId,
+            pdfFileUri = validUri
         )
     }
 
@@ -1618,6 +1922,8 @@ class ReceiptRepositoryImpl(
         ReceiptType.ADVANCE -> "OMK-ADV"
         ReceiptType.CUSTOMER_LEDGER_STATEMENT -> "OMK-STMT"
         ReceiptType.MONTHLY_STATEMENT -> "OMK-MTH"
+        ReceiptType.ANIMAL_FEED_SALE -> "OMK-FEED"
+        ReceiptType.ANIMAL_FEED_PAYMENT -> "OMK-FPAY"
     }
 
     private suspend fun allocateNextReceiptNumberLocked(type: ReceiptType, nowMillis: Long): String {

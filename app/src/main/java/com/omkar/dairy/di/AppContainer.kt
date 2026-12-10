@@ -17,6 +17,7 @@ import com.omkar.dairy.data.repository.BackupRepositoryImpl
 import com.omkar.dairy.data.repository.CustomerAuthRepositoryImpl
 import com.omkar.dairy.data.repository.CustomerLedgerRepositoryImpl
 import com.omkar.dairy.data.repository.CustomerRepositoryImpl
+import com.omkar.dairy.data.repository.DairyFinanceRepositoryImpl
 import com.omkar.dairy.data.repository.DairyProfileRepositoryImpl
 import com.omkar.dairy.data.repository.DashboardRepositoryImpl
 import com.omkar.dairy.data.repository.MilkCollectionRepositoryImpl
@@ -27,6 +28,7 @@ import com.omkar.dairy.data.repository.RateRepositoryImpl
 import com.omkar.dairy.data.repository.ReceiptRepositoryImpl
 import com.omkar.dairy.data.repository.RecycleBinRepositoryImpl
 import com.omkar.dairy.data.repository.ReportRepositoryImpl
+import com.omkar.dairy.data.repository.SecurityRepositoryImpl
 import com.omkar.dairy.data.repository.SettingsRepositoryImpl
 import com.omkar.dairy.data.repository.SyncRepositoryImpl
 import com.omkar.dairy.data.sync.ConflictResolutionService
@@ -41,6 +43,7 @@ import com.omkar.dairy.domain.repository.BackupRepository
 import com.omkar.dairy.domain.repository.CustomerAuthRepository
 import com.omkar.dairy.domain.repository.CustomerLedgerRepository
 import com.omkar.dairy.domain.repository.CustomerRepository
+import com.omkar.dairy.domain.repository.DairyFinanceRepository
 import com.omkar.dairy.domain.repository.DairyProfileRepository
 import com.omkar.dairy.domain.repository.DashboardRepository
 import com.omkar.dairy.domain.repository.MilkCollectionRepository
@@ -51,6 +54,7 @@ import com.omkar.dairy.domain.repository.RateRepository
 import com.omkar.dairy.domain.repository.ReceiptRepository
 import com.omkar.dairy.domain.repository.RecycleBinRepository
 import com.omkar.dairy.domain.repository.ReportRepository
+import com.omkar.dairy.domain.repository.SecurityRepository
 import com.omkar.dairy.domain.repository.SettingsRepository
 import com.omkar.dairy.domain.repository.SyncRepository
 import com.omkar.dairy.utils.ConnectivityMonitor
@@ -132,7 +136,12 @@ class AppContainer(context: Context) {
     }
 
     val reportRepository: ReportRepository by lazy {
-        ReportRepositoryImpl(appContext, database)
+        ReportRepositoryImpl(
+            context = appContext,
+            database = database,
+            sessionPreferences = sessionPreferences,
+            dairyFinanceRepository = dairyFinanceRepository
+        )
     }
 
     val connectivityMonitor: ConnectivityMonitor by lazy {
@@ -163,7 +172,8 @@ class AppContainer(context: Context) {
             localBackupService = localBackupService,
             googleDriveBackupService = googleDriveBackupService,
             firebaseBackupService = firebaseBackupService,
-            connectivityMonitor = connectivityMonitor
+            connectivityMonitor = connectivityMonitor,
+            sessionPreferences = sessionPreferences
         )
     }
 
@@ -204,7 +214,7 @@ class AppContainer(context: Context) {
     }
 
     val operationsRepository: OperationsRepository by lazy {
-        OperationsRepositoryImpl(database, appContext)
+        OperationsRepositoryImpl(database, appContext, sessionPreferences)
     }
 
     val animalFeedRepository: AnimalFeedRepository by lazy {
@@ -213,6 +223,23 @@ class AppContainer(context: Context) {
             sessionPreferences = sessionPreferences,
             receiptRepository = receiptRepository,
             context = appContext
+        )
+    }
+
+    val dairyFinanceRepository: DairyFinanceRepository by lazy {
+        DairyFinanceRepositoryImpl(
+            database = database,
+            sessionPreferences = sessionPreferences,
+            context = appContext
+        )
+    }
+
+    val securityRepository: SecurityRepository by lazy {
+        SecurityRepositoryImpl(
+            database = database,
+            sessionPreferences = sessionPreferences,
+            backupPreferences = backupPreferences,
+            firebaseBackupService = firebaseBackupService
         )
     }
 }

@@ -1301,6 +1301,7 @@ class PdfGenerator(private val context: Context) {
         PaymentMode.PAYTM -> "Paytm"
         PaymentMode.UPI -> "UPI"
         PaymentMode.BANK_TRANSFER -> if (isMr) "बँक ट्रान्सफर" else "Bank Transfer"
+        PaymentMode.CHEQUE -> if (isMr) "चेक" else "Cheque"
         PaymentMode.OTHER -> if (isMr) "इतर" else "Other"
         null -> "-"
     }

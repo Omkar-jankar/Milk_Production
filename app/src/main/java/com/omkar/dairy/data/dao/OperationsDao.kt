@@ -33,6 +33,15 @@ interface MilkSaleDao {
     @Query("SELECT * FROM milk_sales WHERE isDeleted = 0 ORDER BY saleDate DESC, createdAt DESC, saleId DESC")
     fun observeAllActive(): Flow<List<MilkSaleEntity>>
 
+    @Query("SELECT * FROM milk_sales WHERE isDeleted = 0 AND dairyId = :dairyId ORDER BY saleDate DESC, createdAt DESC, saleId DESC")
+    fun observeActiveForDairy(dairyId: Long): Flow<List<MilkSaleEntity>>
+
+    @Query("SELECT * FROM milk_sales WHERE isDeleted = 0 AND dairyId = :dairyId AND saleDate >= :startDate AND saleDate <= :endDate ORDER BY saleDate DESC, saleId DESC")
+    suspend fun getActiveInRangeForDairy(dairyId: Long, startDate: String, endDate: String): List<MilkSaleEntity>
+
+    @Query("SELECT * FROM milk_sales WHERE isDeleted = 0 AND saleDate >= :startDate AND saleDate <= :endDate ORDER BY saleDate DESC, saleId DESC")
+    suspend fun getAllActiveInRange(startDate: String, endDate: String): List<MilkSaleEntity>
+
     @Query("SELECT * FROM milk_sales WHERE saleId = :saleId LIMIT 1")
     suspend fun getById(saleId: Long): MilkSaleEntity?
 
@@ -54,11 +63,32 @@ interface DairyExpenseDao {
     @Query("SELECT * FROM dairy_expenses WHERE isDeleted = 0 ORDER BY expenseDate DESC, createdAt DESC, expenseId DESC")
     fun observeAllActive(): Flow<List<DairyExpenseEntity>>
 
+    @Query("SELECT * FROM dairy_expenses WHERE isDeleted = 0 AND dairyId = :dairyId ORDER BY expenseDate DESC, createdAt DESC, expenseId DESC")
+    fun observeActiveForDairy(dairyId: Long): Flow<List<DairyExpenseEntity>>
+
+    @Query("SELECT * FROM dairy_expenses WHERE isDeleted = 1 AND dairyId = :dairyId ORDER BY deletedAt DESC, updatedAt DESC, expenseId DESC")
+    fun observeDeletedForDairy(dairyId: Long): Flow<List<DairyExpenseEntity>>
+
+    @Query("SELECT * FROM dairy_expenses WHERE isDeleted = 1 ORDER BY deletedAt DESC, updatedAt DESC, expenseId DESC")
+    fun observeAllDeleted(): Flow<List<DairyExpenseEntity>>
+
     @Query("SELECT * FROM dairy_expenses WHERE expenseId = :expenseId LIMIT 1")
     suspend fun getById(expenseId: Long): DairyExpenseEntity?
 
+    @Query("SELECT * FROM dairy_expenses WHERE dairyId = :dairyId ORDER BY expenseDate DESC, createdAt DESC, expenseId DESC")
+    suspend fun getAllForDairyIncludingDeleted(dairyId: Long): List<DairyExpenseEntity>
+
+    @Query("SELECT * FROM dairy_expenses ORDER BY expenseDate DESC, createdAt DESC, expenseId DESC")
+    suspend fun getAllCrossDairyIncludingDeleted(): List<DairyExpenseEntity>
+
+    @Query("SELECT * FROM dairy_expenses WHERE dairyId = :dairyId AND isDeleted = 0 AND duplicateGuardKey = :guardKey AND createdAt >= :sinceMillis LIMIT 1")
+    suspend fun findRecentDuplicate(dairyId: Long, guardKey: String, sinceMillis: Long): DairyExpenseEntity?
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: DairyExpenseEntity): Long
+
+    @Update
+    suspend fun update(entity: DairyExpenseEntity)
 
     @Query("UPDATE dairy_expenses SET isDeleted = 1, updatedAt = :updatedAt WHERE expenseId = :expenseId")
     suspend fun softDelete(expenseId: Long, updatedAt: Long)

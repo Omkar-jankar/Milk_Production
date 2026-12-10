@@ -97,6 +97,7 @@ fun backupTypeLabel(type: BackupType): String = when (type) {
 @Composable
 fun frequencyLabel(frequency: BackupFrequency): String = when (frequency) {
     BackupFrequency.DAILY -> appString(R.string.p8_freq_daily)
+    BackupFrequency.WEEKLY -> appString(R.string.p15_backup_freq_weekly)
     BackupFrequency.EVERY_10_DAYS -> appString(R.string.p8_freq_10_days)
     BackupFrequency.MONTHLY -> appString(R.string.p8_freq_monthly)
     BackupFrequency.YEARLY -> appString(R.string.p8_freq_yearly)

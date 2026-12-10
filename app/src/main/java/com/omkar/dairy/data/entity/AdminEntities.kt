@@ -28,6 +28,8 @@ data class AdminAccountEntity(
     val failedAttempts: Int = 0,
     val lockedUntilMillis: Long? = null,
     val lastLoginAt: Long? = null,
+    @ColumnInfo(defaultValue = "1")
+    val sessionVersion: Long = 1L,
     val createdAt: Long,
     val updatedAt: Long
 )

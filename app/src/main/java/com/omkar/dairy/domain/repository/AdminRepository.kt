@@ -61,4 +61,9 @@ interface AdminRepository {
         ownerId: Long,
         reason: String
     ): DomainResult<Unit>
+
+    suspend fun changeAdminPassword(
+        currentPassword: String,
+        newPassword: String
+    ): DomainResult<Unit>
 }

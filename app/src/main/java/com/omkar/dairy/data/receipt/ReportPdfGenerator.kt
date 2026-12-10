@@ -17,8 +17,13 @@ import com.omkar.dairy.domain.model.AppLanguage
 import com.omkar.dairy.domain.model.CollectionSession
 import com.omkar.dairy.domain.model.CustomerWiseReportData
 import com.omkar.dairy.domain.model.DailyMilkReportData
+import com.omkar.dairy.domain.model.DairyPerformanceReportData
 import com.omkar.dairy.domain.model.DairyProfile
+import com.omkar.dairy.domain.model.FatSnfAnalysisReportData
+import com.omkar.dairy.domain.model.FeedCustomerLedgerReportData
+import com.omkar.dairy.domain.model.FeedSalesStockReportData
 import com.omkar.dairy.domain.model.FinancialSummaryReportData
+import com.omkar.dairy.domain.model.PeriodComparisonReportData
 import com.omkar.dairy.domain.model.LedgerTransactionType
 import com.omkar.dairy.domain.model.MilkCollection
 import com.omkar.dairy.domain.model.MilkType
@@ -324,6 +329,288 @@ class ReportPdfGenerator(private val context: Context) {
         }
         }
     }
+
+    fun generateFatSnfReportPdf(
+        file: File,
+        dairyProfile: DairyProfile?,
+        report: FatSnfAnalysisReportData,
+        language: AppLanguage,
+        generatedAtMillis: Long = System.currentTimeMillis()
+    ): Pair<Boolean, Int> {
+        val isMr = language == AppLanguage.MARATHI
+        val title = if (isMr) "Fat आणि SNF गुणवत्ता विश्लेषण अहवाल" else "FAT & SNF QUALITY ANALYSIS"
+        val range = "${DateTimeFormatterUtil.formatIndianDate(report.startDate)} - ${DateTimeFormatterUtil.formatIndianDate(report.endDate)}"
+        return generatePagedReport(file, dairyProfile, title, range, generatedAtMillis, language) { b ->
+            b.y = drawKeyValueGrid(
+                b.canvas, b.y,
+                if (isMr) "एकूण गुणवत्ता सारांश" else "Quality Summary",
+                listOf(
+                    (if (isMr) "एकूण नोंदी / लिटर" else "Entries / Liters") to "${report.totalRecords} (${litersStr(report.totalLiters)})",
+                    (if (isMr) "सरासरी Fat / SNF" else "Overall Avg Fat / SNF") to "${dec2(report.overallAvgFat)} / ${dec2(report.overallAvgSnf)}",
+                    (if (isMr) "गाय Fat / SNF" else "Cow Avg Fat / SNF") to "${dec2(report.cowAvgFat)} / ${dec2(report.cowAvgSnf)}",
+                    (if (isMr) "म्हैस Fat / SNF" else "Buffalo Avg Fat / SNF") to "${dec2(report.buffaloAvgFat)} / ${dec2(report.buffaloAvgSnf)}",
+                    (if (isMr) "किमान-कमाल Fat" else "Min-Max Fat") to "${dec2(report.minFat)} - ${dec2(report.maxFat)}",
+                    (if (isMr) "किमान-कमाल SNF" else "Min-Max SNF") to "${dec2(report.minSnf)} - ${dec2(report.maxSnf)}"
+                )
+            ) + 12f
+
+            val cols = listOf(
+                ColumnSpec(if (isMr) "ग्राहक" else "Customer", 0.34f),
+                ColumnSpec(if (isMr) "नोंदी" else "Count", 0.10f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "लिटर" else "Liters", 0.15f, Paint.Align.RIGHT),
+                ColumnSpec("Fat", 0.11f, Paint.Align.RIGHT),
+                ColumnSpec("SNF", 0.11f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "रक्कम" else "Amount", 0.19f, Paint.Align.RIGHT)
+            )
+            val drawHeader: () -> Unit = { b.y = drawTableHeader(b.canvas, b.y, cols) }
+            b.ensureSpace(60f)
+            b.y = drawSectionTitle(b.canvas, b.y, if (isMr) "ग्राहकनिहाय गुणवत्ता" else "Customer Quality Breakdown")
+            drawHeader()
+            if (report.customerRows.isEmpty()) {
+                b.y = drawEmptyTableRow(b.canvas, b.y, if (isMr) "नोंदी आढळल्या नाहीत." else "No records found.")
+            } else {
+                report.customerRows.forEachIndexed { idx, row ->
+                    b.ensureSpace(22f, drawHeader)
+                    b.y = drawTableRow(
+                        b.canvas, b.y, cols,
+                        listOf(
+                            "${row.customerName} (${row.customerCode})",
+                            "${row.collectionCount}",
+                            dec2(row.totalLiters),
+                            dec2(row.avgFat),
+                            dec2(row.avgSnf),
+                            rupeeStr(row.confirmedAmount)
+                        ),
+                        idx % 2 == 1
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateFeedSalesStockReportPdf(
+        file: File,
+        dairyProfile: DairyProfile?,
+        report: FeedSalesStockReportData,
+        language: AppLanguage,
+        generatedAtMillis: Long = System.currentTimeMillis()
+    ): Pair<Boolean, Int> {
+        val isMr = language == AppLanguage.MARATHI
+        val title = if (isMr) "पशुखाद्य विक्री आणि साठा अहवाल" else "ANIMAL FEED SALES & STOCK REPORT"
+        val range = "${DateTimeFormatterUtil.formatIndianDate(report.startDate)} - ${DateTimeFormatterUtil.formatIndianDate(report.endDate)}"
+        return generatePagedReport(file, dairyProfile, title, range, generatedAtMillis, language) { b ->
+            b.y = drawKeyValueGrid(
+                b.canvas, b.y,
+                if (isMr) "साठा व विक्री सारांश" else "Stock & Sales Summary",
+                listOf(
+                    (if (isMr) "उत्पादने (सक्रिय)" else "Products (Active)") to "${report.totalProducts} (${report.activeProducts})",
+                    (if (isMr) "कमी साठा उत्पादने" else "Low Stock Products") to "${report.lowStockProductsCount}",
+                    (if (isMr) "एकूण साठा मूल्य" else "Inventory Value") to rupeeStr(report.totalInventoryValue),
+                    (if (isMr) "कालावधीतील विक्री" else "Feed Sales") to rupeeStr(report.totalSalesAmountInRange),
+                    (if (isMr) "रोख / बिल कपात" else "Paid / Bill Deducted") to "${rupeeStr(report.totalPaidAtSaleInRange)} / ${rupeeStr(report.totalBillDeductedInRange)}",
+                    (if (isMr) "ग्राहक बाकी" else "Customer Outstanding") to rupeeStr(report.totalCustomerOutstanding)
+                )
+            ) + 12f
+
+            val cols = listOf(
+                ColumnSpec(if (isMr) "उत्पादन" else "Product", 0.34f),
+                ColumnSpec(if (isMr) "साठा" else "Stock", 0.14f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "विक्री दर" else "Price", 0.16f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "साठा मूल्य" else "Stock Val", 0.18f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "विक्री रक्कम" else "Sold Amt", 0.18f, Paint.Align.RIGHT)
+            )
+            val drawHeader: () -> Unit = { b.y = drawTableHeader(b.canvas, b.y, cols) }
+            b.ensureSpace(60f)
+            b.y = drawSectionTitle(b.canvas, b.y, if (isMr) "उत्पादननिहाय साठा व विक्री" else "Product Stock & Sales")
+            drawHeader()
+            if (report.productRows.isEmpty()) {
+                b.y = drawEmptyTableRow(b.canvas, b.y, if (isMr) "पशुखाद्य उत्पादने नाहीत." else "No feed products found.")
+            } else {
+                report.productRows.forEachIndexed { idx, row ->
+                    b.ensureSpace(22f, drawHeader)
+                    val flag = if (row.isLowStock) " *" else ""
+                    b.y = drawTableRow(
+                        b.canvas, b.y, cols,
+                        listOf(
+                            "${row.productName}$flag",
+                            "${dec2(row.stockQuantity)} ${row.unitLabel}",
+                            rupeeStr(row.sellingPrice),
+                            rupeeStr(row.inventoryValue),
+                            rupeeStr(row.soldAmountInRange)
+                        ),
+                        idx % 2 == 1
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateFeedCustomerLedgerReportPdf(
+        file: File,
+        dairyProfile: DairyProfile?,
+        report: FeedCustomerLedgerReportData,
+        language: AppLanguage,
+        generatedAtMillis: Long = System.currentTimeMillis()
+    ): Pair<Boolean, Int> {
+        val isMr = language == AppLanguage.MARATHI
+        val title = if (isMr) "पशुखाद्य ग्राहक खातेवही अहवाल" else "ANIMAL FEED CUSTOMER LEDGER"
+        val range = "${DateTimeFormatterUtil.formatIndianDate(report.startDate)} - ${DateTimeFormatterUtil.formatIndianDate(report.endDate)}"
+        return generatePagedReport(file, dairyProfile, title, range, generatedAtMillis, language) { b ->
+            b.y = drawKeyValueGrid(
+                b.canvas, b.y,
+                if (isMr) "ग्राहक खाते सारांश" else "Customer Feed Ledger Summary",
+                listOf(
+                    (if (isMr) "एकूण ग्राहक" else "Customers") to "${report.totalCustomersWithFeed}",
+                    (if (isMr) "एकूण विक्री" else "Total Sales") to rupeeStr(report.totalSalesAmount),
+                    (if (isMr) "थेट पेमेंट" else "Direct Paid") to rupeeStr(report.totalDirectPaid),
+                    (if (isMr) "दूध बिलातून कपात" else "Bill Deducted") to rupeeStr(report.totalBillDeducted),
+                    (if (isMr) "एकूण येणे बाकी" else "Total Outstanding") to rupeeStr(report.totalOutstandingDue)
+                )
+            ) + 12f
+
+            val cols = listOf(
+                ColumnSpec(if (isMr) "ग्राहक" else "Customer", 0.34f),
+                ColumnSpec(if (isMr) "खरेदी" else "Purchased", 0.17f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "थेट जमा" else "Paid", 0.16f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "बिल कपात" else "Bill Ded.", 0.16f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "बाकी" else "Due", 0.17f, Paint.Align.RIGHT)
+            )
+            val drawHeader: () -> Unit = { b.y = drawTableHeader(b.canvas, b.y, cols) }
+            b.ensureSpace(60f)
+            b.y = drawSectionTitle(b.canvas, b.y, if (isMr) "ग्राहकनिहाय तपशील" else "Customer Breakdown")
+            drawHeader()
+            if (report.rows.isEmpty()) {
+                b.y = drawEmptyTableRow(b.canvas, b.y, if (isMr) "नोंदी आढळल्या नाहीत." else "No records found.")
+            } else {
+                report.rows.forEachIndexed { idx, row ->
+                    b.ensureSpace(22f, drawHeader)
+                    b.y = drawTableRow(
+                        b.canvas, b.y, cols,
+                        listOf(
+                            "${row.customerName} (${row.customerCode})",
+                            rupeeStr(row.totalFeedPurchased),
+                            rupeeStr(row.totalFeedPaidDirect),
+                            rupeeStr(row.totalFeedBillDeducted),
+                            rupeeStr(row.feedOutstandingDue)
+                        ),
+                        idx % 2 == 1
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateDairyPerformanceReportPdf(
+        file: File,
+        dairyProfile: DairyProfile?,
+        report: DairyPerformanceReportData,
+        language: AppLanguage,
+        generatedAtMillis: Long = System.currentTimeMillis()
+    ): Pair<Boolean, Int> {
+        val isMr = language == AppLanguage.MARATHI
+        val title = if (isMr) "डेअरीनिहाय व्यवसाय कामगिरी अहवाल" else "DAIRY PERFORMANCE REPORT"
+        val range = "${DateTimeFormatterUtil.formatIndianDate(report.startDate)} - ${DateTimeFormatterUtil.formatIndianDate(report.endDate)}"
+        return generatePagedReport(file, dairyProfile, title, range, generatedAtMillis, language) { b ->
+            b.y = drawKeyValueGrid(
+                b.canvas, b.y,
+                if (isMr) "एकत्रित व्यवसाय सारांश" else "Business Overview",
+                listOf(
+                    (if (isMr) "एकूण डेअरी" else "Total Dairies") to "${report.totalDairies}",
+                    (if (isMr) "एकूण संकलित दूध" else "Total Liters") to litersStr(report.totalLiters),
+                    (if (isMr) "एकूण उत्पन्न" else "Total Income") to rupeeStr(report.totalIncome),
+                    (if (isMr) "एकूण खर्च" else "Total Expenses") to rupeeStr(report.totalExpenses),
+                    (if (isMr) "निव्वळ नफा / तोटा" else "Net Profit / Loss") to rupeeStr(report.totalNetProfitOrLoss)
+                )
+            ) + 12f
+
+            val cols = listOf(
+                ColumnSpec(if (isMr) "डेअरी" else "Dairy", 0.30f),
+                ColumnSpec(if (isMr) "ग्राहक" else "Cust", 0.10f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "लिटर" else "Liters", 0.15f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "उत्पन्न" else "Income", 0.15f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "खर्च" else "Expense", 0.15f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "नफा/तोटा" else "Net P&L", 0.15f, Paint.Align.RIGHT)
+            )
+            val drawHeader: () -> Unit = { b.y = drawTableHeader(b.canvas, b.y, cols) }
+            b.ensureSpace(60f)
+            b.y = drawSectionTitle(b.canvas, b.y, if (isMr) "डेअरीनिहाय कामगिरी" else "Dairy Breakdown")
+            drawHeader()
+            if (report.rows.isEmpty()) {
+                b.y = drawEmptyTableRow(b.canvas, b.y, if (isMr) "डेअरी नोंदी नाहीत." else "No dairy records found.")
+            } else {
+                report.rows.forEachIndexed { idx, row ->
+                    b.ensureSpace(22f, drawHeader)
+                    b.y = drawTableRow(
+                        b.canvas, b.y, cols,
+                        listOf(
+                            "${row.dairyName} (${row.dairyCode})",
+                            "${row.customerCount}",
+                            dec2(row.totalLiters),
+                            rupeeStr(row.totalIncome),
+                            rupeeStr(row.totalExpenses),
+                            rupeeStr(row.netProfitOrLoss)
+                        ),
+                        idx % 2 == 1
+                    )
+                }
+            }
+        }
+    }
+
+    fun generatePeriodComparisonReportPdf(
+        file: File,
+        dairyProfile: DairyProfile?,
+        report: PeriodComparisonReportData,
+        language: AppLanguage,
+        generatedAtMillis: Long = System.currentTimeMillis()
+    ): Pair<Boolean, Int> {
+        val isMr = language == AppLanguage.MARATHI
+        val title = if (isMr) "मासिक आणि वार्षिक तुलना अहवाल" else "MONTHLY & YEARLY COMPARISON REPORT"
+        val range = "${report.currentMonth.periodLabel} vs ${report.previousMonth.periodLabel}"
+        return generatePagedReport(file, dairyProfile, title, range, generatedAtMillis, language) { b ->
+            b.y = drawKeyValueGrid(
+                b.canvas, b.y,
+                if (isMr) "बदल टक्केवारी (MoM & YoY)" else "Period Growth Comparison",
+                listOf(
+                    (if (isMr) "मासिक दूध बदल" else "MoM Liters Change") to "${report.momLitersDeltaPct}%",
+                    (if (isMr) "मासिक उत्पन्न बदल" else "MoM Income Change") to "${report.momIncomeDeltaPct}%",
+                    (if (isMr) "मासिक नफा बदल" else "MoM Profit Change") to "${report.momProfitDeltaPct}%",
+                    (if (isMr) "वार्षिक दूध बदल" else "YoY Liters Change") to "${report.yoyLitersDeltaPct}%",
+                    (if (isMr) "वार्षिक उत्पन्न बदल" else "YoY Income Change") to "${report.yoyIncomeDeltaPct}%",
+                    (if (isMr) "वार्षिक नफा बदल" else "YoY Profit Change") to "${report.yoyProfitDeltaPct}%"
+                )
+            ) + 12f
+
+            val cols = listOf(
+                ColumnSpec(if (isMr) "कालावधी" else "Period", 0.28f),
+                ColumnSpec(if (isMr) "लिटर" else "Liters", 0.16f, Paint.Align.RIGHT),
+                ColumnSpec("Fat/SNF", 0.14f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "उत्पन्न" else "Income", 0.14f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "खर्च" else "Expenses", 0.14f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "नफा/तोटा" else "Net P&L", 0.14f, Paint.Align.RIGHT)
+            )
+            val drawHeader: () -> Unit = { b.y = drawTableHeader(b.canvas, b.y, cols) }
+            b.ensureSpace(60f)
+            b.y = drawSectionTitle(b.canvas, b.y, if (isMr) "तुलनात्मक कालावधी" else "Period Comparison")
+            drawHeader()
+            listOf(report.currentMonth, report.previousMonth, report.currentYear, report.previousYear).forEachIndexed { idx, m ->
+                b.ensureSpace(22f, drawHeader)
+                b.y = drawTableRow(
+                    b.canvas, b.y, cols,
+                    listOf(
+                        m.periodLabel,
+                        dec2(m.totalLiters),
+                        "${dec2(m.avgFat)}/${dec2(m.avgSnf)}",
+                        rupeeStr(m.totalIncome),
+                        rupeeStr(m.totalExpenses),
+                        rupeeStr(m.netProfitOrLoss)
+                    ),
+                    idx % 2 == 1
+                )
+            }
+        }
+    }
+
 
     fun generateMonthlyReportPdf(
         file: File,
@@ -943,6 +1230,287 @@ class ReportPdfGenerator(private val context: Context) {
         }
     }
 
+    fun generateFatSnfReportPdf(
+        file: File,
+        dairyProfile: DairyProfile?,
+        report: FatSnfAnalysisReportData,
+        language: AppLanguage,
+        generatedAtMillis: Long = System.currentTimeMillis()
+    ): Pair<Boolean, Int> {
+        val isMr = language == AppLanguage.MARATHI
+        val title = if (isMr) "Fat आणि SNF गुणवत्ता विश्लेषण अहवाल" else "FAT & SNF QUALITY ANALYSIS"
+        val range = "${DateTimeFormatterUtil.formatIndianDate(report.startDate)} - ${DateTimeFormatterUtil.formatIndianDate(report.endDate)}"
+        return generatePagedReport(file, dairyProfile, title, range, generatedAtMillis, language) { b ->
+            b.y = drawKeyValueGrid(
+                b.canvas, b.y,
+                if (isMr) "एकूण गुणवत्ता सारांश" else "Quality Summary",
+                listOf(
+                    (if (isMr) "एकूण नोंदी / लिटर" else "Entries / Liters") to "${report.totalRecords} (${litersStr(report.totalLiters)})",
+                    (if (isMr) "सरासरी Fat / SNF" else "Overall Avg Fat / SNF") to "${dec2(report.overallAvgFat)} / ${dec2(report.overallAvgSnf)}",
+                    (if (isMr) "गाय Fat / SNF" else "Cow Avg Fat / SNF") to "${dec2(report.cowAvgFat)} / ${dec2(report.cowAvgSnf)}",
+                    (if (isMr) "म्हैस Fat / SNF" else "Buffalo Avg Fat / SNF") to "${dec2(report.buffaloAvgFat)} / ${dec2(report.buffaloAvgSnf)}",
+                    (if (isMr) "किमान-कमाल Fat" else "Min-Max Fat") to "${dec2(report.minFat)} - ${dec2(report.maxFat)}",
+                    (if (isMr) "किमान-कमाल SNF" else "Min-Max SNF") to "${dec2(report.minSnf)} - ${dec2(report.maxSnf)}"
+                )
+            ) + 12f
+
+            val cols = listOf(
+                ColumnSpec(if (isMr) "ग्राहक" else "Customer", 0.34f),
+                ColumnSpec(if (isMr) "नोंदी" else "Count", 0.10f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "लिटर" else "Liters", 0.15f, Paint.Align.RIGHT),
+                ColumnSpec("Fat", 0.11f, Paint.Align.RIGHT),
+                ColumnSpec("SNF", 0.11f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "रक्कम" else "Amount", 0.19f, Paint.Align.RIGHT)
+            )
+            val drawHeader: () -> Unit = { b.y = drawTableHeader(b.canvas, b.y, cols) }
+            b.ensureSpace(60f)
+            b.y = drawSectionTitle(b.canvas, b.y, if (isMr) "ग्राहकनिहाय गुणवत्ता" else "Customer Quality Breakdown")
+            drawHeader()
+            if (report.customerRows.isEmpty()) {
+                b.y = drawEmptyTableRow(b.canvas, b.y, if (isMr) "नोंदी आढळल्या नाहीत." else "No records found.")
+            } else {
+                report.customerRows.forEachIndexed { idx, row ->
+                    b.ensureSpace(22f, drawHeader)
+                    b.y = drawTableRow(
+                        b.canvas, b.y, cols,
+                        listOf(
+                            "${row.customerName} (${row.customerCode})",
+                            "${row.collectionCount}",
+                            dec2(row.totalLiters),
+                            dec2(row.avgFat),
+                            dec2(row.avgSnf),
+                            rupeeStr(row.confirmedAmount)
+                        ),
+                        idx % 2 == 1
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateFeedSalesStockReportPdf(
+        file: File,
+        dairyProfile: DairyProfile?,
+        report: FeedSalesStockReportData,
+        language: AppLanguage,
+        generatedAtMillis: Long = System.currentTimeMillis()
+    ): Pair<Boolean, Int> {
+        val isMr = language == AppLanguage.MARATHI
+        val title = if (isMr) "पशुखाद्य विक्री आणि साठा अहवाल" else "ANIMAL FEED SALES & STOCK REPORT"
+        val range = "${DateTimeFormatterUtil.formatIndianDate(report.startDate)} - ${DateTimeFormatterUtil.formatIndianDate(report.endDate)}"
+        return generatePagedReport(file, dairyProfile, title, range, generatedAtMillis, language) { b ->
+            b.y = drawKeyValueGrid(
+                b.canvas, b.y,
+                if (isMr) "साठा व विक्री सारांश" else "Stock & Sales Summary",
+                listOf(
+                    (if (isMr) "उत्पादने (सक्रिय)" else "Products (Active)") to "${report.totalProducts} (${report.activeProducts})",
+                    (if (isMr) "कमी साठा उत्पादने" else "Low Stock Products") to "${report.lowStockProductsCount}",
+                    (if (isMr) "एकूण साठा मूल्य" else "Inventory Value") to rupeeStr(report.totalInventoryValue),
+                    (if (isMr) "कालावधीतील विक्री" else "Feed Sales") to rupeeStr(report.totalSalesAmountInRange),
+                    (if (isMr) "रोख / बिल कपात" else "Paid / Bill Deducted") to "${rupeeStr(report.totalPaidAtSaleInRange)} / ${rupeeStr(report.totalBillDeductedInRange)}",
+                    (if (isMr) "ग्राहक बाकी" else "Customer Outstanding") to rupeeStr(report.totalCustomerOutstanding)
+                )
+            ) + 12f
+
+            val cols = listOf(
+                ColumnSpec(if (isMr) "उत्पादन" else "Product", 0.34f),
+                ColumnSpec(if (isMr) "साठा" else "Stock", 0.14f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "विक्री दर" else "Price", 0.16f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "साठा मूल्य" else "Stock Val", 0.18f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "विक्री रक्कम" else "Sold Amt", 0.18f, Paint.Align.RIGHT)
+            )
+            val drawHeader: () -> Unit = { b.y = drawTableHeader(b.canvas, b.y, cols) }
+            b.ensureSpace(60f)
+            b.y = drawSectionTitle(b.canvas, b.y, if (isMr) "उत्पादननिहाय साठा व विक्री" else "Product Stock & Sales")
+            drawHeader()
+            if (report.productRows.isEmpty()) {
+                b.y = drawEmptyTableRow(b.canvas, b.y, if (isMr) "पशुखाद्य उत्पादने नाहीत." else "No feed products found.")
+            } else {
+                report.productRows.forEachIndexed { idx, row ->
+                    b.ensureSpace(22f, drawHeader)
+                    val flag = if (row.isLowStock) " *" else ""
+                    b.y = drawTableRow(
+                        b.canvas, b.y, cols,
+                        listOf(
+                            "${row.productName}$flag",
+                            "${dec2(row.stockQuantity)} ${row.unitLabel}",
+                            rupeeStr(row.sellingPrice),
+                            rupeeStr(row.inventoryValue),
+                            rupeeStr(row.soldAmountInRange)
+                        ),
+                        idx % 2 == 1
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateFeedCustomerLedgerReportPdf(
+        file: File,
+        dairyProfile: DairyProfile?,
+        report: FeedCustomerLedgerReportData,
+        language: AppLanguage,
+        generatedAtMillis: Long = System.currentTimeMillis()
+    ): Pair<Boolean, Int> {
+        val isMr = language == AppLanguage.MARATHI
+        val title = if (isMr) "पशुखाद्य ग्राहक खातेवही अहवाल" else "ANIMAL FEED CUSTOMER LEDGER"
+        val range = "${DateTimeFormatterUtil.formatIndianDate(report.startDate)} - ${DateTimeFormatterUtil.formatIndianDate(report.endDate)}"
+        return generatePagedReport(file, dairyProfile, title, range, generatedAtMillis, language) { b ->
+            b.y = drawKeyValueGrid(
+                b.canvas, b.y,
+                if (isMr) "ग्राहक खाते सारांश" else "Customer Feed Ledger Summary",
+                listOf(
+                    (if (isMr) "एकूण ग्राहक" else "Customers") to "${report.totalCustomersWithFeed}",
+                    (if (isMr) "एकूण विक्री" else "Total Sales") to rupeeStr(report.totalSalesAmount),
+                    (if (isMr) "थेट पेमेंट" else "Direct Paid") to rupeeStr(report.totalDirectPaid),
+                    (if (isMr) "दूध बिलातून कपात" else "Bill Deducted") to rupeeStr(report.totalBillDeducted),
+                    (if (isMr) "एकूण येणे बाकी" else "Total Outstanding") to rupeeStr(report.totalOutstandingDue)
+                )
+            ) + 12f
+
+            val cols = listOf(
+                ColumnSpec(if (isMr) "ग्राहक" else "Customer", 0.34f),
+                ColumnSpec(if (isMr) "खरेदी" else "Purchased", 0.17f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "थेट जमा" else "Paid", 0.16f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "बिल कपात" else "Bill Ded.", 0.16f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "बाकी" else "Due", 0.17f, Paint.Align.RIGHT)
+            )
+            val drawHeader: () -> Unit = { b.y = drawTableHeader(b.canvas, b.y, cols) }
+            b.ensureSpace(60f)
+            b.y = drawSectionTitle(b.canvas, b.y, if (isMr) "ग्राहकनिहाय तपशील" else "Customer Breakdown")
+            drawHeader()
+            if (report.rows.isEmpty()) {
+                b.y = drawEmptyTableRow(b.canvas, b.y, if (isMr) "नोंदी आढळल्या नाहीत." else "No records found.")
+            } else {
+                report.rows.forEachIndexed { idx, row ->
+                    b.ensureSpace(22f, drawHeader)
+                    b.y = drawTableRow(
+                        b.canvas, b.y, cols,
+                        listOf(
+                            "${row.customerName} (${row.customerCode})",
+                            rupeeStr(row.totalFeedPurchased),
+                            rupeeStr(row.totalFeedPaidDirect),
+                            rupeeStr(row.totalFeedBillDeducted),
+                            rupeeStr(row.feedOutstandingDue)
+                        ),
+                        idx % 2 == 1
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateDairyPerformanceReportPdf(
+        file: File,
+        dairyProfile: DairyProfile?,
+        report: DairyPerformanceReportData,
+        language: AppLanguage,
+        generatedAtMillis: Long = System.currentTimeMillis()
+    ): Pair<Boolean, Int> {
+        val isMr = language == AppLanguage.MARATHI
+        val title = if (isMr) "डेअरीनिहाय व्यवसाय कामगिरी अहवाल" else "DAIRY PERFORMANCE REPORT"
+        val range = "${DateTimeFormatterUtil.formatIndianDate(report.startDate)} - ${DateTimeFormatterUtil.formatIndianDate(report.endDate)}"
+        return generatePagedReport(file, dairyProfile, title, range, generatedAtMillis, language) { b ->
+            b.y = drawKeyValueGrid(
+                b.canvas, b.y,
+                if (isMr) "एकत्रित व्यवसाय सारांश" else "Business Overview",
+                listOf(
+                    (if (isMr) "एकूण डेअरी" else "Total Dairies") to "${report.totalDairies}",
+                    (if (isMr) "एकूण संकलित दूध" else "Total Liters") to litersStr(report.totalLiters),
+                    (if (isMr) "एकूण उत्पन्न" else "Total Income") to rupeeStr(report.totalIncome),
+                    (if (isMr) "एकूण खर्च" else "Total Expenses") to rupeeStr(report.totalExpenses),
+                    (if (isMr) "निव्वळ नफा / तोटा" else "Net Profit / Loss") to rupeeStr(report.totalNetProfitOrLoss)
+                )
+            ) + 12f
+
+            val cols = listOf(
+                ColumnSpec(if (isMr) "डेअरी" else "Dairy", 0.30f),
+                ColumnSpec(if (isMr) "ग्राहक" else "Cust", 0.10f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "लिटर" else "Liters", 0.15f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "उत्पन्न" else "Income", 0.15f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "खर्च" else "Expense", 0.15f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "नफा/तोटा" else "Net P&L", 0.15f, Paint.Align.RIGHT)
+            )
+            val drawHeader: () -> Unit = { b.y = drawTableHeader(b.canvas, b.y, cols) }
+            b.ensureSpace(60f)
+            b.y = drawSectionTitle(b.canvas, b.y, if (isMr) "डेअरीनिहाय कामगिरी" else "Dairy Breakdown")
+            drawHeader()
+            if (report.rows.isEmpty()) {
+                b.y = drawEmptyTableRow(b.canvas, b.y, if (isMr) "डेअरी नोंदी नाहीत." else "No dairy records found.")
+            } else {
+                report.rows.forEachIndexed { idx, row ->
+                    b.ensureSpace(22f, drawHeader)
+                    b.y = drawTableRow(
+                        b.canvas, b.y, cols,
+                        listOf(
+                            "${row.dairyName} (${row.dairyCode})",
+                            "${row.customerCount}",
+                            dec2(row.totalLiters),
+                            rupeeStr(row.totalIncome),
+                            rupeeStr(row.totalExpenses),
+                            rupeeStr(row.netProfitOrLoss)
+                        ),
+                        idx % 2 == 1
+                    )
+                }
+            }
+        }
+    }
+
+    fun generatePeriodComparisonReportPdf(
+        file: File,
+        dairyProfile: DairyProfile?,
+        report: PeriodComparisonReportData,
+        language: AppLanguage,
+        generatedAtMillis: Long = System.currentTimeMillis()
+    ): Pair<Boolean, Int> {
+        val isMr = language == AppLanguage.MARATHI
+        val title = if (isMr) "मासिक आणि वार्षिक तुलना अहवाल" else "MONTHLY & YEARLY COMPARISON REPORT"
+        val range = "${report.currentMonth.periodLabel} vs ${report.previousMonth.periodLabel}"
+        return generatePagedReport(file, dairyProfile, title, range, generatedAtMillis, language) { b ->
+            b.y = drawKeyValueGrid(
+                b.canvas, b.y,
+                if (isMr) "बदल टक्केवारी (MoM & YoY)" else "Period Growth Comparison",
+                listOf(
+                    (if (isMr) "मासिक दूध बदल" else "MoM Liters Change") to "${report.momLitersDeltaPct}%",
+                    (if (isMr) "मासिक उत्पन्न बदल" else "MoM Income Change") to "${report.momIncomeDeltaPct}%",
+                    (if (isMr) "मासिक नफा बदल" else "MoM Profit Change") to "${report.momProfitDeltaPct}%",
+                    (if (isMr) "वार्षिक दूध बदल" else "YoY Liters Change") to "${report.yoyLitersDeltaPct}%",
+                    (if (isMr) "वार्षिक उत्पन्न बदल" else "YoY Income Change") to "${report.yoyIncomeDeltaPct}%",
+                    (if (isMr) "वार्षिक नफा बदल" else "YoY Profit Change") to "${report.yoyProfitDeltaPct}%"
+                )
+            ) + 12f
+
+            val cols = listOf(
+                ColumnSpec(if (isMr) "कालावधी" else "Period", 0.28f),
+                ColumnSpec(if (isMr) "लिटर" else "Liters", 0.16f, Paint.Align.RIGHT),
+                ColumnSpec("Fat/SNF", 0.14f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "उत्पन्न" else "Income", 0.14f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "खर्च" else "Expenses", 0.14f, Paint.Align.RIGHT),
+                ColumnSpec(if (isMr) "नफा/तोटा" else "Net P&L", 0.14f, Paint.Align.RIGHT)
+            )
+            val drawHeader: () -> Unit = { b.y = drawTableHeader(b.canvas, b.y, cols) }
+            b.ensureSpace(60f)
+            b.y = drawSectionTitle(b.canvas, b.y, if (isMr) "तुलनात्मक कालावधी" else "Period Comparison")
+            drawHeader()
+            listOf(report.currentMonth, report.previousMonth, report.currentYear, report.previousYear).forEachIndexed { idx, m ->
+                b.ensureSpace(22f, drawHeader)
+                b.y = drawTableRow(
+                    b.canvas, b.y, cols,
+                    listOf(
+                        m.periodLabel,
+                        dec2(m.totalLiters),
+                        "${dec2(m.avgFat)}/${dec2(m.avgSnf)}",
+                        rupeeStr(m.totalIncome),
+                        rupeeStr(m.totalExpenses),
+                        rupeeStr(m.netProfitOrLoss)
+                    ),
+                    idx % 2 == 1
+                )
+            }
+        }
+    }
+
     private fun collectionTableCols(isMr: Boolean) = listOf(
         ColumnSpec(if (isMr) "दिनांक" else "Date", 0.13f),
         ColumnSpec(if (isMr) "ग्राहक" else "Customer", 0.22f),
@@ -1287,6 +1855,7 @@ class ReportPdfGenerator(private val context: Context) {
         PaymentMode.PAYTM -> "Paytm"
         PaymentMode.UPI -> "UPI"
         PaymentMode.BANK_TRANSFER -> if (isMr) "बँक ट्रान्सफर" else "Bank Transfer"
+        PaymentMode.CHEQUE -> if (isMr) "चेक" else "Cheque"
         PaymentMode.OTHER -> if (isMr) "इतर" else "Other"
         null -> "-"
     }

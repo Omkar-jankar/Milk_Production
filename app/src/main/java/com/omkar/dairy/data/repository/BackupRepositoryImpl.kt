@@ -16,7 +16,9 @@ import com.omkar.dairy.data.backup.GoogleDriveBackupService
 import com.omkar.dairy.data.backup.LocalBackupService
 import com.omkar.dairy.data.entity.ApplicationActivityEntity
 import com.omkar.dairy.data.entity.BackupRecordEntity
+import com.omkar.dairy.data.entity.RestoreHistoryEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
+import com.omkar.dairy.data.local.SessionPreferences
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.AuditActionType
@@ -32,10 +34,14 @@ import com.omkar.dairy.domain.model.BackupStatus
 import com.omkar.dairy.domain.model.BackupType
 import com.omkar.dairy.domain.model.RemoteBackupItem
 import com.omkar.dairy.domain.model.RestoreExecutionSummary
+import com.omkar.dairy.domain.model.RestoreHistoryItem
+import com.omkar.dairy.domain.model.RestoreOutcomeStatus
 import com.omkar.dairy.domain.repository.BackupRepository
 import com.omkar.dairy.utils.ConnectivityMonitor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -50,10 +56,12 @@ class BackupRepositoryImpl(
     private val localBackupService: LocalBackupService,
     private val googleDriveBackupService: GoogleDriveBackupService,
     private val firebaseBackupService: FirebaseBackupService,
-    private val connectivityMonitor: ConnectivityMonitor
+    private val connectivityMonitor: ConnectivityMonitor,
+    private val sessionPreferences: SessionPreferences? = null
 ) : BackupRepository {
 
     private val backupDao = database.backupDao()
+    private val securityDao = database.phase15SecurityDao()
 
     override fun observeBackupHistory(): Flow<List<BackupRecord>> =
         backupDao.observeAllBackups().map { list -> list.map { it.toDomain() } }
@@ -66,6 +74,24 @@ class BackupRepositoryImpl(
 
     override fun observePendingBackups(): Flow<List<BackupRecord>> =
         backupDao.observePendingBackups().map { list -> list.map { it.toDomain() } }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeRestoreHistory(): Flow<List<RestoreHistoryItem>> {
+        val sp = sessionPreferences
+        if (sp == null) {
+            return securityDao.observeRestoreHistory(50).map { list -> list.map { it.toDomain() } }
+        }
+        return sp.sessionStateFlow.flatMapLatest { session ->
+            val scopeDairy = if (session.role == com.omkar.dairy.domain.model.SessionRole.ADMIN) {
+                null
+            } else {
+                session.activeDairyId
+            }
+            securityDao.observeRestoreHistoryForScope(scopeDairy, 50).map { list ->
+                list.map { it.toDomain() }
+            }
+        }
+    }
 
     override suspend fun getRecoveryPassphrase(): String? =
         backupPreferences.getRecoveryPassphrase()
@@ -610,17 +636,48 @@ class BackupRepositoryImpl(
         allowDuplicateRestore: Boolean,
         onProgress: (Float) -> Unit
     ): BackupResult<RestoreExecutionSummary> = withContext(Dispatchers.IO) {
+        val inspectedHeader = (BackupEncryptionService.inspectEnvelope(rawBytes) as? BackupResult.Success)?.data
         onProgress(0.10f)
         // 1. Decrypt and verify SHA-256 checksum before touching live data
         val decrypted = when (val res = BackupEncryptionService.decryptAndVerify(rawBytes, passphrase)) {
             is BackupResult.Success -> res.data
-            is BackupResult.Error -> return@withContext res
+            is BackupResult.Error -> {
+                val status = when (res.error) {
+                    BackupError.CHECKSUM_MISMATCH,
+                    BackupError.CORRUPTED_FILE,
+                    BackupError.INTEGRITY_FAILED -> RestoreOutcomeStatus.REJECTED_TAMPERED
+                    else -> RestoreOutcomeStatus.FAILED
+                }
+                recordRestoreHistoryEntry(
+                    backupId = inspectedHeader?.backupId,
+                    sourceLocation = sourceLocation,
+                    fileName = sourceFileName,
+                    formatVersion = inspectedHeader?.formatVersion ?: BackupEncryptionService.CURRENT_FORMAT_VERSION,
+                    schemaVersion = inspectedHeader?.schemaVersion ?: BackupEncryptionService.CURRENT_DB_SCHEMA_VERSION,
+                    status = status,
+                    restoredCount = 0,
+                    summaryText = "Restore rejected before modifying data (${res.error.name})",
+                    errorDetails = res.detail ?: res.error.name
+                )
+                return@withContext res
+            }
         }
         onProgress(0.30f)
 
         val hdr = decrypted.header
         // 2. Duplicate restoration guard
         if (!allowDuplicateRestore && backupPreferences.isBackupAlreadyRestored(hdr.backupId, hdr.plaintextSha256)) {
+            recordRestoreHistoryEntry(
+                backupId = hdr.backupId,
+                sourceLocation = sourceLocation,
+                fileName = sourceFileName,
+                formatVersion = hdr.formatVersion,
+                schemaVersion = hdr.schemaVersion,
+                status = RestoreOutcomeStatus.FAILED,
+                restoredCount = 0,
+                summaryText = "Duplicate restore skipped (${hdr.backupId})",
+                errorDetails = "Backup ${hdr.backupId} was already restored"
+            )
             return@withContext BackupResult.Error(
                 BackupError.DUPLICATE_RESTORE,
                 "Backup ${hdr.backupId} was already restored"
@@ -630,7 +687,25 @@ class BackupRepositoryImpl(
         // 3. Parse snapshot and validate foreign key closure & schema compatibility
         val parsed = when (val parseRes = BackupSnapshotSerializer.parseAndValidateSnapshot(decrypted.plaintextJson)) {
             is BackupResult.Success -> parseRes.data
-            is BackupResult.Error -> return@withContext parseRes
+            is BackupResult.Error -> {
+                val status = if (parseRes.error == BackupError.INTEGRITY_FAILED || parseRes.error == BackupError.CORRUPTED_FILE) {
+                    RestoreOutcomeStatus.REJECTED_TAMPERED
+                } else {
+                    RestoreOutcomeStatus.FAILED
+                }
+                recordRestoreHistoryEntry(
+                    backupId = hdr.backupId,
+                    sourceLocation = sourceLocation,
+                    fileName = sourceFileName,
+                    formatVersion = hdr.formatVersion,
+                    schemaVersion = hdr.schemaVersion,
+                    status = status,
+                    restoredCount = 0,
+                    summaryText = "Snapshot validation rejected (${parseRes.error.name})",
+                    errorDetails = parseRes.detail ?: parseRes.error.name
+                )
+                return@withContext parseRes
+            }
         }
         onProgress(0.45f)
 
@@ -645,6 +720,17 @@ class BackupRepositoryImpl(
         val safetyBackupId = when (safetyRes) {
             is BackupResult.Success -> safetyRes.data.backupId
             is BackupResult.Error -> {
+                recordRestoreHistoryEntry(
+                    backupId = hdr.backupId,
+                    sourceLocation = sourceLocation,
+                    fileName = sourceFileName,
+                    formatVersion = hdr.formatVersion,
+                    schemaVersion = hdr.schemaVersion,
+                    status = RestoreOutcomeStatus.FAILED,
+                    restoredCount = 0,
+                    summaryText = "Pre-restore safety backup failed",
+                    errorDetails = safetyRes.detail ?: safetyRes.error.name
+                )
                 return@withContext BackupResult.Error(
                     BackupError.IO_ERROR,
                     "Could not create pre-restore safety backup: ${safetyRes.detail ?: safetyRes.error.name}"
@@ -656,7 +742,20 @@ class BackupRepositoryImpl(
         // 5. Execute atomic transactional restore (rolls back cleanly if anything fails)
         val restoredCount = when (val restoreRes = BackupSnapshotSerializer.restoreSnapshotAtomically(database, parsed)) {
             is BackupResult.Success -> restoreRes.data
-            is BackupResult.Error -> return@withContext restoreRes
+            is BackupResult.Error -> {
+                recordRestoreHistoryEntry(
+                    backupId = hdr.backupId,
+                    sourceLocation = sourceLocation,
+                    fileName = sourceFileName,
+                    formatVersion = hdr.formatVersion,
+                    schemaVersion = hdr.schemaVersion,
+                    status = RestoreOutcomeStatus.FAILED,
+                    restoredCount = 0,
+                    summaryText = "Transactional restore failed (${restoreRes.error.name})",
+                    errorDetails = restoreRes.detail ?: restoreRes.error.name
+                )
+                return@withContext restoreRes
+            }
         }
         onProgress(0.90f)
 
@@ -682,6 +781,18 @@ class BackupRepositoryImpl(
             ),
             diffSummary = "Restored $restoredCount records from ${sourceLocation.name} ($sourceFileName)",
             now = restoredAt
+        )
+        recordRestoreHistoryEntry(
+            backupId = hdr.backupId,
+            sourceLocation = sourceLocation,
+            fileName = sourceFileName,
+            formatVersion = hdr.formatVersion,
+            schemaVersion = hdr.schemaVersion,
+            status = RestoreOutcomeStatus.SUCCESS,
+            restoredCount = restoredCount,
+            summaryText = hdr.recordCountSummary.ifBlank { "$restoredCount records restored" },
+            errorDetails = null,
+            restoredAtMillis = restoredAt
         )
         onProgress(1f)
 
@@ -852,5 +963,59 @@ class BackupRepositoryImpl(
         errorDetails = errorDetails,
         recordCountSummary = recordCountSummary,
         updatedAtMillis = updatedAtMillis
+    )
+
+    private suspend fun recordRestoreHistoryEntry(
+        backupId: String?,
+        sourceLocation: BackupLocation,
+        fileName: String,
+        formatVersion: Int,
+        schemaVersion: Int,
+        status: RestoreOutcomeStatus,
+        restoredCount: Int,
+        summaryText: String,
+        errorDetails: String?,
+        restoredAtMillis: Long = System.currentTimeMillis()
+    ) {
+        runCatching {
+            val session = sessionPreferences?.getSession()
+            val ownerId = session?.activeOwnerId
+            val dairyId = session?.activeDairyId
+            val actor = session?.actorDisplayName?.takeIf { it.isNotBlank() }
+                ?: database.ownerDao().getPrimaryOwner()?.ownerName
+                ?: "Dairy Owner"
+            securityDao.insertRestoreHistory(
+                RestoreHistoryEntity(
+                    backupId = backupId,
+                    sourceLocation = sourceLocation.name,
+                    fileName = fileName,
+                    formatVersion = formatVersion,
+                    schemaVersion = schemaVersion,
+                    status = status.name,
+                    restoredRecordCount = restoredCount,
+                    summaryText = summaryText,
+                    errorDetails = errorDetails,
+                    performedBy = actor,
+                    ownerId = ownerId,
+                    dairyId = dairyId,
+                    restoredAtMillis = restoredAtMillis
+                )
+            )
+        }
+    }
+
+    private fun RestoreHistoryEntity.toDomain(): RestoreHistoryItem = RestoreHistoryItem(
+        restoreId = restoreId,
+        backupId = backupId,
+        sourceLocation = BackupLocation.fromName(sourceLocation),
+        fileName = fileName,
+        formatVersion = formatVersion,
+        schemaVersion = schemaVersion,
+        status = RestoreOutcomeStatus.fromCode(status),
+        restoredRecordCount = restoredRecordCount,
+        summaryText = summaryText,
+        errorDetails = errorDetails,
+        performedBy = performedBy,
+        restoredAtMillis = restoredAtMillis
     )
 }

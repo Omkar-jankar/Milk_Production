@@ -12,6 +12,7 @@ import com.omkar.dairy.data.entity.OwnerOtpChallengeEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.PasswordHasher
 import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.AccountStatus
@@ -47,10 +48,11 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 
-private const val OWNER_MAX_FAILED_ATTEMPTS = 5
-private const val OWNER_LOCKOUT_DURATION_MILLIS = 5 * 60_000L
+private const val OWNER_MAX_FAILED_ATTEMPTS = SecurityCoordinator.MAX_FAILED_LOGIN_ATTEMPTS
+private const val OWNER_LOCKOUT_DURATION_MILLIS = SecurityCoordinator.BASE_LOCKOUT_MILLIS
 private const val OTP_EXPIRY_MILLIS = 5 * 60_000L
 private const val OTP_MAX_ATTEMPTS = 5
+private const val OWNER_OTP_MAX_REQUESTS_15M = 3
 
 private fun OwnerEntity.toDomain() = OwnerAccount(
     ownerId = ownerId,
@@ -119,6 +121,7 @@ class OwnerRepositoryImpl(
     private val otpChallengeDao = database.ownerOtpChallengeDao()
     private val settingsDao = database.appSettingsDao()
     private val activityDao = database.applicationActivityDao()
+    private val securityDao = database.phase15SecurityDao()
 
     override fun observeOwner(): Flow<OwnerAccount?> {
         return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
@@ -147,40 +150,66 @@ class OwnerRepositoryImpl(
             )
         }
 
+        val now = System.currentTimeMillis()
         val settings = settingsDao.getSettings()
         val autoLockEnabled = settings?.autoLockEnabled ?: true
         val timeoutMinutes = settings?.autoLockTimeoutMinutes ?: 5
-        val elapsedMillis = System.currentTimeMillis() - session.lastActiveAtMillis
+        val elapsedMillis = now - session.lastActiveAtMillis
         if (autoLockEnabled && session.lastActiveAtMillis > 0L && elapsedMillis > timeoutMinutes * 60_000L) {
             sessionPreferences.clearSession(lockedByInactivity = true)
-            activityDao.insertActivity(
-                ApplicationActivityEntity(
-                    action = "AUTO_LOCK",
-                    description = "Session locked automatically due to inactivity",
-                    createdAt = System.currentTimeMillis()
+            database.withTransaction {
+                session.sessionId?.let { sid ->
+                    securityDao.revokeSessionById(sid, now, "Session locked automatically due to inactivity")
+                }
+                activityDao.insertActivity(
+                    ApplicationActivityEntity(
+                        action = "AUTO_LOCK",
+                        description = "Session locked automatically due to inactivity",
+                        createdAt = now
+                    )
                 )
-            )
+                AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.SESSION,
+                    action = AuditActionType.AUTO_LOCK_TRIGGERED,
+                    recordId = session.sessionId ?: session.role.name,
+                    recordTitle = session.role.name,
+                    diffSummary = "Session auto-locked after $timeoutMinutes min inactivity",
+                    performedByOverride = session.role.name,
+                    createdAtMillis = now
+                )
+            }
             return@withContext AuthSessionDecision.NeedsLogin(lockedByInactivity = true)
+        }
+
+        val trackedSession = session.sessionId?.let { securityDao.getSessionById(it) }
+        if (trackedSession != null && (trackedSession.isRevoked || now > trackedSession.expiresAtMillis)) {
+            sessionPreferences.clearSession(lockedByInactivity = false)
+            return@withContext AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
         }
 
         when (session.role) {
             SessionRole.ADMIN -> {
                 val admin = adminDao.getAdmin()
-                if (admin == null || admin.adminId != session.adminId) {
+                val versionMatches = session.sessionVersion <= 0L || admin?.sessionVersion == session.sessionVersion
+                if (admin == null || admin.adminId != session.adminId || !versionMatches) {
                     sessionPreferences.clearSession(lockedByInactivity = false)
                     AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
                 } else {
-                    sessionPreferences.updateLastActive()
+                    sessionPreferences.updateLastActive(now)
+                    session.sessionId?.let { securityDao.touchSessionActivity(it, now) }
                     AuthSessionDecision.AdminAuthenticated
                 }
             }
             SessionRole.OWNER -> {
                 val owner = session.ownerId?.let { ownerDao.getOwnerById(it) }
-                if (owner == null || owner.accountStatus != AccountStatus.ACTIVE.name) {
+                val versionMatches = session.sessionVersion <= 0L || owner?.sessionVersion == session.sessionVersion
+                if (owner == null || owner.accountStatus != AccountStatus.ACTIVE.name || !versionMatches) {
                     sessionPreferences.clearSession(lockedByInactivity = false)
                     AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
                 } else {
-                    sessionPreferences.updateLastActive()
+                    sessionPreferences.updateLastActive(now)
+                    session.sessionId?.let { securityDao.touchSessionActivity(it, now) }
                     val dairyProfile = dairyProfileDao.getDairyProfileByOwnerId(owner.ownerId)
                     if (dairyProfile == null) {
                         AuthSessionDecision.NeedsDairyProfileSetup
@@ -205,7 +234,8 @@ class OwnerRepositoryImpl(
                     sessionPreferences.clearSession(lockedByInactivity = false)
                     AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
                 } else {
-                    sessionPreferences.updateLastActive()
+                    sessionPreferences.updateLastActive(now)
+                    session.sessionId?.let { securityDao.touchSessionActivity(it, now) }
                     AuthSessionDecision.CustomerAuthenticated
                 }
             }
@@ -219,6 +249,7 @@ class OwnerRepositoryImpl(
     ): DomainResult<OwnerAccount> = withContext(Dispatchers.IO) {
         try {
             val normalizedMobile = ValidationUseCases.normalizeMobileNumber(mobileNumber)
+            val now = System.currentTimeMillis()
             val owner = ownerDao.getOwnerByMobile(normalizedMobile)
                 ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
 
@@ -228,25 +259,40 @@ class OwnerRepositoryImpl(
                 AccountStatus.ACTIVE -> Unit
             }
 
-            val now = System.currentTimeMillis()
-            val lockedUntil = owner.lockedUntilMillis
+            val dairyProfile = dairyProfileDao.getDairyProfileByOwnerId(owner.ownerId)
+            val bucketLockedUntil = SecurityCoordinator.isLoginCurrentlyLocked(
+                database = database,
+                role = SessionRole.OWNER,
+                identifier = normalizedMobile,
+                nowMillis = now
+            )
+            val lockedUntil = listOfNotNull(owner.lockedUntilMillis, bucketLockedUntil).maxOrNull()
             if (lockedUntil != null && lockedUntil > now) {
                 return@withContext DomainResult.Failure(AuthError.ACCOUNT_LOCKED)
             }
 
             val verified = PasswordHasher.verifySecret(password, owner.passwordHash)
             if (!verified) {
-                val nextAttempts = owner.failedLoginAttempts + 1
-                val shouldLock = nextAttempts >= OWNER_MAX_FAILED_ATTEMPTS
-                ownerDao.updateOwner(
-                    owner.copy(
-                        failedLoginAttempts = nextAttempts,
-                        lockedUntilMillis = if (shouldLock) now + OWNER_LOCKOUT_DURATION_MILLIS else null,
-                        updatedAt = now
+                val failureOutcome = database.withTransaction {
+                    val outcome = SecurityCoordinator.recordFailedLoginAttempt(
+                        database = database,
+                        role = SessionRole.OWNER,
+                        identifier = normalizedMobile,
+                        dairyId = dairyProfile?.dairyId,
+                        actorLabel = owner.ownerCode.ifBlank { owner.ownerName },
+                        nowMillis = now
                     )
-                )
+                    ownerDao.updateOwner(
+                        owner.copy(
+                            failedLoginAttempts = if (outcome.shouldLock) 0 else outcome.attemptCount,
+                            lockedUntilMillis = outcome.lockedUntilMillis,
+                            updatedAt = now
+                        )
+                    )
+                    outcome
+                }
                 return@withContext DomainResult.Failure(
-                    if (shouldLock) AuthError.ACCOUNT_LOCKED else AuthError.INVALID_CREDENTIALS
+                    if (failureOutcome.shouldLock) AuthError.ACCOUNT_LOCKED else AuthError.INVALID_CREDENTIALS
                 )
             }
 
@@ -256,20 +302,36 @@ class OwnerRepositoryImpl(
                 lastLoginAt = now,
                 updatedAt = now
             )
-            ownerDao.updateOwner(updatedOwner)
+            val registeredSession = database.withTransaction {
+                ownerDao.updateOwner(updatedOwner)
+                SecurityCoordinator.clearLoginRateLimit(database, SessionRole.OWNER, normalizedMobile)
+                activityDao.insertActivity(
+                    ApplicationActivityEntity(
+                        action = "OWNER_LOGIN",
+                        description = "Owner signed in (${updatedOwner.ownerCode.ifBlank { updatedOwner.ownerName }})",
+                        createdAt = now
+                    )
+                )
+                SecurityCoordinator.registerLoginSession(
+                    database = database,
+                    sessionPreferences = sessionPreferences,
+                    role = SessionRole.OWNER,
+                    actorId = updatedOwner.ownerId,
+                    ownerId = updatedOwner.ownerId,
+                    dairyId = dairyProfile?.dairyId,
+                    actorLabel = "${updatedOwner.ownerCode.ifBlank { updatedOwner.ownerName }} (${updatedOwner.ownerName})",
+                    sessionVersion = updatedOwner.sessionVersion,
+                    hadPriorFailures = owner.failedLoginAttempts > 0,
+                    nowMillis = now
+                )
+            }
 
-            val dairyProfile = dairyProfileDao.getDairyProfileByOwnerId(updatedOwner.ownerId)
             sessionPreferences.startOwnerSession(
                 ownerId = updatedOwner.ownerId,
                 dairyId = dairyProfile?.dairyId,
-                nowMillis = now
-            )
-            activityDao.insertActivity(
-                ApplicationActivityEntity(
-                    action = "OWNER_LOGIN",
-                    description = "Owner signed in (${updatedOwner.ownerCode.ifBlank { updatedOwner.ownerName }})",
-                    createdAt = now
-                )
+                nowMillis = now,
+                sessionVersion = updatedOwner.sessionVersion,
+                sessionId = registeredSession.sessionId
             )
             DomainResult.Success(updatedOwner.toDomain())
         } catch (e: Exception) {
@@ -278,19 +340,39 @@ class OwnerRepositoryImpl(
     }
 
     override suspend fun logout(lockedByInactivity: Boolean) = withContext(Dispatchers.IO) {
+        val currentSession = sessionPreferences.getSessionState()
         sessionPreferences.clearSession(lockedByInactivity = lockedByInactivity)
         val now = System.currentTimeMillis()
-        activityDao.insertActivity(
-            ApplicationActivityEntity(
-                action = if (lockedByInactivity) "AUTO_LOCK" else "OWNER_LOGOUT",
-                description = if (lockedByInactivity) {
-                    "Session locked after inactivity"
-                } else {
-                    "Owner signed out"
-                },
-                createdAt = now
+        database.withTransaction {
+            currentSession.sessionId?.let { sid ->
+                securityDao.revokeSessionById(
+                    sessionId = sid,
+                    nowMillis = now,
+                    reason = if (lockedByInactivity) "Session locked after inactivity" else "Owner signed out"
+                )
+            }
+            activityDao.insertActivity(
+                ApplicationActivityEntity(
+                    action = if (lockedByInactivity) "AUTO_LOCK" else "OWNER_LOGOUT",
+                    description = if (lockedByInactivity) {
+                        "Session locked after inactivity"
+                    } else {
+                        "Owner signed out"
+                    },
+                    createdAt = now
+                )
             )
-        )
+            AuditRecorder.recordInTransaction(
+                database = database,
+                module = AuditModule.SESSION,
+                action = if (lockedByInactivity) AuditActionType.AUTO_LOCK_TRIGGERED else AuditActionType.SESSION_LOGOUT,
+                recordId = currentSession.sessionId ?: (currentSession.ownerId?.toString() ?: "OWNER"),
+                recordTitle = currentSession.role.name,
+                diffSummary = if (lockedByInactivity) "Owner session auto-locked" else "Owner signed out",
+                performedByOverride = currentSession.role.name,
+                createdAtMillis = now
+            )
+        }
         Unit
     }
 
@@ -324,20 +406,49 @@ class OwnerRepositoryImpl(
                 return@withContext DomainResult.Failure(AuthError.WRONG_CURRENT_PASSWORD)
             }
             val now = System.currentTimeMillis()
-            val updated = owner.copy(
-                passwordHash = PasswordHasher.hashSecret(newPassword),
-                failedLoginAttempts = 0,
-                lockedUntilMillis = null,
-                updatedAt = now
-            )
-            ownerDao.updateOwner(updated)
-            activityDao.insertActivity(
-                ApplicationActivityEntity(
-                    action = "PASSWORD_CHANGED",
-                    description = "Owner login password updated",
-                    createdAt = now
+            val nextVersion = owner.sessionVersion + 1L
+            val currentSession = sessionPreferences.getSessionState()
+            val keepSid = currentSession.sessionId ?: ""
+            database.withTransaction {
+                val updated = owner.copy(
+                    passwordHash = PasswordHasher.hashSecret(newPassword),
+                    failedLoginAttempts = 0,
+                    lockedUntilMillis = null,
+                    sessionVersion = nextVersion,
+                    updatedAt = now
                 )
-            )
+                ownerDao.updateOwner(updated)
+                securityDao.revokeOtherSessionsForActor(
+                    actorRole = SessionRole.OWNER.name,
+                    actorId = owner.ownerId,
+                    keepSessionId = keepSid,
+                    nowMillis = now,
+                    reason = "Owner password changed"
+                )
+                if (keepSid.isNotBlank()) {
+                    securityDao.getSessionById(keepSid)?.let { cur ->
+                        securityDao.upsertSession(cur.copy(sessionVersion = nextVersion, lastActiveAtMillis = now))
+                    }
+                }
+                activityDao.insertActivity(
+                    ApplicationActivityEntity(
+                        action = "PASSWORD_CHANGED",
+                        description = "Owner login password updated",
+                        createdAt = now
+                    )
+                )
+                AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.SECURITY,
+                    action = AuditActionType.PASSWORD_CHANGED,
+                    recordId = owner.ownerCode.ifBlank { owner.ownerId.toString() },
+                    recordTitle = owner.ownerName,
+                    diffSummary = "Owner changed password (other active sessions revoked)",
+                    performedByOverride = owner.ownerName,
+                    createdAtMillis = now
+                )
+            }
+            sessionPreferences.updateSessionVersion(nextVersion)
             DomainResult.Success(Unit)
         } catch (e: Exception) {
             DomainResult.Failure(AuthError.DATABASE_ERROR)
@@ -362,11 +473,24 @@ class OwnerRepositoryImpl(
             }
 
             val now = System.currentTimeMillis()
+            val dairyProfile = dairyProfileDao.getDairyProfileByOwnerId(owner.ownerId)
             val expiresAt = now + OTP_EXPIRY_MILLIS
             val otpCode = PasswordHasher.generateNumericOtp(6)
             val otpHash = PasswordHasher.hashSecret(otpCode)
 
             val resendCount = database.withTransaction {
+                val allowed = SecurityCoordinator.consumeOtpRateLimitQuota(
+                    database = database,
+                    role = SessionRole.OWNER,
+                    identifier = normalized,
+                    dairyId = dairyProfile?.dairyId,
+                    maxRequestsInWindow = OWNER_OTP_MAX_REQUESTS_15M,
+                    nowMillis = now,
+                    resetWindow = false
+                )
+                if (!allowed) {
+                    return@withTransaction null
+                }
                 val prev = otpChallengeDao.getLatestActiveChallenge(normalized)
                 val nextResend = (prev?.resendCount ?: 0) + 1
                 otpChallengeDao.invalidateActiveChallengesForOwner(owner.ownerId)
@@ -390,8 +514,18 @@ class OwnerRepositoryImpl(
                         createdAt = now
                     )
                 )
+                AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.SECURITY,
+                    action = AuditActionType.OTP_REQUESTED,
+                    recordId = owner.ownerCode.ifBlank { owner.ownerId.toString() },
+                    recordTitle = ValidationUseCases.maskMobileNumber(normalized),
+                    diffSummary = "Owner password reset OTP issued (5 min expiry)",
+                    performedByOverride = owner.ownerName,
+                    createdAtMillis = now
+                )
                 nextResend
-            }
+            } ?: return@withContext DomainResult.Failure(AuthError.OTP_RESEND_LIMIT_EXCEEDED)
 
             DomainResult.Success(
                 OtpChallengeDispatch(
@@ -448,6 +582,16 @@ class OwnerRepositoryImpl(
             }
 
             otpChallengeDao.updateChallenge(challenge.copy(isVerified = true))
+            AuditRecorder.recordInTransaction(
+                database = database,
+                module = AuditModule.SECURITY,
+                action = AuditActionType.OTP_VERIFIED,
+                recordId = owner.ownerCode.ifBlank { owner.ownerId.toString() },
+                recordTitle = ValidationUseCases.maskMobileNumber(normalized),
+                diffSummary = "Owner verified OTP challenge",
+                performedByOverride = owner.ownerName,
+                createdAtMillis = now
+            )
             DomainResult.Success(Unit)
         } catch (e: Exception) {
             DomainResult.Failure(AuthError.DATABASE_ERROR)
@@ -500,16 +644,35 @@ class OwnerRepositoryImpl(
                         passwordHash = passwordHash,
                         failedLoginAttempts = 0,
                         lockedUntilMillis = null,
+                        sessionVersion = owner.sessionVersion + 1L,
                         updatedAt = now
                     )
                 )
                 otpChallengeDao.updateChallenge(challenge.copy(isConsumed = true))
+                otpChallengeDao.invalidateActiveChallengesForOwner(owner.ownerId)
+                SecurityCoordinator.clearLoginRateLimit(database, SessionRole.OWNER, normalized)
+                securityDao.revokeAllSessionsForActor(
+                    actorRole = SessionRole.OWNER.name,
+                    actorId = owner.ownerId,
+                    nowMillis = now,
+                    reason = "Owner password reset via OTP"
+                )
                 activityDao.insertActivity(
                     ApplicationActivityEntity(
                         action = "PASSWORD_RESET",
                         description = "Password reset after OTP verification",
                         createdAt = now
                     )
+                )
+                AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.SECURITY,
+                    action = AuditActionType.PASSWORD_CHANGED,
+                    recordId = owner.ownerCode.ifBlank { owner.ownerId.toString() },
+                    recordTitle = owner.ownerName,
+                    diffSummary = "Owner reset password via OTP (all sessions invalidated)",
+                    performedByOverride = owner.ownerName,
+                    createdAtMillis = now
                 )
                 DomainResult.Success(Unit)
             }
@@ -542,16 +705,36 @@ class OwnerRepositoryImpl(
                 recoveryKeyHash = PasswordHasher.hashRecoveryKey(nextRecoveryKey),
                 failedLoginAttempts = 0,
                 lockedUntilMillis = null,
+                sessionVersion = owner.sessionVersion + 1L,
                 updatedAt = now
             )
-            ownerDao.updateOwner(updated)
-            activityDao.insertActivity(
-                ApplicationActivityEntity(
-                    action = "PASSWORD_RESET",
-                    description = "Password reset after recovery key verification",
-                    createdAt = now
+            database.withTransaction {
+                ownerDao.updateOwner(updated)
+                SecurityCoordinator.clearLoginRateLimit(database, SessionRole.OWNER, normalized)
+                securityDao.revokeAllSessionsForActor(
+                    actorRole = SessionRole.OWNER.name,
+                    actorId = owner.ownerId,
+                    nowMillis = now,
+                    reason = "Owner password reset via recovery key"
                 )
-            )
+                activityDao.insertActivity(
+                    ApplicationActivityEntity(
+                        action = "PASSWORD_RESET",
+                        description = "Password reset after recovery key verification",
+                        createdAt = now
+                    )
+                )
+                AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.SECURITY,
+                    action = AuditActionType.PASSWORD_CHANGED,
+                    recordId = owner.ownerCode.ifBlank { owner.ownerId.toString() },
+                    recordTitle = owner.ownerName,
+                    diffSummary = "Owner reset password via recovery key (all sessions invalidated)",
+                    performedByOverride = owner.ownerName,
+                    createdAtMillis = now
+                )
+            }
             DomainResult.Success(nextRecoveryKey)
         } catch (e: Exception) {
             DomainResult.Failure(AuthError.DATABASE_ERROR)
@@ -762,12 +945,14 @@ class DairyProfileRepositoryImpl(
 
     override suspend fun importLogoFromPicker(uri: Uri): String? = withContext(Dispatchers.IO) {
         runCatching {
+            val validation = com.omkar.dairy.domain.usecase.SecurityInputValidator.validateLogoUri(context, uri)
+            if (validation !is com.omkar.dairy.domain.usecase.AttachmentValidationResult.Valid) {
+                return@runCatching null
+            }
             val logosDir = File(context.filesDir, "dairy_logos").apply { mkdirs() }
-            val destFile = File(logosDir, "dairy_logo_${System.currentTimeMillis()}.jpg")
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(destFile).use { output ->
-                    input.copyTo(output)
-                }
+            val destFile = File(logosDir, "dairy_logo_${System.currentTimeMillis()}.${validation.safeExtension}")
+            FileOutputStream(destFile).use { output ->
+                output.write(validation.bytes)
             }
             if (destFile.exists() && destFile.length() > 0L) destFile.absolutePath else null
         }.getOrNull()

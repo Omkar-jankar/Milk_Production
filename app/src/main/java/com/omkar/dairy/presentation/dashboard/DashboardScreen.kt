@@ -49,12 +49,15 @@ import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,8 +73,11 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,12 +93,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.omkar.dairy.domain.model.DairyFinanceDashboardSummary
 import com.omkar.dairy.domain.model.DairyProfile
 import com.omkar.dairy.presentation.components.OmkarDairyLogo
 import com.omkar.dairy.presentation.components.appString
 import com.omkar.dairy.presentation.helper.dialHelplineNumber
 import com.omkar.dairy.presentation.theme.OmkarColors
 import com.omkar.dairy.utils.DateTimeFormatterUtil
+import java.math.BigDecimal
+import java.math.RoundingMode
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -117,10 +126,12 @@ fun DashboardScreen(
     onOpenTenDaySlip: () -> Unit = {},
     onOpenAnimalFeed: () -> Unit = {},
     onOpenMilkSales: () -> Unit = {},
-    onOpenExpenses: () -> Unit = {}
+    onOpenExpenses: () -> Unit = {},
+    onOpenFinanceHub: (Int) -> Unit = {}
 ) {
     val contentState by viewModel.contentState.collectAsStateWithLifecycle()
     val overlayState by viewModel.overlayState.collectAsStateWithLifecycle()
+    val financeSummary by viewModel.financeSummary.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -198,6 +209,15 @@ fun DashboardScreen(
                                 morningLiters = state.summary.morningLiters,
                                 eveningLiters = state.summary.eveningLiters,
                                 totalProducers = state.summary.totalProducers
+                            )
+                        }
+
+                        // C2. Finance & Profit/Loss Summary Card (Phase 14)
+                        item {
+                            FinanceDashboardSummaryCard(
+                                summary = financeSummary,
+                                onOpenHub = { onOpenFinanceHub(0) },
+                                onOpenProfitLoss = { onOpenFinanceHub(3) }
                             )
                         }
 
@@ -1318,3 +1338,222 @@ private fun AppHelperDashboardCard(
         }
     }
 }
+
+@Composable
+private fun FinanceDashboardSummaryCard(
+    summary: DairyFinanceDashboardSummary,
+    onOpenHub: () -> Unit,
+    onOpenProfitLoss: () -> Unit
+) {
+    var showToday by rememberSaveable { mutableStateOf(false) }
+    val income = if (showToday) summary.todayIncome else summary.monthIncome
+    val expenses = if (showToday) summary.todayExpenses else summary.monthExpenses
+    val netPl = if (showToday) summary.todayNetProfitLoss else summary.monthNetProfitLoss
+    val cashCollected = if (showToday) summary.todayCashCollected else summary.monthCashCollected
+    val isProfit = netPl >= BigDecimal.ZERO
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dashboard_finance_summary_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(OmkarColors.MintSurface),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.TrendingUp,
+                            contentDescription = null,
+                            tint = OmkarColors.TealPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Text(
+                        text = appString(R.string.p14_dash_finance_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = OmkarColors.NavyInk,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = showToday,
+                        onClick = { showToday = true },
+                        label = { Text(appString(R.string.p14_dash_today_toggle)) },
+                        modifier = Modifier.testTag("dash_fin_toggle_today")
+                    )
+                    FilterChip(
+                        selected = !showToday,
+                        onClick = { showToday = false },
+                        label = { Text(appString(R.string.p14_dash_month_toggle)) },
+                        modifier = Modifier.testTag("dash_fin_toggle_month")
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FinanceDashMiniTile(
+                    label = appString(R.string.p14_dash_income),
+                    value = formatDashboardRupees(income),
+                    bg = OmkarColors.SuccessBg,
+                    fg = OmkarColors.SuccessGreen,
+                    modifier = Modifier.weight(1f)
+                )
+                FinanceDashMiniTile(
+                    label = appString(R.string.p14_dash_expenses),
+                    value = formatDashboardRupees(expenses),
+                    bg = OmkarColors.ErrorBg,
+                    fg = OmkarColors.ErrorRed,
+                    modifier = Modifier.weight(1f)
+                )
+                FinanceDashMiniTile(
+                    label = appString(R.string.p14_dash_net_pl),
+                    value = formatDashboardRupees(netPl),
+                    bg = if (isProfit) OmkarColors.MintSurface else OmkarColors.WarningBg,
+                    fg = if (isProfit) OmkarColors.TealDark else OmkarColors.ErrorRed,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FinanceDashMiniTile(
+                    label = appString(R.string.p14_dash_pending_exp),
+                    value = "${formatDashboardRupees(summary.pendingExpensesAmount)} (${summary.pendingExpensesCount})",
+                    bg = OmkarColors.WarningBg,
+                    fg = OmkarColors.WarningAmber,
+                    modifier = Modifier.weight(1f)
+                )
+                FinanceDashMiniTile(
+                    label = appString(R.string.p14_dash_cust_due),
+                    value = formatDashboardRupees(summary.outstandingCustomerAmount),
+                    bg = OmkarColors.MintSoftBackground,
+                    fg = OmkarColors.NavyInk,
+                    modifier = Modifier.weight(1f)
+                )
+                FinanceDashMiniTile(
+                    label = appString(R.string.p14_dash_cash_collected),
+                    value = formatDashboardRupees(cashCollected),
+                    bg = OmkarColors.MintSoftBackground,
+                    fg = OmkarColors.TealPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenHub,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("dashboard_open_finance_hub_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AccountBalanceWallet,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = appString(R.string.p14_dash_open_hub),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Button(
+                    onClick = onOpenProfitLoss,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("dashboard_open_pl_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.TrendingUp,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = appString(R.string.p14_dash_open_pl),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FinanceDashMiniTile(
+    label: String,
+    value: String,
+    bg: Color,
+    fg: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = bg,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = OmkarColors.NavyMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+private fun formatDashboardRupees(amount: BigDecimal): String =
+    "₹${amount.setScale(2, RoundingMode.HALF_UP).toPlainString()}"
+

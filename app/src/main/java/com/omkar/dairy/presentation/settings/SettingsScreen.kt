@@ -92,6 +92,8 @@ fun SettingsScreen(
     onOpenAuditHistory: () -> Unit = {},
     onOpenRecycleBin: () -> Unit = {},
     onOpenSyncStatus: () -> Unit = {},
+    onOpenSecurityDashboard: () -> Unit = {},
+    onOpenSessionsAndDevices: () -> Unit = {},
     onLoggedOut: () -> Unit
 ) {
     val data by viewModel.dataState.collectAsStateWithLifecycle()
@@ -246,6 +248,22 @@ fun SettingsScreen(
                             subtitle = appString(R.string.p9_sync_status_subtitle),
                             onClick = onOpenSyncStatus,
                             testTag = "settings_sync_status_item"
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        SettingsRowItem(
+                            icon = Icons.Rounded.Security,
+                            title = appString(R.string.p15_security_dashboard_title),
+                            subtitle = appString(R.string.p15_security_dashboard_subtitle),
+                            onClick = onOpenSecurityDashboard,
+                            testTag = "settings_security_dashboard_item"
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        SettingsRowItem(
+                            icon = Icons.Rounded.Lock,
+                            title = appString(R.string.p15_sessions_devices_title),
+                            subtitle = appString(R.string.p15_sessions_devices_subtitle),
+                            onClick = onOpenSessionsAndDevices,
+                            testTag = "settings_sessions_devices_item"
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                         SettingsRowItem(

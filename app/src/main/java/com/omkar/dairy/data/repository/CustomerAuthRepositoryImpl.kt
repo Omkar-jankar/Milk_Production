@@ -15,6 +15,7 @@ import com.omkar.dairy.data.entity.ReceiptEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.PasswordHasher
 import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.AccountStatus
@@ -63,8 +64,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private const val CUSTOMER_MAX_FAILED_ATTEMPTS = 5
-private const val CUSTOMER_LOCKOUT_DURATION_MILLIS = 5 * 60_000L
+private const val CUSTOMER_MAX_FAILED_ATTEMPTS = SecurityCoordinator.MAX_FAILED_LOGIN_ATTEMPTS
+private const val CUSTOMER_LOCKOUT_DURATION_MILLIS = SecurityCoordinator.BASE_LOCKOUT_MILLIS
 private const val CUSTOMER_OTP_EXPIRY_MILLIS = 5 * 60_000L
 private const val CUSTOMER_OTP_MAX_ATTEMPTS = 5
 private const val CUSTOMER_OTP_MAX_RESENDS = 3
@@ -159,6 +160,7 @@ class CustomerAuthRepositoryImpl(
     private val receiptDao = database.receiptDao()
     private val animalFeedDao = database.animalFeedDao()
     private val legacyFeedDao = database.animalFeedSaleDao()
+    private val securityDao = database.phase15SecurityDao()
 
     private val resolvedReceiptRepository: ReceiptRepository? by lazy {
         receiptRepository ?: context?.let { ReceiptRepositoryImpl(it, database) }
@@ -503,6 +505,13 @@ class CustomerAuthRepositoryImpl(
                     )
                 )
                 otpChallengeDao.invalidateActiveChallengesForCustomer(customerId)
+                SecurityCoordinator.clearLoginRateLimit(database, SessionRole.CUSTOMER, existingMapping.normalizedMobileNumber)
+                securityDao.revokeAllSessionsForActor(
+                    actorRole = SessionRole.CUSTOMER.name,
+                    actorId = customerId,
+                    nowMillis = now,
+                    reason = "Customer password reset by Owner"
+                )
                 customerAuditDao.insertLog(
                     CustomerAuditLogEntity(
                         customerId = customerId,
@@ -523,6 +532,18 @@ class CustomerAuthRepositoryImpl(
                         createdAt = now,
                         customerId = customerId
                     )
+                )
+                AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.SECURITY,
+                    action = AuditActionType.PASSWORD_CHANGED,
+                    recordId = existingCustomer.customerCode,
+                    recordTitle = existingCustomer.customerName,
+                    diffSummary = "Customer password reset by Owner (all sessions invalidated)",
+                    customerId = customerId,
+                    customerCodeSnapshot = existingCustomer.customerCode,
+                    performedByOverride = owner.ownerName,
+                    createdAtMillis = now
                 )
                 DomainResult.Success(Unit)
             }
@@ -577,41 +598,55 @@ class CustomerAuthRepositoryImpl(
             }
 
             val now = System.currentTimeMillis()
-            val lockedUntil = mapping.lockedUntilMillis
+            val bucketLockedUntil = SecurityCoordinator.isLoginCurrentlyLocked(
+                database = database,
+                role = SessionRole.CUSTOMER,
+                identifier = normalizedMobile,
+                nowMillis = now
+            )
+            val lockedUntil = listOfNotNull(mapping.lockedUntilMillis, bucketLockedUntil).maxOrNull()
             if (lockedUntil != null && lockedUntil > now) {
                 return@withContext DomainResult.Failure(AuthError.ACCOUNT_LOCKED)
             }
 
             if (!PasswordHasher.verifySecret(password, mapping.passwordHash)) {
-                val nextAttempts = mapping.failedLoginAttempts + 1
-                val shouldLock = nextAttempts >= CUSTOMER_MAX_FAILED_ATTEMPTS
-                val nextLockedUntil = if (shouldLock) now + CUSTOMER_LOCKOUT_DURATION_MILLIS else null
-                authMappingDao.upsertMapping(
-                    mapping.copy(
-                        failedLoginAttempts = nextAttempts,
-                        lockedUntilMillis = nextLockedUntil,
-                        updatedAt = now
-                    )
-                )
-                customerAuditDao.insertLog(
-                    CustomerAuditLogEntity(
-                        customerId = customer.customerId,
-                        customerCode = customer.customerCode,
-                        ownerId = mapping.ownerId,
+                val failureOutcome = database.withTransaction {
+                    val outcome = SecurityCoordinator.recordFailedLoginAttempt(
+                        database = database,
+                        role = SessionRole.CUSTOMER,
+                        identifier = normalizedMobile,
                         dairyId = mapping.dairyId,
-                        actorRole = SessionRole.CUSTOMER.name,
-                        actorId = customer.customerId,
-                        action = if (shouldLock) "CUSTOMER_ACCOUNT_LOCKED" else "CUSTOMER_LOGIN_FAILED",
-                        details = if (shouldLock) {
-                            "Customer login locked for 5 minutes after $nextAttempts failed attempts."
-                        } else {
-                            "Invalid password attempt ($nextAttempts/$CUSTOMER_MAX_FAILED_ATTEMPTS)."
-                        },
-                        createdAt = now
+                        actorLabel = "${customer.customerCode} (${customer.customerName})",
+                        nowMillis = now
                     )
-                )
+                    authMappingDao.upsertMapping(
+                        mapping.copy(
+                            failedLoginAttempts = if (outcome.shouldLock) 0 else outcome.attemptCount,
+                            lockedUntilMillis = outcome.lockedUntilMillis,
+                            updatedAt = now
+                        )
+                    )
+                    customerAuditDao.insertLog(
+                        CustomerAuditLogEntity(
+                            customerId = customer.customerId,
+                            customerCode = customer.customerCode,
+                            ownerId = mapping.ownerId,
+                            dairyId = mapping.dairyId,
+                            actorRole = SessionRole.CUSTOMER.name,
+                            actorId = customer.customerId,
+                            action = if (outcome.shouldLock) "CUSTOMER_ACCOUNT_LOCKED" else "CUSTOMER_LOGIN_FAILED",
+                            details = if (outcome.shouldLock) {
+                                "Customer login locked for 15+ minutes after failed attempts (level ${outcome.escalationLevel})."
+                            } else {
+                                "Invalid password attempt (${outcome.attemptCount}/$CUSTOMER_MAX_FAILED_ATTEMPTS)."
+                            },
+                            createdAt = now
+                        )
+                    )
+                    outcome
+                }
                 return@withContext DomainResult.Failure(
-                    if (shouldLock) AuthError.ACCOUNT_LOCKED else AuthError.INVALID_CREDENTIALS
+                    if (failureOutcome.shouldLock) AuthError.ACCOUNT_LOCKED else AuthError.INVALID_CREDENTIALS
                 )
             }
 
@@ -621,8 +656,9 @@ class CustomerAuthRepositoryImpl(
                 lastLoginAt = now,
                 updatedAt = now
             )
-            database.withTransaction {
+            val registeredSession = database.withTransaction {
                 authMappingDao.upsertMapping(updatedMapping)
+                SecurityCoordinator.clearLoginRateLimit(database, SessionRole.CUSTOMER, normalizedMobile)
                 customerAuditDao.insertLog(
                     CustomerAuditLogEntity(
                         customerId = customer.customerId,
@@ -644,6 +680,18 @@ class CustomerAuthRepositoryImpl(
                         customerId = customer.customerId
                     )
                 )
+                SecurityCoordinator.registerLoginSession(
+                    database = database,
+                    sessionPreferences = sessionPreferences,
+                    role = SessionRole.CUSTOMER,
+                    actorId = customer.customerId,
+                    ownerId = updatedMapping.ownerId,
+                    dairyId = updatedMapping.dairyId,
+                    actorLabel = "${customer.customerCode} (${customer.customerName})",
+                    sessionVersion = updatedMapping.sessionVersion,
+                    hadPriorFailures = mapping.failedLoginAttempts > 0,
+                    nowMillis = now
+                )
             }
 
             sessionPreferences.startCustomerSession(
@@ -651,7 +699,8 @@ class CustomerAuthRepositoryImpl(
                 ownerId = updatedMapping.ownerId,
                 dairyId = updatedMapping.dairyId,
                 sessionVersion = updatedMapping.sessionVersion,
-                nowMillis = now
+                nowMillis = now,
+                sessionId = registeredSession.sessionId
             )
             DomainResult.Success(updatedMapping.toDomain())
         } catch (e: Exception) {
@@ -662,27 +711,48 @@ class CustomerAuthRepositoryImpl(
     override suspend fun logoutCustomer(lockedByInactivity: Boolean) = withContext(Dispatchers.IO) {
         val currentSession = sessionPreferences.getSessionState()
         sessionPreferences.clearSession(lockedByInactivity = lockedByInactivity)
+        val now = System.currentTimeMillis()
         if (currentSession.role == SessionRole.CUSTOMER && currentSession.customerId != null) {
             val customer = customerDao.getCustomerById(currentSession.customerId)
-            val now = System.currentTimeMillis()
-            if (customer != null) {
-                customerAuditDao.insertLog(
-                    CustomerAuditLogEntity(
-                        customerId = customer.customerId,
-                        customerCode = customer.customerCode,
-                        ownerId = currentSession.ownerId ?: customer.ownerId,
-                        dairyId = currentSession.dairyId ?: customer.dairyId,
-                        actorRole = SessionRole.CUSTOMER.name,
-                        actorId = customer.customerId,
-                        action = if (lockedByInactivity) "CUSTOMER_AUTO_LOCK" else "CUSTOMER_LOGOUT",
-                        details = if (lockedByInactivity) {
-                            "Customer session locked automatically after inactivity."
-                        } else {
-                            "Customer signed out."
-                        },
-                        createdAt = now
+            database.withTransaction {
+                currentSession.sessionId?.let { sid ->
+                    securityDao.revokeSessionById(
+                        sessionId = sid,
+                        nowMillis = now,
+                        reason = if (lockedByInactivity) "Customer session auto-locked" else "Customer signed out"
                     )
-                )
+                }
+                if (customer != null) {
+                    customerAuditDao.insertLog(
+                        CustomerAuditLogEntity(
+                            customerId = customer.customerId,
+                            customerCode = customer.customerCode,
+                            ownerId = currentSession.ownerId ?: customer.ownerId,
+                            dairyId = currentSession.dairyId ?: customer.dairyId,
+                            actorRole = SessionRole.CUSTOMER.name,
+                            actorId = customer.customerId,
+                            action = if (lockedByInactivity) "CUSTOMER_AUTO_LOCK" else "CUSTOMER_LOGOUT",
+                            details = if (lockedByInactivity) {
+                                "Customer session locked automatically after inactivity."
+                            } else {
+                                "Customer signed out."
+                            },
+                            createdAt = now
+                        )
+                    )
+                    AuditRecorder.recordInTransaction(
+                        database = database,
+                        module = AuditModule.SESSION,
+                        action = if (lockedByInactivity) AuditActionType.AUTO_LOCK_TRIGGERED else AuditActionType.SESSION_LOGOUT,
+                        recordId = currentSession.sessionId ?: customer.customerCode,
+                        recordTitle = customer.customerCode,
+                        diffSummary = if (lockedByInactivity) "Customer auto-locked" else "Customer signed out",
+                        customerId = customer.customerId,
+                        customerCodeSnapshot = customer.customerCode,
+                        performedByOverride = customer.customerCode,
+                        createdAtMillis = now
+                    )
+                }
             }
         }
         Unit
@@ -727,7 +797,16 @@ class CustomerAuthRepositoryImpl(
                 val prev = otpChallengeDao.getLatestActiveChallenge(normalized)
                 val withinWindow = prev != null && !prev.isConsumed && now <= prev.expiresAtMillis
                 val nextResendCount = if (withinWindow) prev!!.resendCount + 1 else 0
-                if (withinWindow && nextResendCount > CUSTOMER_OTP_MAX_RESENDS) {
+                val quotaOk = SecurityCoordinator.consumeOtpRateLimitQuota(
+                    database = database,
+                    role = SessionRole.CUSTOMER,
+                    identifier = normalized,
+                    dairyId = mapping.dairyId,
+                    maxRequestsInWindow = CUSTOMER_OTP_MAX_RESENDS + 1,
+                    nowMillis = now,
+                    resetWindow = !withinWindow
+                )
+                if (!quotaOk || (withinWindow && nextResendCount > CUSTOMER_OTP_MAX_RESENDS)) {
                     return@withTransaction null
                 }
 
@@ -757,6 +836,18 @@ class CustomerAuthRepositoryImpl(
                         details = "Password reset OTP generated for ${ValidationUseCases.maskMobileNumber(normalized)} (resend #$nextResendCount).",
                         createdAt = now
                     )
+                )
+                AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.SECURITY,
+                    action = AuditActionType.OTP_REQUESTED,
+                    recordId = customer.customerCode,
+                    recordTitle = ValidationUseCases.maskMobileNumber(normalized),
+                    diffSummary = "Customer OTP requested (resend #$nextResendCount)",
+                    customerId = customer.customerId,
+                    customerCodeSnapshot = customer.customerCode,
+                    performedByOverride = customer.customerCode,
+                    createdAtMillis = now
                 )
                 nextResendCount
             } ?: return@withContext DomainResult.Failure(AuthError.OTP_RESEND_LIMIT_EXCEEDED)
@@ -825,6 +916,18 @@ class CustomerAuthRepositoryImpl(
             }
 
             otpChallengeDao.updateChallenge(challenge.copy(isVerified = true))
+            AuditRecorder.recordInTransaction(
+                database = database,
+                module = AuditModule.SECURITY,
+                action = AuditActionType.OTP_VERIFIED,
+                recordId = customer.customerCode,
+                recordTitle = ValidationUseCases.maskMobileNumber(normalized),
+                diffSummary = "Customer verified OTP challenge",
+                customerId = customer.customerId,
+                customerCodeSnapshot = customer.customerCode,
+                performedByOverride = customer.customerCode,
+                createdAtMillis = now
+            )
             DomainResult.Success(Unit)
         } catch (e: Exception) {
             DomainResult.Failure(AuthError.DATABASE_ERROR)
@@ -891,6 +994,13 @@ class CustomerAuthRepositoryImpl(
                 )
                 otpChallengeDao.updateChallenge(challenge.copy(isConsumed = true))
                 otpChallengeDao.invalidateActiveChallengesForCustomer(customer.customerId)
+                SecurityCoordinator.clearLoginRateLimit(database, SessionRole.CUSTOMER, normalized)
+                securityDao.revokeAllSessionsForActor(
+                    actorRole = SessionRole.CUSTOMER.name,
+                    actorId = customer.customerId,
+                    nowMillis = now,
+                    reason = "Customer password reset via OTP"
+                )
 
                 customerAuditDao.insertLog(
                     CustomerAuditLogEntity(
@@ -912,6 +1022,18 @@ class CustomerAuthRepositoryImpl(
                         createdAt = now,
                         customerId = customer.customerId
                     )
+                )
+                AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.SECURITY,
+                    action = AuditActionType.PASSWORD_CHANGED,
+                    recordId = customer.customerCode,
+                    recordTitle = customer.customerName,
+                    diffSummary = "Customer reset password via OTP (all sessions invalidated)",
+                    customerId = customer.customerId,
+                    customerCodeSnapshot = customer.customerCode,
+                    performedByOverride = customer.customerCode,
+                    createdAtMillis = now
                 )
                 DomainResult.Success(Unit)
             }
@@ -1051,7 +1173,7 @@ class CustomerAuthRepositoryImpl(
                 }
                 val payments = paymentEntities.map { it.toDomain() }
                 val legacy = legacyEntities
-                    .filter { it.customerId == cid && !it.isDeleted }
+                    .filter { it.customerId == cid && it.isDeleted == 0 }
                     .map { it.toLegacyFeedDomain() }
                 val summary = AnimalFeedValidation.computeCustomerSummaries(
                     customers = listOf(customer),

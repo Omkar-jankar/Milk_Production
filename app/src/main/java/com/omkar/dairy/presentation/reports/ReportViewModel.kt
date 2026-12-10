@@ -14,15 +14,23 @@ import com.omkar.dairy.domain.model.Customer
 import com.omkar.dairy.domain.model.CustomerFilterQuery
 import com.omkar.dairy.domain.model.CustomerWiseReportData
 import com.omkar.dairy.domain.model.DailyMilkReportData
+import com.omkar.dairy.domain.model.DairyPerformanceReportData
+import com.omkar.dairy.domain.model.FatSnfAnalysisReportData
+import com.omkar.dairy.domain.model.FeedCustomerLedgerReportData
+import com.omkar.dairy.domain.model.FeedSalesStockReportData
 import com.omkar.dairy.domain.model.FinancialSummaryReportData
+import com.omkar.dairy.domain.model.GeneratedReportCsv
 import com.omkar.dairy.domain.model.GeneratedReportPdf
 import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.model.MilkTypeReportData
 import com.omkar.dairy.domain.model.MonthlyReportData
 import com.omkar.dairy.domain.model.OutstandingReportData
 import com.omkar.dairy.domain.model.PaymentReportData
+import com.omkar.dairy.domain.model.PaymentStatusFilter
+import com.omkar.dairy.domain.model.PeriodComparisonReportData
 import com.omkar.dairy.domain.model.ReportAuditLog
 import com.omkar.dairy.domain.model.ReportCategory
+import com.omkar.dairy.domain.model.ReportCsvResult
 import com.omkar.dairy.domain.model.ReportDateError
 import com.omkar.dairy.domain.model.ReportDateFilterState
 import com.omkar.dairy.domain.model.ReportDatePreset
@@ -54,6 +62,12 @@ data class ReportPdfPreviewUiState(
     val isRendering: Boolean = false,
     val pdf: GeneratedReportPdf? = null,
     val pageBitmaps: List<Bitmap> = emptyList(),
+    val errorText: String? = null
+)
+
+data class ReportCsvUiState(
+    val isGenerating: Boolean = false,
+    val csv: GeneratedReportCsv? = null,
     val errorText: String? = null
 )
 
@@ -96,6 +110,9 @@ class ReportViewModel(
 
     private val _pdfPreviewState = MutableStateFlow(ReportPdfPreviewUiState())
     val pdfPreviewState: StateFlow<ReportPdfPreviewUiState> = _pdfPreviewState.asStateFlow()
+
+    private val _csvExportState = MutableStateFlow(ReportCsvUiState())
+    val csvExportState: StateFlow<ReportCsvUiState> = _csvExportState.asStateFlow()
 
     val activeLanguage: StateFlow<AppLanguage> = settingsRepository.observeSettings()
         .map { it.language }
@@ -178,6 +195,59 @@ class ReportViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    // Phase 15 Advanced Report Flows
+    val fatSnfReport: StateFlow<FatSnfAnalysisReportData?> = _filterState
+        .flatMapLatest { state ->
+            reportRepository.observeFatSnfAnalysisReport(
+                startDate = state.startDate,
+                endDate = state.endDate,
+                milkTypeFilter = state.milkTypeFilter,
+                sessionFilter = state.sessionFilter,
+                dairyIdFilter = state.selectedDairyId
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val feedSalesStockReport: StateFlow<FeedSalesStockReportData?> = _filterState
+        .flatMapLatest { state ->
+            reportRepository.observeFeedSalesStockReport(
+                startDate = state.startDate,
+                endDate = state.endDate,
+                dairyIdFilter = state.selectedDairyId
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val feedCustomerLedgerReport: StateFlow<FeedCustomerLedgerReportData?> = _filterState
+        .flatMapLatest { state ->
+            reportRepository.observeFeedCustomerLedgerReport(
+                startDate = state.startDate,
+                endDate = state.endDate,
+                dairyIdFilter = state.selectedDairyId
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val dairyPerformanceReport: StateFlow<DairyPerformanceReportData?> = _filterState
+        .flatMapLatest { state ->
+            reportRepository.observeDairyPerformanceReport(
+                startDate = state.startDate,
+                endDate = state.endDate,
+                dairyIdFilter = state.selectedDairyId
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val periodComparisonReport: StateFlow<PeriodComparisonReportData?> = _filterState
+        .flatMapLatest { state ->
+            reportRepository.observePeriodComparisonReport(
+                selectedMonth = state.selectedMonth,
+                selectedYear = state.selectedYear,
+                dairyIdFilter = state.selectedDairyId
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     fun selectDailyPreset(preset: ReportDatePreset) {
         val (s, e) = ReportCalculator.resolvePresetDateRange(preset)
         _dailyPresetState.value = preset to (s to e)
@@ -243,12 +313,32 @@ class ReportViewModel(
         _filterState.update { it.copy(selectedCustomerId = customerId) }
     }
 
+    fun selectMilkTypeFilter(milkType: MilkType?) {
+        _filterState.update { it.copy(milkTypeFilter = milkType) }
+    }
+
+    fun selectSessionFilter(session: CollectionSession?) {
+        _filterState.update { it.copy(sessionFilter = session) }
+    }
+
+    fun selectPaymentStatusFilter(status: PaymentStatusFilter) {
+        _filterState.update { it.copy(paymentStatusFilter = status) }
+    }
+
+    fun selectDairyFilter(dairyId: Long?) {
+        _filterState.update { it.copy(selectedDairyId = dairyId) }
+    }
+
     fun consumeDateError() {
         _dateErrorRes.value = null
     }
 
     fun consumeSnackbar() {
         _snackbarRes.value = null
+    }
+
+    fun consumeCsvState() {
+        _csvExportState.value = ReportCsvUiState()
     }
 
     fun exportReportPdf(category: ReportCategory, onReady: () -> Unit) {
@@ -258,27 +348,13 @@ class ReportViewModel(
 
         viewModelScope.launch {
             _pdfPreviewState.value = ReportPdfPreviewUiState(isGenerating = true)
-            val result = when (category) {
-                ReportCategory.DAILY -> reportRepository.generateDailyReportPdf(dailyRange.first, dailyRange.second, lang)
-                ReportCategory.MONTHLY -> reportRepository.generateMonthlyReportPdf(filter.selectedMonth, filter.selectedYear, lang)
-                ReportCategory.YEARLY -> reportRepository.generateYearlyReportPdf(filter.selectedYear, lang)
-                ReportCategory.CUSTOMER_WISE -> {
-                    val cId = filter.selectedCustomerId
-                    if (cId == null) {
-                        ReportPdfResult.Failure("No customer selected")
-                    } else {
-                        reportRepository.generateCustomerReportPdf(cId, filter.startDate, filter.endDate, lang)
-                    }
-                }
-                ReportCategory.COW_MILK -> reportRepository.generateMilkTypeReportPdf(MilkType.COW, filter.startDate, filter.endDate, lang)
-                ReportCategory.BUFFALO_MILK -> reportRepository.generateMilkTypeReportPdf(MilkType.BUFFALO, filter.startDate, filter.endDate, lang)
-                ReportCategory.MORNING_COLLECTION -> reportRepository.generateSessionReportPdf(CollectionSession.MORNING, filter.startDate, filter.endDate, lang)
-                ReportCategory.EVENING_COLLECTION -> reportRepository.generateSessionReportPdf(CollectionSession.EVENING, filter.startDate, filter.endDate, lang)
-                ReportCategory.PAYMENT -> reportRepository.generatePaymentReportPdf(filter.startDate, filter.endDate, lang)
-                ReportCategory.ADVANCE -> reportRepository.generateAdvanceReportPdf(filter.startDate, filter.endDate, lang)
-                ReportCategory.OUTSTANDING -> reportRepository.generateOutstandingReportPdf(lang)
-                ReportCategory.FINANCIAL_SUMMARY -> reportRepository.generateFinancialSummaryPdf(filter.startDate, filter.endDate, lang)
-            }
+            val result = reportRepository.generateCategoryReportPdf(
+                category = category,
+                filter = filter,
+                dailyStart = dailyRange.first,
+                dailyEnd = dailyRange.second,
+                language = lang
+            )
 
             when (result) {
                 is ReportPdfResult.Success -> {
@@ -304,6 +380,34 @@ class ReportViewModel(
         }
     }
 
+    fun exportReportCsv(category: ReportCategory, onReady: (GeneratedReportCsv) -> Unit = {}) {
+        val lang = activeLanguage.value
+        val filter = _filterState.value
+        val dailyRange = _dailyPresetState.value.second
+
+        viewModelScope.launch {
+            _csvExportState.value = ReportCsvUiState(isGenerating = true)
+            when (
+                val result = reportRepository.generateCsvReport(
+                    category = category,
+                    filter = filter,
+                    dailyStart = dailyRange.first,
+                    dailyEnd = dailyRange.second,
+                    language = lang
+                )
+            ) {
+                is ReportCsvResult.Success -> {
+                    _csvExportState.value = ReportCsvUiState(isGenerating = false, csv = result.csv)
+                    _snackbarRes.value = R.string.p15_msg_csv_exported
+                    onReady(result.csv)
+                }
+                is ReportCsvResult.Failure -> {
+                    _csvExportState.value = ReportCsvUiState(isGenerating = false, errorText = result.reason)
+                }
+            }
+        }
+    }
+
     fun saveActiveReportPdfToUri(uriString: String) {
         val activePdf = _pdfPreviewState.value.pdf ?: return
         viewModelScope.launch {
@@ -317,6 +421,19 @@ class ReportViewModel(
         }
     }
 
+    fun saveActiveCsvToUri(uriString: String) {
+        val activeCsv = _csvExportState.value.csv ?: return
+        viewModelScope.launch {
+            val ok = reportRepository.saveReportCsvToUri(
+                sourceFilePath = activeCsv.file.absolutePath,
+                targetUriString = uriString,
+                category = activeCsv.reportCategory,
+                dateRangeLabel = activeCsv.dateRangeLabel
+            )
+            _snackbarRes.value = if (ok) R.string.p15_msg_csv_exported else R.string.p7_err_pdf_save
+        }
+    }
+
     fun logReportShareOrPrint(action: String) {
         val activePdf = _pdfPreviewState.value.pdf ?: return
         viewModelScope.launch {
@@ -325,6 +442,17 @@ class ReportViewModel(
                 action = action,
                 dateRangeSummary = activePdf.dateRangeLabel,
                 fileName = activePdf.fileName
+            )
+        }
+    }
+
+    fun logCsvShare(category: ReportCategory, csv: GeneratedReportCsv) {
+        viewModelScope.launch {
+            reportRepository.logReportAction(
+                category = category,
+                action = "REPORT_CSV_SHARED",
+                dateRangeSummary = csv.dateRangeLabel,
+                fileName = csv.fileName
             )
         }
     }

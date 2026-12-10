@@ -620,7 +620,8 @@ private fun ReceiptSummaryRowCard(receipt: ReceiptRecord, langCode: String) {
 fun CustomerProfileSection(
     profile: CustomerPortalProfile?,
     langCode: String,
-    onRequestLogout: () -> Unit
+    onRequestLogout: () -> Unit,
+    onOpenSessionsAndDevices: () -> Unit = {}
 ) {
     if (profile == null) return
     val customer = profile.customer
@@ -685,6 +686,17 @@ fun CustomerProfileSection(
                     )
                 }
             }
+        }
+
+        androidx.compose.material3.OutlinedButton(
+            onClick = onOpenSessionsAndDevices,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("customer_portal_sessions_button")
+        ) {
+            Text(appString(R.string.p15_cust_sessions_title))
         }
 
         Button(

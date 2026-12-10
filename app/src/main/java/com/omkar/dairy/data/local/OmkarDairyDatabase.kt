@@ -9,6 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.omkar.dairy.data.dao.AdminAccountDao
 import com.omkar.dairy.data.dao.AdminAuditLogDao
 import com.omkar.dairy.data.dao.AdvanceAdjustmentDao
+import com.omkar.dairy.data.dao.AnimalFeedDao
 import com.omkar.dairy.data.dao.AnimalFeedSaleDao
 import com.omkar.dairy.data.dao.AppSettingsDao
 import com.omkar.dairy.data.dao.ApplicationActivityDao
@@ -21,6 +22,7 @@ import com.omkar.dairy.data.dao.CustomerDao
 import com.omkar.dairy.data.dao.CustomerLedgerDao
 import com.omkar.dairy.data.dao.CustomerOtpChallengeDao
 import com.omkar.dairy.data.dao.DairyExpenseDao
+import com.omkar.dairy.data.dao.DairyFinanceDao
 import com.omkar.dairy.data.dao.DairyProfileDao
 import com.omkar.dairy.data.dao.DashboardStatsDao
 import com.omkar.dairy.data.dao.GlobalMobileRegistryDao
@@ -32,6 +34,7 @@ import com.omkar.dairy.data.dao.OwnerDao
 import com.omkar.dairy.data.dao.OwnerOtpChallengeDao
 import com.omkar.dairy.data.dao.OwnerSequenceDao
 import com.omkar.dairy.data.dao.OwnerSubscriptionDao
+import com.omkar.dairy.data.dao.Phase15SecurityDao
 import com.omkar.dairy.data.dao.RateAuditDao
 import com.omkar.dairy.data.dao.RateChartDao
 import com.omkar.dairy.data.dao.RateEntryDao
@@ -48,6 +51,7 @@ import com.omkar.dairy.data.entity.AnimalFeedSaleEntity
 import com.omkar.dairy.data.entity.AppSettingsEntity
 import com.omkar.dairy.data.entity.ApplicationActivityEntity
 import com.omkar.dairy.data.entity.AuditHistoryEntity
+import com.omkar.dairy.data.entity.AuthSessionEntity
 import com.omkar.dairy.data.entity.BackupRecordEntity
 import com.omkar.dairy.data.entity.CustomerAdvanceEntity
 import com.omkar.dairy.data.entity.CustomerAuditLogEntity
@@ -55,9 +59,20 @@ import com.omkar.dairy.data.entity.CustomerAuthMappingEntity
 import com.omkar.dairy.data.entity.CustomerEntity
 import com.omkar.dairy.data.entity.CustomerLedgerTransactionEntity
 import com.omkar.dairy.data.entity.CustomerOtpChallengeEntity
+import com.omkar.dairy.data.entity.CustomExpenseCategoryEntity
 import com.omkar.dairy.data.entity.CustomerSequenceEntity
 import com.omkar.dairy.data.entity.DairyExpenseEntity
+import com.omkar.dairy.data.entity.DairyIncomeEntity
 import com.omkar.dairy.data.entity.DairyProfileEntity
+import com.omkar.dairy.data.entity.FinanceSequenceEntity
+import com.omkar.dairy.data.entity.FeedCustomerPaymentEntity
+import com.omkar.dairy.data.entity.FeedOrderEntity
+import com.omkar.dairy.data.entity.FeedOrderItemEntity
+import com.omkar.dairy.data.entity.FeedProductEntity
+import com.omkar.dairy.data.entity.FeedPurchaseEntity
+import com.omkar.dairy.data.entity.FeedPurchaseItemEntity
+import com.omkar.dairy.data.entity.FeedSequenceEntity
+import com.omkar.dairy.data.entity.FeedStockMovementEntity
 import com.omkar.dairy.data.entity.GlobalMobileRegistryEntity
 import com.omkar.dairy.data.entity.LedgerAuditEntity
 import com.omkar.dairy.data.entity.MilkCollectionEntity
@@ -71,10 +86,13 @@ import com.omkar.dairy.data.entity.OwnerSubscriptionEntity
 import com.omkar.dairy.data.entity.RateAuditEntity
 import com.omkar.dairy.data.entity.RateChartEntity
 import com.omkar.dairy.data.entity.RateEntryEntity
+import com.omkar.dairy.data.entity.RateLimitBucketEntity
 import com.omkar.dairy.data.entity.ReceiptEntity
 import com.omkar.dairy.data.entity.ReceiptSequenceEntity
 import com.omkar.dairy.data.entity.RecycleBinEntity
+import com.omkar.dairy.data.entity.RegisteredDeviceEntity
 import com.omkar.dairy.data.entity.ReportAuditEntity
+import com.omkar.dairy.data.entity.RestoreHistoryEntity
 import com.omkar.dairy.data.entity.SyncQueueEntity
 
 @Database(
@@ -113,9 +131,24 @@ import com.omkar.dairy.data.entity.SyncQueueEntity
         GlobalMobileRegistryEntity::class,
         CustomerAuthMappingEntity::class,
         CustomerOtpChallengeEntity::class,
-        CustomerAuditLogEntity::class
+        CustomerAuditLogEntity::class,
+        FeedProductEntity::class,
+        FeedStockMovementEntity::class,
+        FeedPurchaseEntity::class,
+        FeedPurchaseItemEntity::class,
+        FeedOrderEntity::class,
+        FeedOrderItemEntity::class,
+        FeedCustomerPaymentEntity::class,
+        FeedSequenceEntity::class,
+        CustomExpenseCategoryEntity::class,
+        DairyIncomeEntity::class,
+        FinanceSequenceEntity::class,
+        AuthSessionEntity::class,
+        RegisteredDeviceEntity::class,
+        RateLimitBucketEntity::class,
+        RestoreHistoryEntity::class
     ],
-    version = 12,
+    version = 15,
     exportSchema = false
 )
 abstract class OmkarDairyDatabase : RoomDatabase() {
@@ -152,8 +185,11 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
     abstract fun recycleBinDao(): RecycleBinDao
     abstract fun syncQueueDao(): SyncQueueDao
     abstract fun animalFeedSaleDao(): AnimalFeedSaleDao
+    abstract fun animalFeedDao(): AnimalFeedDao
     abstract fun milkSaleDao(): MilkSaleDao
     abstract fun dairyExpenseDao(): DairyExpenseDao
+    abstract fun dairyFinanceDao(): DairyFinanceDao
+    abstract fun phase15SecurityDao(): Phase15SecurityDao
 
     companion object {
         const val DATABASE_NAME = "omkar_dairy.db"
@@ -1399,6 +1435,456 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Phase 12 (v12) -> Phase 13 (v13) non-destructive migration.
+         * Adds complete Animal Feed (पशुखाद्य) Inventory, Purchase, Customer Order,
+         * Payment, Stock Movement, and Sequence tables while preserving all Phase 1-12 records.
+         */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `feed_products` (
+                        `productId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `dairyId` INTEGER NOT NULL,
+                        `productCode` TEXT NOT NULL,
+                        `productName` TEXT NOT NULL,
+                        `normalizedName` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `unit` TEXT NOT NULL,
+                        `purchasePrice` TEXT NOT NULL,
+                        `sellingPrice` TEXT NOT NULL,
+                        `stockQuantity` REAL NOT NULL,
+                        `lowStockThreshold` REAL NOT NULL,
+                        `isActive` INTEGER NOT NULL DEFAULT 1,
+                        `supplierName` TEXT,
+                        `remarks` TEXT,
+                        `isDeleted` INTEGER NOT NULL DEFAULT 0,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_products_ownerId_dairyId` ON `feed_products` (`ownerId`, `dairyId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_feed_products_ownerId_productCode` ON `feed_products` (`ownerId`, `productCode`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_products_ownerId_normalizedName` ON `feed_products` (`ownerId`, `normalizedName`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_products_isActive` ON `feed_products` (`isActive`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_products_isDeleted` ON `feed_products` (`isDeleted`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `feed_stock_movements` (
+                        `movementId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `dairyId` INTEGER NOT NULL,
+                        `productId` INTEGER NOT NULL,
+                        `productNameSnapshot` TEXT NOT NULL,
+                        `unitSnapshot` TEXT NOT NULL,
+                        `movementType` TEXT NOT NULL,
+                        `quantityDelta` REAL NOT NULL,
+                        `stockAfter` REAL NOT NULL,
+                        `unitCost` TEXT,
+                        `referenceType` TEXT,
+                        `referenceId` INTEGER,
+                        `remarks` TEXT,
+                        `actorName` TEXT NOT NULL,
+                        `movementDate` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`productId`) REFERENCES `feed_products`(`productId`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_stock_movements_ownerId_dairyId` ON `feed_stock_movements` (`ownerId`, `dairyId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_stock_movements_productId` ON `feed_stock_movements` (`productId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_stock_movements_movementDate` ON `feed_stock_movements` (`movementDate`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_stock_movements_createdAt` ON `feed_stock_movements` (`createdAt`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `feed_purchases` (
+                        `purchaseId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `dairyId` INTEGER NOT NULL,
+                        `purchaseNumber` TEXT NOT NULL,
+                        `purchaseDate` TEXT NOT NULL,
+                        `supplierName` TEXT NOT NULL,
+                        `supplierMobile` TEXT,
+                        `invoiceNumber` TEXT,
+                        `totalAmount` TEXT NOT NULL,
+                        `paidAmount` TEXT NOT NULL,
+                        `pendingAmount` TEXT NOT NULL,
+                        `paymentMode` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `remarks` TEXT,
+                        `isDeleted` INTEGER NOT NULL DEFAULT 0,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_purchases_ownerId_dairyId` ON `feed_purchases` (`ownerId`, `dairyId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_feed_purchases_ownerId_purchaseNumber` ON `feed_purchases` (`ownerId`, `purchaseNumber`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_purchases_purchaseDate` ON `feed_purchases` (`purchaseDate`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_purchases_status` ON `feed_purchases` (`status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_purchases_isDeleted` ON `feed_purchases` (`isDeleted`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `feed_purchase_items` (
+                        `itemId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `purchaseId` INTEGER NOT NULL,
+                        `productId` INTEGER NOT NULL,
+                        `productNameSnapshot` TEXT NOT NULL,
+                        `unitSnapshot` TEXT NOT NULL,
+                        `quantity` REAL NOT NULL,
+                        `unitCost` TEXT NOT NULL,
+                        `lineTotal` TEXT NOT NULL,
+                        FOREIGN KEY(`purchaseId`) REFERENCES `feed_purchases`(`purchaseId`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                        FOREIGN KEY(`productId`) REFERENCES `feed_products`(`productId`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_purchase_items_purchaseId` ON `feed_purchase_items` (`purchaseId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_purchase_items_productId` ON `feed_purchase_items` (`productId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `feed_orders` (
+                        `orderId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `dairyId` INTEGER NOT NULL,
+                        `orderNumber` TEXT NOT NULL,
+                        `customerId` INTEGER NOT NULL,
+                        `customerCodeSnapshot` TEXT NOT NULL,
+                        `customerNameSnapshot` TEXT NOT NULL,
+                        `customerMobileSnapshot` TEXT NOT NULL,
+                        `saleDate` TEXT NOT NULL,
+                        `totalAmount` TEXT NOT NULL,
+                        `paidAtSaleAmount` TEXT NOT NULL,
+                        `paidLaterAmount` TEXT NOT NULL,
+                        `billDeductedAmount` TEXT NOT NULL,
+                        `pendingDueAmount` TEXT NOT NULL,
+                        `settlementMode` TEXT NOT NULL,
+                        `linkedDuesTxId` INTEGER,
+                        `linkedAdjustmentTxId` INTEGER,
+                        `status` TEXT NOT NULL,
+                        `remarks` TEXT,
+                        `isDeleted` INTEGER NOT NULL DEFAULT 0,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`customerId`) REFERENCES `customers`(`customerId`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_orders_ownerId_dairyId` ON `feed_orders` (`ownerId`, `dairyId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_feed_orders_ownerId_orderNumber` ON `feed_orders` (`ownerId`, `orderNumber`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_orders_customerId` ON `feed_orders` (`customerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_orders_saleDate` ON `feed_orders` (`saleDate`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_orders_status` ON `feed_orders` (`status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_orders_isDeleted` ON `feed_orders` (`isDeleted`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `feed_order_items` (
+                        `itemId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `orderId` INTEGER NOT NULL,
+                        `productId` INTEGER NOT NULL,
+                        `productNameSnapshot` TEXT NOT NULL,
+                        `unitSnapshot` TEXT NOT NULL,
+                        `quantity` REAL NOT NULL,
+                        `unitPrice` TEXT NOT NULL,
+                        `lineTotal` TEXT NOT NULL,
+                        FOREIGN KEY(`orderId`) REFERENCES `feed_orders`(`orderId`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                        FOREIGN KEY(`productId`) REFERENCES `feed_products`(`productId`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_order_items_orderId` ON `feed_order_items` (`orderId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_order_items_productId` ON `feed_order_items` (`productId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `feed_customer_payments` (
+                        `paymentId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `dairyId` INTEGER NOT NULL,
+                        `paymentNumber` TEXT NOT NULL,
+                        `customerId` INTEGER NOT NULL,
+                        `customerCodeSnapshot` TEXT NOT NULL,
+                        `customerNameSnapshot` TEXT NOT NULL,
+                        `paymentDate` TEXT NOT NULL,
+                        `amount` TEXT NOT NULL,
+                        `paymentMode` TEXT NOT NULL,
+                        `referenceNumber` TEXT,
+                        `targetOrderId` INTEGER,
+                        `allocatedOrdersJson` TEXT,
+                        `remarks` TEXT,
+                        `status` TEXT NOT NULL,
+                        `reversedAt` INTEGER,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`customerId`) REFERENCES `customers`(`customerId`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_customer_payments_ownerId_dairyId` ON `feed_customer_payments` (`ownerId`, `dairyId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_feed_customer_payments_ownerId_paymentNumber` ON `feed_customer_payments` (`ownerId`, `paymentNumber`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_customer_payments_customerId` ON `feed_customer_payments` (`customerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_customer_payments_paymentDate` ON `feed_customer_payments` (`paymentDate`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_customer_payments_status` ON `feed_customer_payments` (`status`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `feed_sequences` (
+                        `sequenceKey` TEXT NOT NULL,
+                        `lastNumber` INTEGER NOT NULL,
+                        PRIMARY KEY(`sequenceKey`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        /**
+         * Phase 13 (v13) -> Phase 14 (v14) non-destructive migration.
+         * Extends `dairy_expenses` and `milk_sales` with tenant isolation and Phase 14 metadata,
+         * and adds `dairy_custom_expense_categories`, `dairy_incomes`, and `finance_sequences`.
+         */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 1. Extend milk_sales with tenant isolation columns
+                db.execSQL("ALTER TABLE `milk_sales` ADD COLUMN `ownerId` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `milk_sales` ADD COLUMN `dairyId` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_milk_sales_ownerId_dairyId` ON `milk_sales` (`ownerId`, `dairyId`)")
+                db.execSQL(
+                    """
+                    UPDATE `milk_sales`
+                    SET
+                        `ownerId` = COALESCE((SELECT o.`ownerId` FROM `owners` o ORDER BY o.`ownerId` ASC LIMIT 1), 1),
+                        `dairyId` = COALESCE((SELECT dp.`dairyId` FROM `dairy_profiles` dp ORDER BY dp.`dairyId` ASC LIMIT 1), 1)
+                    """.trimIndent()
+                )
+
+                // 2. Extend dairy_expenses non-destructively with Phase 14 tracking fields
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `ownerId` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `dairyId` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `expenseNumber` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `customCategoryId` INTEGER")
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `customCategoryName` TEXT")
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `paymentStatus` TEXT NOT NULL DEFAULT 'PAID'")
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `receiptAttachmentUri` TEXT")
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `createdBy` TEXT NOT NULL DEFAULT 'Dairy Owner'")
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `updatedBy` TEXT NOT NULL DEFAULT 'Dairy Owner'")
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `deletedAt` INTEGER")
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `deletedBy` TEXT")
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `deletionReason` TEXT")
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `duplicateGuardKey` TEXT")
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `recordVersion` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `syncStatus` TEXT NOT NULL DEFAULT 'PENDING'")
+                db.execSQL("ALTER TABLE `dairy_expenses` ADD COLUMN `syncUuid` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dairy_expenses_ownerId_dairyId` ON `dairy_expenses` (`ownerId`, `dairyId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dairy_expenses_paymentStatus` ON `dairy_expenses` (`paymentStatus`)")
+                db.execSQL(
+                    """
+                    UPDATE `dairy_expenses`
+                    SET
+                        `ownerId` = COALESCE((SELECT o.`ownerId` FROM `owners` o ORDER BY o.`ownerId` ASC LIMIT 1), 1),
+                        `dairyId` = COALESCE((SELECT dp.`dairyId` FROM `dairy_profiles` dp ORDER BY dp.`dairyId` ASC LIMIT 1), 1),
+                        `expenseNumber` = CASE WHEN `expenseNumber` = '' THEN 'EXP-' || printf('%05d', `expenseId`) ELSE `expenseNumber` END,
+                        `syncUuid` = CASE WHEN `syncUuid` = '' THEN 'EXP-' || `expenseId` ELSE `syncUuid` END
+                    """.trimIndent()
+                )
+
+                // 3. Create dairy_custom_expense_categories
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `dairy_custom_expense_categories` (
+                        `categoryId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `dairyId` INTEGER NOT NULL,
+                        `categoryName` TEXT NOT NULL,
+                        `normalizedName` TEXT NOT NULL,
+                        `description` TEXT,
+                        `isActive` INTEGER NOT NULL DEFAULT 1,
+                        `isDeleted` INTEGER NOT NULL DEFAULT 0,
+                        `createdBy` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `syncUuid` TEXT NOT NULL DEFAULT ''
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dairy_custom_expense_categories_ownerId_dairyId` ON `dairy_custom_expense_categories` (`ownerId`, `dairyId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_dairy_custom_expense_categories_ownerId_dairyId_normalizedName` ON `dairy_custom_expense_categories` (`ownerId`, `dairyId`, `normalizedName`)")
+
+                // 4. Create dairy_incomes
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `dairy_incomes` (
+                        `incomeId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `dairyId` INTEGER NOT NULL,
+                        `incomeNumber` TEXT NOT NULL,
+                        `incomeTitle` TEXT NOT NULL,
+                        `incomeCategory` TEXT NOT NULL,
+                        `amount` TEXT NOT NULL,
+                        `incomeDate` TEXT NOT NULL,
+                        `paymentMode` TEXT NOT NULL,
+                        `receivedFrom` TEXT,
+                        `description` TEXT,
+                        `referenceNumber` TEXT,
+                        `receiptAttachmentUri` TEXT,
+                        `createdBy` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedBy` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `transactionStatus` TEXT NOT NULL DEFAULT 'POSTED',
+                        `isDeleted` INTEGER NOT NULL DEFAULT 0,
+                        `deletedAt` INTEGER,
+                        `deletedBy` TEXT,
+                        `deletionReason` TEXT,
+                        `duplicateGuardKey` TEXT,
+                        `recordVersion` INTEGER NOT NULL DEFAULT 1,
+                        `syncStatus` TEXT NOT NULL DEFAULT 'PENDING',
+                        `syncUuid` TEXT NOT NULL DEFAULT ''
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dairy_incomes_ownerId_dairyId` ON `dairy_incomes` (`ownerId`, `dairyId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_dairy_incomes_ownerId_incomeNumber` ON `dairy_incomes` (`ownerId`, `incomeNumber`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dairy_incomes_incomeDate` ON `dairy_incomes` (`incomeDate`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dairy_incomes_incomeCategory` ON `dairy_incomes` (`incomeCategory`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dairy_incomes_isDeleted` ON `dairy_incomes` (`isDeleted`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dairy_incomes_transactionStatus` ON `dairy_incomes` (`transactionStatus`)")
+
+                // 5. Create finance_sequences
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `finance_sequences` (
+                        `sequenceKey` TEXT NOT NULL,
+                        `lastNumber` INTEGER NOT NULL,
+                        PRIMARY KEY(`sequenceKey`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        /**
+         * Phase 14 (v14) -> Phase 15 (v15) non-destructive migration.
+         * Adds sessionVersion tracking, auth_sessions, registered_devices, rate_limit_buckets,
+         * restore_history, and Phase 15 reporting composite indexes.
+         */
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `admin_accounts` ADD COLUMN `sessionVersion` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `sessionVersion` INTEGER NOT NULL DEFAULT 1")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `auth_sessions` (
+                        `sessionId` TEXT NOT NULL,
+                        `actorRole` TEXT NOT NULL,
+                        `actorId` INTEGER NOT NULL,
+                        `ownerId` INTEGER,
+                        `dairyId` INTEGER,
+                        `actorLabel` TEXT NOT NULL,
+                        `deviceId` TEXT NOT NULL,
+                        `deviceName` TEXT NOT NULL,
+                        `sessionVersion` INTEGER NOT NULL DEFAULT 1,
+                        `createdAtMillis` INTEGER NOT NULL,
+                        `lastActiveAtMillis` INTEGER NOT NULL,
+                        `expiresAtMillis` INTEGER NOT NULL,
+                        `isCurrentDevice` INTEGER NOT NULL DEFAULT 0,
+                        `isRevoked` INTEGER NOT NULL DEFAULT 0,
+                        `revokedAtMillis` INTEGER,
+                        `revokedReason` TEXT,
+                        `suspiciousFlag` INTEGER NOT NULL DEFAULT 0,
+                        `suspiciousReason` TEXT,
+                        PRIMARY KEY(`sessionId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_auth_sessions_actorRole_actorId` ON `auth_sessions` (`actorRole`, `actorId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_auth_sessions_ownerId_dairyId` ON `auth_sessions` (`ownerId`, `dairyId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_auth_sessions_deviceId` ON `auth_sessions` (`deviceId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_auth_sessions_isRevoked` ON `auth_sessions` (`isRevoked`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_auth_sessions_lastActiveAtMillis` ON `auth_sessions` (`lastActiveAtMillis`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `registered_devices` (
+                        `deviceId` TEXT NOT NULL,
+                        `actorRole` TEXT NOT NULL,
+                        `actorId` INTEGER NOT NULL,
+                        `ownerId` INTEGER,
+                        `dairyId` INTEGER,
+                        `deviceName` TEXT NOT NULL,
+                        `deviceModel` TEXT NOT NULL,
+                        `osVersion` TEXT NOT NULL,
+                        `isTrusted` INTEGER NOT NULL DEFAULT 1,
+                        `firstSeenAtMillis` INTEGER NOT NULL,
+                        `lastSeenAtMillis` INTEGER NOT NULL,
+                        `loginCount` INTEGER NOT NULL DEFAULT 1,
+                        PRIMARY KEY(`deviceId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_registered_devices_actorRole_actorId` ON `registered_devices` (`actorRole`, `actorId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_registered_devices_ownerId_dairyId` ON `registered_devices` (`ownerId`, `dairyId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_registered_devices_lastSeenAtMillis` ON `registered_devices` (`lastSeenAtMillis`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `rate_limit_buckets` (
+                        `bucketKey` TEXT NOT NULL,
+                        `scopeType` TEXT NOT NULL,
+                        `actorRole` TEXT NOT NULL,
+                        `identifierHash` TEXT NOT NULL,
+                        `dairyId` INTEGER,
+                        `attemptCount` INTEGER NOT NULL DEFAULT 0,
+                        `windowStartMillis` INTEGER NOT NULL,
+                        `lockedUntilMillis` INTEGER,
+                        `lockoutEscalationLevel` INTEGER NOT NULL DEFAULT 0,
+                        `updatedAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`bucketKey`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_rate_limit_buckets_scopeType_actorRole` ON `rate_limit_buckets` (`scopeType`, `actorRole`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_rate_limit_buckets_lockedUntilMillis` ON `rate_limit_buckets` (`lockedUntilMillis`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `restore_history` (
+                        `restoreId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `backupId` TEXT,
+                        `sourceLocation` TEXT NOT NULL,
+                        `fileName` TEXT NOT NULL,
+                        `formatVersion` INTEGER NOT NULL DEFAULT 1,
+                        `schemaVersion` INTEGER NOT NULL DEFAULT 15,
+                        `status` TEXT NOT NULL,
+                        `restoredRecordCount` INTEGER NOT NULL DEFAULT 0,
+                        `summaryText` TEXT NOT NULL,
+                        `errorDetails` TEXT,
+                        `performedBy` TEXT NOT NULL,
+                        `ownerId` INTEGER,
+                        `dairyId` INTEGER,
+                        `restoredAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_restore_history_restoredAtMillis` ON `restore_history` (`restoredAtMillis`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_restore_history_ownerId_dairyId` ON `restore_history` (`ownerId`, `dairyId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_restore_history_status` ON `restore_history` (`status`)")
+
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dairy_expenses_ownerId_dairyId_expenseDate` ON `dairy_expenses` (`ownerId`, `dairyId`, `expenseDate`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_orders_ownerId_dairyId_saleDate` ON `feed_orders` (`ownerId`, `dairyId`, `saleDate`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dairy_incomes_ownerId_dairyId_incomeDate` ON `dairy_incomes` (`ownerId`, `dairyId`, `incomeDate`)")
+            }
+        }
+
         val MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -1410,7 +1896,10 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
             MIGRATION_8_9,
             MIGRATION_9_10,
             MIGRATION_10_11,
-            MIGRATION_11_12
+            MIGRATION_11_12,
+            MIGRATION_12_13,
+            MIGRATION_13_14,
+            MIGRATION_14_15
         )
 
         @Volatile

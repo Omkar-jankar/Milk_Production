@@ -21,17 +21,21 @@ import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.omkar.dairy.domain.model.ActivityLogItem
 import com.omkar.dairy.domain.model.AppSettings
+import com.omkar.dairy.domain.model.DairyFinanceDashboardSummary
 import com.omkar.dairy.domain.model.DairyProfile
 import com.omkar.dairy.domain.model.DashboardCollectionSummary
+import com.omkar.dairy.domain.repository.DairyFinanceRepository
 import com.omkar.dairy.domain.repository.DairyProfileRepository
 import com.omkar.dairy.domain.repository.DashboardRepository
 import com.omkar.dairy.domain.repository.SettingsRepository
 import com.omkar.dairy.utils.ConnectivityMonitor
+import com.omkar.dairy.utils.DateTimeFormatterUtil
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -79,8 +83,24 @@ class DashboardViewModel(
     private val dairyProfileRepository: DairyProfileRepository,
     private val dashboardRepository: DashboardRepository,
     private val settingsRepository: SettingsRepository,
-    connectivityMonitor: ConnectivityMonitor
+    connectivityMonitor: ConnectivityMonitor,
+    dairyFinanceRepository: DairyFinanceRepository? = null
 ) : ViewModel() {
+
+    val financeSummary: StateFlow<DairyFinanceDashboardSummary> =
+        (dairyFinanceRepository?.observeDashboardFinanceSummary() ?: flowOf(
+            DairyFinanceDashboardSummary(
+                todayDate = DateTimeFormatterUtil.todayIsoDate(),
+                monthPrefix = DateTimeFormatterUtil.todayIsoDate().take(7)
+            )
+        )).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = DairyFinanceDashboardSummary(
+                todayDate = DateTimeFormatterUtil.todayIsoDate(),
+                monthPrefix = DateTimeFormatterUtil.todayIsoDate().take(7)
+            )
+        )
 
     val contentState: StateFlow<DashboardContentState> = combine(
         dairyProfileRepository.observeDairyProfile(),
@@ -142,7 +162,8 @@ class DashboardViewModel(
         private val dairyProfileRepository: DairyProfileRepository,
         private val dashboardRepository: DashboardRepository,
         private val settingsRepository: SettingsRepository,
-        private val connectivityMonitor: ConnectivityMonitor
+        private val connectivityMonitor: ConnectivityMonitor,
+        private val dairyFinanceRepository: DairyFinanceRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -150,7 +171,8 @@ class DashboardViewModel(
                 dairyProfileRepository = dairyProfileRepository,
                 dashboardRepository = dashboardRepository,
                 settingsRepository = settingsRepository,
-                connectivityMonitor = connectivityMonitor
+                connectivityMonitor = connectivityMonitor,
+                dairyFinanceRepository = dairyFinanceRepository
             ) as T
         }
     }

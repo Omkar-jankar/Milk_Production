@@ -71,6 +71,7 @@ enum class PaymentMode {
     PAYTM,
     UPI,
     BANK_TRANSFER,
+    CHEQUE,
     OTHER;
 
     companion object {

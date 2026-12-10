@@ -634,6 +634,9 @@ private fun auditModuleLabel(module: AuditModule): String = when (module) {
     AuditModule.RECYCLE_BIN -> appString(R.string.p9_mod_recycle_bin)
     AuditModule.SETTINGS -> appString(R.string.p9_mod_settings)
     AuditModule.SYNC -> appString(R.string.p9_mod_sync)
+    AuditModule.ANIMAL_FEED -> appString(R.string.p13_audit_mod_animal_feed)
+    AuditModule.EXPENSE -> appString(R.string.p14_audit_mod_expense)
+    AuditModule.INCOME -> appString(R.string.p14_audit_mod_income)
 }
 
 @Composable
@@ -661,4 +664,20 @@ private fun auditActionLabel(action: AuditActionType): String = when (action) {
     AuditActionType.RECORD_PERMANENTLY_DELETED -> appString(R.string.p9_act_permanently_deleted)
     AuditActionType.IMPORTANT_SETTINGS_UPDATED -> appString(R.string.p9_act_settings_updated)
     AuditActionType.CONFLICT_RESOLVED -> appString(R.string.p9_act_conflict_resolved)
+    AuditActionType.ANIMAL_FEED_PRODUCT_SAVED -> appString(R.string.p13_audit_act_product_saved)
+    AuditActionType.ANIMAL_FEED_STOCK_ADJUSTED -> appString(R.string.p13_audit_act_stock_adjusted)
+    AuditActionType.ANIMAL_FEED_PURCHASE_CREATED -> appString(R.string.p13_audit_act_purchase_created)
+    AuditActionType.ANIMAL_FEED_PURCHASE_CANCELLED -> appString(R.string.p13_audit_act_purchase_cancelled)
+    AuditActionType.ANIMAL_FEED_SALE_CREATED -> appString(R.string.p13_audit_act_sale_created)
+    AuditActionType.ANIMAL_FEED_PAYMENT_RECORDED -> appString(R.string.p13_audit_act_payment_recorded)
+    AuditActionType.EXPENSE_CREATED -> appString(R.string.p14_audit_act_expense_created)
+    AuditActionType.EXPENSE_UPDATED -> appString(R.string.p14_audit_act_expense_updated)
+    AuditActionType.EXPENSE_DELETED -> appString(R.string.p14_audit_act_expense_deleted)
+    AuditActionType.EXPENSE_RESTORED -> appString(R.string.p14_audit_act_expense_restored)
+    AuditActionType.EXPENSE_CATEGORY_SAVED -> appString(R.string.p14_audit_act_expense_cat_saved)
+    AuditActionType.INCOME_CREATED -> appString(R.string.p14_audit_act_income_created)
+    AuditActionType.INCOME_UPDATED -> appString(R.string.p14_audit_act_income_updated)
+    AuditActionType.INCOME_DELETED -> appString(R.string.p14_audit_act_income_deleted)
+    AuditActionType.INCOME_RESTORED -> appString(R.string.p14_audit_act_income_restored)
+    AuditActionType.INCOME_REVERSED -> appString(R.string.p14_audit_act_income_reversed)
 }

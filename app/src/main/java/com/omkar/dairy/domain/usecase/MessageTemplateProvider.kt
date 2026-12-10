@@ -6,6 +6,8 @@ import com.omkar.dairy.domain.model.CustomerAdvance
 import com.omkar.dairy.domain.model.CustomerFinancialSummary
 import com.omkar.dairy.domain.model.CustomerStatementData
 import com.omkar.dairy.domain.model.DairyProfile
+import com.omkar.dairy.domain.model.FeedCustomerPayment
+import com.omkar.dairy.domain.model.FeedOrder
 import com.omkar.dairy.domain.model.LedgerTransaction
 import com.omkar.dairy.domain.model.MilkCollection
 import com.omkar.dairy.domain.model.MilkType
@@ -368,6 +370,124 @@ object MessageTemplateProvider {
         )
     }
 
+    fun buildFeedSaleDraft(
+        dairyProfile: DairyProfile?,
+        customer: Customer,
+        order: FeedOrder,
+        channel: ShareChannel,
+        receiptId: Long? = null,
+        pdfFileUri: String? = null
+    ): ShareMessageDraft {
+        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "ओंकार डेअरी"
+        val dairyNameEn = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "Omkar Dairy"
+        val dateDisplay = DateTimeFormatterUtil.formatIndianDate(order.saleDate)
+        val totalFmt = CollectionMoneyCalculator.formatCurrency(order.totalAmount)
+        val paidFmt = CollectionMoneyCalculator.formatCurrency(order.paidAtSaleAmount.add(order.paidLaterAmount))
+        val billDedFmt = CollectionMoneyCalculator.formatCurrency(order.billDeductedAmount)
+        val dueFmt = CollectionMoneyCalculator.formatCurrency(order.pendingDueAmount)
+        val itemNames = order.items.joinToString(", ") { it.productNameSnapshot }.take(90)
+
+        val marathi = buildString {
+            appendLine("*$dairyName* - पशुखाद्य विक्री पावती (${order.orderNumber})")
+            appendLine("ग्राहक: ${customer.customerName} (${customer.customerCode})")
+            appendLine("दिनांक: $dateDisplay")
+            if (itemNames.isNotBlank()) appendLine("तपशील: $itemNames")
+            appendLine("एकूण रक्कम: $totalFmt")
+            if (order.paidAtSaleAmount.add(order.paidLaterAmount) > BigDecimal.ZERO) {
+                appendLine("जमा रक्कम: $paidFmt")
+            }
+            if (order.billDeductedAmount > BigDecimal.ZERO) {
+                appendLine("दूध बिलातून कपात: $billDedFmt")
+            }
+            append("उर्वरित येणे बाकी: $dueFmt")
+        }
+
+        val english = buildString {
+            appendLine("*$dairyNameEn* - Animal Feed Sale (${order.orderNumber})")
+            appendLine("Customer: ${customer.customerName} (${customer.customerCode})")
+            appendLine("Date: $dateDisplay")
+            if (itemNames.isNotBlank()) appendLine("Items: $itemNames")
+            appendLine("Total Amount: $totalFmt")
+            if (order.paidAtSaleAmount.add(order.paidLaterAmount) > BigDecimal.ZERO) {
+                appendLine("Paid: $paidFmt")
+            }
+            if (order.billDeductedAmount > BigDecimal.ZERO) {
+                appendLine("Milk Bill Deducted: $billDedFmt")
+            }
+            append("Pending Due: $dueFmt")
+        }
+
+        val smsMr = "$dairyName: ${customer.customerName}, पशुखाद्य बिल (${order.orderNumber}) दि.$dateDisplay एकूण $totalFmt, बाकी $dueFmt."
+        val smsEn = "$dairyNameEn: ${customer.customerName}, Feed order ${order.orderNumber} ($dateDisplay) Total $totalFmt, Due $dueFmt."
+
+        return ShareMessageDraft(
+            channel = channel,
+            customerId = customer.customerId,
+            customerName = customer.customerName,
+            recipientMobile = customer.mobileNumber,
+            title = "Feed Sale • ${order.orderNumber}",
+            marathiMessage = marathi,
+            englishMessage = english,
+            marathiSmsShort = smsMr,
+            englishSmsShort = smsEn,
+            sourceReceiptId = receiptId,
+            pdfFileUri = pdfFileUri,
+            sourceDescription = "FeedOrder #${order.orderId}"
+        )
+    }
+
+    fun buildFeedPaymentDraft(
+        dairyProfile: DairyProfile?,
+        customer: Customer,
+        payment: FeedCustomerPayment,
+        remainingDueAfterPayment: BigDecimal,
+        channel: ShareChannel,
+        receiptId: Long? = null,
+        pdfFileUri: String? = null
+    ): ShareMessageDraft {
+        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "ओंकार डेअरी"
+        val dairyNameEn = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "Omkar Dairy"
+        val dateDisplay = DateTimeFormatterUtil.formatIndianDate(payment.paymentDate)
+        val amtFmt = CollectionMoneyCalculator.formatCurrency(payment.amount)
+        val dueFmt = CollectionMoneyCalculator.formatCurrency(remainingDueAfterPayment)
+        val modeMr = paymentModeMarathi(payment.paymentMode)
+        val modeEn = paymentModeEnglish(payment.paymentMode)
+
+        val marathi = buildString {
+            appendLine("*$dairyName* - पशुखाद्य पेमेंट पावती (${payment.paymentNumber})")
+            appendLine("ग्राहक: ${customer.customerName} (${customer.customerCode})")
+            appendLine("दिनांक: $dateDisplay")
+            appendLine("पेमेंट रक्कम: $amtFmt ($modeMr)")
+            append("पेमेंटनंतर पशुखाद्य बाकी: $dueFmt")
+        }
+
+        val english = buildString {
+            appendLine("*$dairyNameEn* - Animal Feed Payment (${payment.paymentNumber})")
+            appendLine("Customer: ${customer.customerName} (${customer.customerCode})")
+            appendLine("Date: $dateDisplay")
+            appendLine("Amount Paid: $amtFmt ($modeEn)")
+            append("Remaining Feed Due: $dueFmt")
+        }
+
+        val smsMr = "$dairyName: ${customer.customerName}, पशुखाद्य पेमेंट $amtFmt ($modeMr) दि.$dateDisplay जमा. बाकी: $dueFmt."
+        val smsEn = "$dairyNameEn: ${customer.customerName}, Feed payment $amtFmt ($modeEn) on $dateDisplay recorded. Due: $dueFmt."
+
+        return ShareMessageDraft(
+            channel = channel,
+            customerId = customer.customerId,
+            customerName = customer.customerName,
+            recipientMobile = customer.mobileNumber,
+            title = "Feed Payment • ${payment.paymentNumber}",
+            marathiMessage = marathi,
+            englishMessage = english,
+            marathiSmsShort = smsMr,
+            englishSmsShort = smsEn,
+            sourceReceiptId = receiptId,
+            pdfFileUri = pdfFileUri,
+            sourceDescription = "FeedPayment #${payment.paymentId}"
+        )
+    }
+
     private fun paymentModeMarathi(mode: PaymentMode?): String = when (mode) {
         PaymentMode.CASH -> "रोख (Cash)"
         PaymentMode.PHONEPE -> "PhonePe"
@@ -375,6 +495,7 @@ object MessageTemplateProvider {
         PaymentMode.PAYTM -> "Paytm"
         PaymentMode.UPI -> "UPI"
         PaymentMode.BANK_TRANSFER -> "बँक ट्रान्सफर"
+        PaymentMode.CHEQUE -> "चेक (Cheque)"
         PaymentMode.OTHER -> "इतर"
         null -> "रोख"
     }
@@ -386,6 +507,7 @@ object MessageTemplateProvider {
         PaymentMode.PAYTM -> "Paytm"
         PaymentMode.UPI -> "UPI"
         PaymentMode.BANK_TRANSFER -> "Bank Transfer"
+        PaymentMode.CHEQUE -> "Cheque"
         PaymentMode.OTHER -> "Other"
         null -> "Cash"
     }

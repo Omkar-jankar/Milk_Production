@@ -4,7 +4,9 @@ import java.math.BigDecimal
 
 enum class FeedUnit {
     BAGS,
-    KG;
+    KG,
+    PACKET,
+    PIECE;
 
     companion object {
         fun fromCode(code: String?): FeedUnit = entries.firstOrNull { it.name == code } ?: BAGS
@@ -67,21 +69,58 @@ data class MilkSale(
     val isPaid: Boolean,
     val remarks: String?,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val ownerId: Long = 1L,
+    val dairyId: Long = 1L
 )
 
 enum class ExpenseCategory {
+    ANIMAL_FEED_PURCHASE,
+    SALARY,
     ELECTRICITY,
     RENT,
-    SALARY,
+    VEHICLE_DIESEL,
+    VEHICLE_MAINTENANCE,
+    MILK_TRANSPORTATION,
     TRANSPORT,
     MAINTENANCE,
     EQUIPMENT,
-    OTHER;
+    PACKAGING_EXPENSES,
+    MEDICAL_VETERINARY,
+    OTHER,
+    CUSTOM;
 
     companion object {
         fun fromCode(code: String?): ExpenseCategory =
             entries.firstOrNull { it.name == code } ?: OTHER
+
+        /**
+         * Returns the 11 canonical Phase 14 built-in categories for clean UI selection,
+         * while preserving legacy enum aliases (TRANSPORT, MAINTENANCE) for stored DB rows.
+         */
+        val builtInCategories: List<ExpenseCategory> = listOf(
+            ANIMAL_FEED_PURCHASE,
+            SALARY,
+            ELECTRICITY,
+            RENT,
+            VEHICLE_DIESEL,
+            VEHICLE_MAINTENANCE,
+            MILK_TRANSPORTATION,
+            EQUIPMENT,
+            PACKAGING_EXPENSES,
+            MEDICAL_VETERINARY,
+            OTHER
+        )
+    }
+}
+
+enum class ExpensePaymentStatus {
+    PAID,
+    PENDING;
+
+    companion object {
+        fun fromCode(code: String?): ExpensePaymentStatus =
+            entries.firstOrNull { it.name == code } ?: PAID
     }
 }
 
@@ -95,5 +134,20 @@ data class DairyExpense(
     val paidTo: String?,
     val remarks: String?,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val ownerId: Long = 1L,
+    val dairyId: Long = 1L,
+    val expenseNumber: String = "",
+    val customCategoryId: Long? = null,
+    val customCategoryName: String? = null,
+    val paymentStatus: ExpensePaymentStatus = ExpensePaymentStatus.PAID,
+    val receiptAttachmentUri: String? = null,
+    val createdBy: String = "Dairy Owner",
+    val updatedBy: String = "Dairy Owner",
+    val isDeleted: Boolean = false,
+    val deletedAt: Long? = null,
+    val deletedBy: String? = null,
+    val deletionReason: String? = null,
+    val syncUuid: String = ""
 )
+

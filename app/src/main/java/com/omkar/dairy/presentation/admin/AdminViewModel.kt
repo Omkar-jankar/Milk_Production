@@ -290,8 +290,8 @@ class AdminViewModel(
                 is DomainResult.Failure -> {
                     val err = when (res.error) {
                         AuthError.ADMIN_NOT_INITIALIZED -> R.string.p11_admin_not_initialized_banner
-                        AuthError.ACCOUNT_LOCKED -> R.string.p11_err_account_locked
-                        else -> R.string.err_invalid_credentials
+                        AuthError.ACCOUNT_LOCKED -> R.string.p15_err_account_locked_15m
+                        else -> R.string.p15_err_login_generic
                     }
                     _loginState.update { it.copy(isLoading = false, formError = err) }
                 }

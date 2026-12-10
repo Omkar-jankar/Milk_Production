@@ -340,10 +340,14 @@ class FirebaseBackupService(private val context: Context) {
 
     private suspend fun markCloudMetadataFailed(docPath: String, errorMsg: String?) {
         runCatching {
+            val safeDetails = com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(
+                errorMsg ?: "Upload failed",
+                maxLen = 300
+            )
             firestore.document(docPath).update(
                 mapOf<String, Any?>(
                     "status" to BackupStatus.FAILED.name,
-                    "errorDetails" to (errorMsg ?: "Upload failed").take(500),
+                    "errorDetails" to safeDetails,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -361,10 +365,17 @@ class FirebaseBackupService(private val context: Context) {
             ?: exception
 
         val currentUser = runCatching { auth.currentUser }.getOrNull()
+        val scrubbedMsg = com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(
+            rootError.message ?: rootError.javaClass.simpleName
+        )
+        val scrubbedPath = com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(
+            path ?: "unknown",
+            maxLen = 180
+        )
         val errorInfoJson = JSONObject().apply {
-            put("error", rootError.message ?: rootError.toString())
+            put("error", scrubbedMsg)
             put("operationType", operationType.value)
-            put("path", path)
+            put("path", scrubbedPath)
             put("isSignedIn", currentUser != null)
         }
 

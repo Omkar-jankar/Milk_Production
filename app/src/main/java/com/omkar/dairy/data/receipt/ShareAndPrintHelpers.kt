@@ -115,16 +115,46 @@ object WhatsAppShareHelper {
         pdfFile: File,
         caption: String?,
         preferWhatsApp: Boolean
+    ): Boolean = shareFile(
+        context = context,
+        file = pdfFile,
+        mimeType = "application/pdf",
+        caption = caption,
+        preferWhatsApp = preferWhatsApp
+    )
+
+    /**
+     * Shares a generated CSV file via FileProvider URI.
+     */
+    fun shareCsv(
+        context: Context,
+        csvFile: File,
+        caption: String?,
+        preferWhatsApp: Boolean = false
+    ): Boolean = shareFile(
+        context = context,
+        file = csvFile,
+        mimeType = "text/csv",
+        caption = caption,
+        preferWhatsApp = preferWhatsApp
+    )
+
+    fun shareFile(
+        context: Context,
+        file: File,
+        mimeType: String,
+        caption: String?,
+        preferWhatsApp: Boolean
     ): Boolean {
-        if (!pdfFile.exists() || pdfFile.length() <= 0L) return false
+        if (!file.exists() || file.length() <= 0L) return false
         val uri = runCatching {
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         }.getOrNull() ?: return false
 
         val whatsappPkg = if (preferWhatsApp) findInstalledWhatsAppPackage(context) else null
         if (whatsappPkg != null) {
             val waIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/pdf"
+                type = mimeType
                 putExtra(Intent.EXTRA_STREAM, uri)
                 if (!caption.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, caption)
                 setPackage(whatsappPkg)
@@ -138,7 +168,7 @@ object WhatsAppShareHelper {
         }
 
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             if (!caption.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, caption)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

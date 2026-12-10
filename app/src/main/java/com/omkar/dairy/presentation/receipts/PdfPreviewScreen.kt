@@ -541,4 +541,6 @@ fun receiptTypeStringRes(type: ReceiptType): Int = when (type) {
     ReceiptType.ADVANCE -> R.string.receipt_type_advance
     ReceiptType.CUSTOMER_LEDGER_STATEMENT -> R.string.receipt_type_ledger_statement
     ReceiptType.MONTHLY_STATEMENT -> R.string.receipt_type_monthly_statement
+    ReceiptType.ANIMAL_FEED_SALE -> R.string.p13_receipt_type_feed_sale
+    ReceiptType.ANIMAL_FEED_PAYMENT -> R.string.p13_receipt_type_feed_payment
 }

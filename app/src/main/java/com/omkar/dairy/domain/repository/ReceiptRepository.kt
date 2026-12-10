@@ -113,6 +113,26 @@ interface ReceiptRepository {
         channel: ShareChannel
     ): ShareMessageDraft?
 
+    suspend fun generateFeedSaleReceipt(
+        orderId: Long,
+        language: AppLanguage
+    ): ReceiptResult<ReceiptRecord>
+
+    suspend fun generateFeedPaymentReceipt(
+        paymentId: Long,
+        language: AppLanguage
+    ): ReceiptResult<ReceiptRecord>
+
+    suspend fun buildShareDraftForFeedSale(
+        orderId: Long,
+        channel: ShareChannel
+    ): ShareMessageDraft?
+
+    suspend fun buildShareDraftForFeedPayment(
+        paymentId: Long,
+        channel: ShareChannel
+    ): ShareMessageDraft?
+
     suspend fun buildShareDraftForReceipt(
         receiptId: Long,
         channel: ShareChannel

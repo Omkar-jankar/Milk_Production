@@ -44,8 +44,8 @@ data class DecryptedBackupPayload(
  */
 object BackupEncryptionService {
     const val MAGIC_HEADER = "OMKAR_DAIRY_ENC_BACKUP"
-    const val CURRENT_FORMAT_VERSION = 1
-    const val CURRENT_DB_SCHEMA_VERSION = 12
+    const val CURRENT_FORMAT_VERSION = 2
+    const val CURRENT_DB_SCHEMA_VERSION = 15
     const val MIN_PASSPHRASE_LENGTH = 6
     private const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
     private const val KDF_ITERATIONS = 65_536
@@ -82,6 +82,15 @@ object BackupEncryptionService {
             val keySpec = deriveKey(passphrase, salt, KDF_ITERATIONS)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, keySpec, GCMParameterSpec(GCM_TAG_BITS, iv))
+            cipher.updateAAD(
+                buildEnvelopeAad(
+                    formatVersion = CURRENT_FORMAT_VERSION,
+                    schemaVersion = schemaVersion,
+                    backupId = backupId,
+                    createdAtMillis = createdAtMillis,
+                    plaintextSizeBytes = plaintextBytes.size.toLong()
+                )
+            )
             val cipherBytes = cipher.doFinal(compressedBytes)
 
             val envelope = JSONObject().apply {
@@ -170,6 +179,17 @@ object BackupEncryptionService {
             val keySpec = deriveKey(passphrase, salt, iterations)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(GCM_TAG_BITS, iv))
+            if (header.formatVersion >= 2) {
+                cipher.updateAAD(
+                    buildEnvelopeAad(
+                        formatVersion = header.formatVersion,
+                        schemaVersion = header.schemaVersion,
+                        backupId = header.backupId,
+                        createdAtMillis = header.createdAtMillis,
+                        plaintextSizeBytes = header.plaintextSizeBytes
+                    )
+                )
+            }
             cipher.doFinal(cipherBytes)
         } catch (_: AEADBadTagException) {
             return BackupResult.Error(BackupError.WRONG_PASSPHRASE)
@@ -201,6 +221,17 @@ object BackupEncryptionService {
         val json = runCatching { JSONObject(String(rawBytes, Charsets.UTF_8)) }.getOrNull() ?: return null
         if (json.optString("magic", "") != MAGIC_HEADER) return null
         return json
+    }
+
+    private fun buildEnvelopeAad(
+        formatVersion: Int,
+        schemaVersion: Int,
+        backupId: String,
+        createdAtMillis: Long,
+        plaintextSizeBytes: Long
+    ): ByteArray {
+        return "$MAGIC_HEADER|$formatVersion|$schemaVersion|$backupId|$createdAtMillis|$plaintextSizeBytes"
+            .toByteArray(Charsets.UTF_8)
     }
 
     private fun deriveKey(passphrase: String, salt: ByteArray, iterations: Int): SecretKeySpec {
