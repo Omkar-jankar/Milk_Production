@@ -84,8 +84,7 @@ data class FeedStockMovementEntity(
         Index(value = ["ownerId", "purchaseNumber"], unique = true),
         Index(value = ["purchaseDate"]),
         Index(value = ["status"]),
-        Index(value = ["isDeleted"]),
-        Index(value = ["ownerId", "dairyId", "saleDate"])
+        Index(value = ["isDeleted"])
     ]
 )
 data class FeedPurchaseEntity(
@@ -159,7 +158,8 @@ data class FeedPurchaseItemEntity(
         Index(value = ["customerId"]),
         Index(value = ["saleDate"]),
         Index(value = ["status"]),
-        Index(value = ["isDeleted"])
+        Index(value = ["isDeleted"]),
+        Index(value = ["ownerId", "dairyId", "saleDate"])
     ]
 )
 data class FeedOrderEntity(

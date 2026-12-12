@@ -3,7 +3,6 @@ package com.omkar.dairy.presentation.receipts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,13 +13,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,13 +27,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.omkar.dairy.domain.model.MilkType
+import com.omkar.dairy.domain.model.TenDayDailyMilkRow
 import com.omkar.dairy.domain.model.TenDayDeductionKind
 import com.omkar.dairy.domain.model.TenDayMilkSlipData
+import com.omkar.dairy.domain.model.TenDayTotals
 import com.omkar.dairy.presentation.components.appString
 import com.omkar.dairy.utils.DateTimeFormatterUtil
 import java.math.BigDecimal
@@ -51,7 +50,6 @@ fun TenDaySlipDocumentCard(
     slip: TenDayMilkSlipData,
     modifier: Modifier = Modifier
 ) {
-    val hScrollState = rememberScrollState()
     val dp = slip.dairyProfile
     val dairyTitle = dp?.dairyName?.takeIf { it.isNotBlank() }
         ?: appString(R.string.brand_wordmark)
@@ -80,20 +78,21 @@ fun TenDaySlipDocumentCard(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Top Dairy Header + Bill No / Owner Mobile
-            Box(modifier = Modifier.fillMaxWidth()) {
+            // Compact Non-Overlapping Top Dairy Header + Bill No / Owner Mobile
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
                 Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = 76.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = dairyTitle,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = SlipInk,
-                        textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -102,26 +101,96 @@ fun TenDaySlipDocumentCard(
                             text = addressLine,
                             fontSize = 10.sp,
                             color = SlipMuted,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 Column(
-                    modifier = Modifier.align(Alignment.TopEnd),
-                    horizontalAlignment = Alignment.End
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = appString(R.string.slip_bill_no, slip.billNumber),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = SlipInk
+                        color = Color(0xFF0D7377),
+                        textAlign = TextAlign.End
                     )
                     if (ownerContact.isNotBlank()) {
                         Text(
                             text = ownerContact,
                             fontSize = 9.5.sp,
+                            color = SlipMuted,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = Color(0xFFE2E8F0))
+
+            // Compact Customer ID, Name, Single-Line Address & Period Bar
+            val custAddress = remember(slip.customer) {
+                val full = slip.customer.fullAddress?.trim().orEmpty()
+                val village = slip.customer.village.trim()
+                when {
+                    full.isBlank() && village.isBlank() -> "-"
+                    full.isBlank() -> village
+                    village.isBlank() -> full
+                    full.contains(village, ignoreCase = true) -> full
+                    else -> "$full, $village"
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${slip.customer.customerCode} • ${slip.customer.customerName}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SlipInk,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = appString(
+                            R.string.slip_period_range,
+                            DateTimeFormatterUtil.formatIndianDate(slip.startDate),
+                            DateTimeFormatterUtil.formatIndianDate(slip.endDate)
+                        ),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SlipInk,
+                        textAlign = TextAlign.End
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        text = appString(R.string.slip_customer_address, custAddress),
+                        fontSize = 10.sp,
+                        color = SlipMuted,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (slip.customer.mobileNumber.isNotBlank()) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = slip.customer.mobileNumber,
+                            fontSize = 10.sp,
                             color = SlipMuted,
                             textAlign = TextAlign.End
                         )
@@ -129,154 +198,65 @@ fun TenDaySlipDocumentCard(
                 }
             }
 
-            // Customer & Period Bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${slip.customer.customerCode} - ${slip.customer.customerName}",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SlipInk,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = appString(
-                        R.string.slip_period_range,
-                        DateTimeFormatterUtil.formatIndianDate(slip.startDate),
-                        DateTimeFormatterUtil.formatIndianDate(slip.endDate)
-                    ),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SlipInk
-                )
-            }
+            // Separated Cow and Buffalo Milk Sections (Full-width responsive columns — zero clipping)
+            val hasCow = slip.cowDailyRows.isNotEmpty() && slip.cowTotals != null
+            val hasBuffalo = slip.buffaloDailyRows.isNotEmpty() && slip.buffaloTotals != null
 
-            // Scrollable Split Morning & Evening Milk Table (12 bordered columns)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(hScrollState)
-            ) {
-                val wDate = 38.dp
-                val wMilk = 32.dp
-                val wLiters = 52.dp
-                val wFat = 40.dp
-                val wSnf = 46.dp
-                val wRate = 48.dp
-                val wAmt = 72.dp
-                val sessionWidth = wLiters + wFat + wSnf + wRate + wAmt
-
-                // Session Group Row: Morning | Evening
-                Row(modifier = Modifier.padding(start = wDate + wMilk)) {
-                    SlipCell(
-                        text = appString(R.string.slip_session_morning),
-                        width = sessionWidth,
-                        bold = true,
-                        align = TextAlign.Center,
-                        bg = SlipHeaderTint
-                    )
-                    SlipCell(
-                        text = appString(R.string.slip_session_evening),
-                        width = sessionWidth,
-                        bold = true,
-                        align = TextAlign.Center,
-                        bg = SlipHeaderTint
+            if (!hasCow && !hasBuffalo) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.6.dp, SlipBorder, RoundedCornerShape(6.dp))
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = appString(R.string.today_collections_empty_title),
+                        fontSize = 11.sp,
+                        color = SlipMuted
                     )
                 }
-
-                // Column Headers
-                Row {
-                    SlipCell(appString(R.string.slip_col_date), wDate, bold = true, align = TextAlign.Center, bg = SlipTotalTint)
-                    SlipCell(appString(R.string.slip_col_milk), wMilk, bold = true, align = TextAlign.Center, bg = SlipTotalTint)
-                    SlipCell(appString(R.string.slip_col_liters), wLiters, bold = true, align = TextAlign.Center, bg = SlipTotalTint)
-                    SlipCell(appString(R.string.slip_col_fat), wFat, bold = true, align = TextAlign.Center, bg = SlipTotalTint)
-                    SlipCell(appString(R.string.slip_col_snf), wSnf, bold = true, align = TextAlign.Center, bg = SlipTotalTint)
-                    SlipCell(appString(R.string.slip_col_rate), wRate, bold = true, align = TextAlign.Center, bg = SlipTotalTint)
-                    SlipCell(appString(R.string.slip_col_amount), wAmt, bold = true, align = TextAlign.Center, bg = SlipTotalTint)
-                    SlipCell(appString(R.string.slip_col_liters), wLiters, bold = true, align = TextAlign.Center, bg = SlipTotalTint)
-                    SlipCell(appString(R.string.slip_col_fat), wFat, bold = true, align = TextAlign.Center, bg = SlipTotalTint)
-                    SlipCell(appString(R.string.slip_col_snf), wSnf, bold = true, align = TextAlign.Center, bg = SlipTotalTint)
-                    SlipCell(appString(R.string.slip_col_rate), wRate, bold = true, align = TextAlign.Center, bg = SlipTotalTint)
-                    SlipCell(appString(R.string.slip_col_amount), wAmt, bold = true, align = TextAlign.Center, bg = SlipTotalTint)
+            } else {
+                if (hasCow) {
+                    SlipMilkTypeSection(
+                        sectionTitle = appString(R.string.slip_section_cow),
+                        totalLabel = appString(R.string.slip_cow_total),
+                        rows = slip.cowDailyRows,
+                        totals = slip.cowTotals!!,
+                        accentTint = Color(0xFFE6F4F1),
+                        testTag = "ten_day_cow_section"
+                    )
                 }
-
-                if (slip.dailyRows.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .width(wDate + wMilk + sessionWidth * 2)
-                            .border(0.5.dp, SlipBorder)
-                            .padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = appString(R.string.today_collections_empty_title),
-                            fontSize = 11.sp,
-                            color = SlipMuted
+                if (hasBuffalo) {
+                    SlipMilkTypeSection(
+                        sectionTitle = appString(R.string.slip_section_buffalo),
+                        totalLabel = appString(R.string.slip_buffalo_total),
+                        rows = slip.buffaloDailyRows,
+                        totals = slip.buffaloTotals!!,
+                        accentTint = Color(0xFFE0F2FE),
+                        testTag = "ten_day_buffalo_section"
+                    )
+                }
+                if (hasCow && hasBuffalo) {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        SlipWeightCell(
+                            text = appString(R.string.slip_combined_total),
+                            weight = 0.22f,
+                            bold = true,
+                            align = TextAlign.Start,
+                            bg = SlipTotalTint
                         )
+                        SlipWeightCell(fmtDec(slip.totals.combinedLiters, 2), 0.14f, bold = true, bg = SlipTotalTint)
+                        SlipWeightCell(fmtDec(slip.totals.combinedAvgFat, 1), 0.12f, bold = true, bg = SlipTotalTint)
+                        SlipWeightCell(fmtDec(slip.totals.combinedAvgSnf, 1), 0.12f, bold = true, bg = SlipTotalTint)
+                        SlipWeightCell(
+                            slip.totals.combinedAvgRate?.let { fmtMoney(it) } ?: "-",
+                            0.17f,
+                            bold = true,
+                            bg = SlipTotalTint
+                        )
+                        SlipWeightCell(fmtMoney(slip.totals.combinedAmount), 0.23f, bold = true, bg = SlipTotalTint)
                     }
-                } else {
-                    slip.dailyRows.forEachIndexed { idx, row ->
-                        val rowBg = if (idx % 2 == 1) Color(0xFFFAFAFA) else Color.White
-                        val milkCode = when (row.milkType) {
-                            MilkType.COW -> appString(R.string.slip_milk_cow_short)
-                            MilkType.BUFFALO -> appString(R.string.slip_milk_buffalo_short)
-                            MilkType.BOTH -> "${appString(R.string.slip_milk_cow_short)}/${appString(R.string.slip_milk_buffalo_short)}"
-                        }
-                        val m = row.morning
-                        val e = row.evening
-                        Row {
-                            SlipCell(row.dayLabel, wDate, align = TextAlign.Center, bg = rowBg)
-                            SlipCell(milkCode, wMilk, align = TextAlign.Center, bg = rowBg)
-                            SlipCell(m?.let { fmtDec(it.liters, 2) } ?: "-", wLiters, bg = rowBg)
-                            SlipCell(m?.let { fmtDec(it.avgFat, 1) } ?: "-", wFat, bg = rowBg)
-                            SlipCell(m?.let { fmtDec(it.avgSnf, 1) } ?: "-", wSnf, bg = rowBg)
-                            SlipCell(m?.ratePerLiter?.let { fmtMoney(it) } ?: if (m?.hasPendingRate == true) "*" else "-", wRate, bg = rowBg)
-                            SlipCell(m?.let { fmtMoney(it.amount) } ?: "-", wAmt, bg = rowBg)
-                            SlipCell(e?.let { fmtDec(it.liters, 2) } ?: "-", wLiters, bg = rowBg)
-                            SlipCell(e?.let { fmtDec(it.avgFat, 1) } ?: "-", wFat, bg = rowBg)
-                            SlipCell(e?.let { fmtDec(it.avgSnf, 1) } ?: "-", wSnf, bg = rowBg)
-                            SlipCell(e?.ratePerLiter?.let { fmtMoney(it) } ?: if (e?.hasPendingRate == true) "*" else "-", wRate, bg = rowBg)
-                            SlipCell(e?.let { fmtMoney(it.amount) } ?: "-", wAmt, bg = rowBg)
-                        }
-                    }
-                }
-
-                // Morning & Evening Subtotals Row
-                val t = slip.totals
-                Row {
-                    SlipCell(appString(R.string.slip_row_total), wDate + wMilk, bold = true, align = TextAlign.Center, bg = SlipHeaderTint)
-                    SlipCell(fmtDec(t.morningLiters, 2), wLiters, bold = true, bg = SlipHeaderTint)
-                    SlipCell(fmtDec(t.morningAvgFat, 1), wFat, bold = true, bg = SlipHeaderTint)
-                    SlipCell(fmtDec(t.morningAvgSnf, 1), wSnf, bold = true, bg = SlipHeaderTint)
-                    SlipCell(t.morningAvgRate?.let { fmtMoney(it) } ?: "-", wRate, bold = true, bg = SlipHeaderTint)
-                    SlipCell(fmtMoney(t.morningAmount), wAmt, bold = true, bg = SlipHeaderTint)
-                    SlipCell(fmtDec(t.eveningLiters, 2), wLiters, bold = true, bg = SlipHeaderTint)
-                    SlipCell(fmtDec(t.eveningAvgFat, 1), wFat, bold = true, bg = SlipHeaderTint)
-                    SlipCell(fmtDec(t.eveningAvgSnf, 1), wSnf, bold = true, bg = SlipHeaderTint)
-                    SlipCell(t.eveningAvgRate?.let { fmtMoney(it) } ?: "-", wRate, bold = true, bg = SlipHeaderTint)
-                    SlipCell(fmtMoney(t.eveningAmount), wAmt, bold = true, bg = SlipHeaderTint)
-                }
-
-                // Grand Combined Total Bar
-                Row {
-                    SlipCell(
-                        text = appString(R.string.slip_row_total),
-                        width = wDate + wMilk + sessionWidth,
-                        bold = true,
-                        align = TextAlign.End,
-                        bg = SlipTotalTint
-                    )
-                    SlipCell(fmtDec(t.combinedLiters, 2), wLiters, bold = true, bg = SlipTotalTint)
-                    SlipCell(fmtDec(t.combinedAvgFat, 1), wFat, bold = true, bg = SlipTotalTint)
-                    SlipCell(fmtDec(t.combinedAvgSnf, 1), wSnf, bold = true, bg = SlipTotalTint)
-                    SlipCell(t.combinedAvgRate?.let { fmtMoney(it) } ?: "-", wRate, bold = true, bg = SlipTotalTint)
-                    SlipCell(fmtMoney(t.combinedAmount), wAmt, bold = true, bg = SlipTotalTint)
                 }
             }
 
@@ -407,35 +387,75 @@ private fun SummaryMiniItem(
 }
 
 @Composable
-private fun SlipCell(
-    text: String,
-    width: Dp,
-    bold: Boolean = false,
-    align: TextAlign = TextAlign.End,
-    bg: Color = Color.White
+private fun SlipMilkTypeSection(
+    sectionTitle: String,
+    totalLabel: String,
+    rows: List<TenDayDailyMilkRow>,
+    totals: TenDayTotals,
+    accentTint: Color,
+    testTag: String
 ) {
-    Box(
+    Column(
         modifier = Modifier
-            .width(width)
-            .height(26.dp)
-            .background(bg)
-            .border(0.5.dp, SlipBorder)
-            .padding(horizontal = 4.dp),
-        contentAlignment = when (align) {
-            TextAlign.Center -> Alignment.Center
-            TextAlign.Start -> Alignment.CenterStart
-            else -> Alignment.CenterEnd
-        }
+            .fillMaxWidth()
+            .testTag(testTag)
     ) {
-        Text(
-            text = text,
-            fontSize = 10.sp,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-            color = SlipInk,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = align
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(accentTint)
+                .border(0.6.dp, SlipBorder)
+                .padding(horizontal = 8.dp, vertical = 5.dp)
+        ) {
+            Text(
+                text = sectionTitle,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = SlipInk
+            )
+        }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            SlipWeightCell(appString(R.string.slip_col_date), 0.11f, bold = true, align = TextAlign.Center, bg = SlipHeaderTint)
+            SlipWeightCell(appString(R.string.slip_col_session), 0.11f, bold = true, align = TextAlign.Center, bg = SlipHeaderTint)
+            SlipWeightCell(appString(R.string.slip_col_liters), 0.14f, bold = true, bg = SlipHeaderTint)
+            SlipWeightCell(appString(R.string.slip_col_fat), 0.12f, bold = true, bg = SlipHeaderTint)
+            SlipWeightCell(appString(R.string.slip_col_snf), 0.12f, bold = true, bg = SlipHeaderTint)
+            SlipWeightCell(appString(R.string.slip_col_rate), 0.17f, bold = true, bg = SlipHeaderTint)
+            SlipWeightCell(appString(R.string.slip_col_amount), 0.23f, bold = true, bg = SlipHeaderTint)
+        }
+        val mShort = appString(R.string.slip_session_m_short)
+        val eShort = appString(R.string.slip_session_e_short)
+        var rowIdx = 0
+        rows.forEach { row ->
+            val dateShort = DateTimeFormatterUtil.formatIndianDate(row.dateIso).take(5)
+            val sessions = listOfNotNull(
+                row.morning?.let { mShort to it },
+                row.evening?.let { eShort to it }
+            )
+            sessions.forEach { (sessLabel, metrics) ->
+                val bg = if (rowIdx % 2 == 1) Color(0xFFFAFAFA) else Color.White
+                val rateStr = metrics.ratePerLiter?.let { fmtMoney(it) }
+                    ?: if (metrics.hasPendingRate) "*" else "-"
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    SlipWeightCell(dateShort, 0.11f, align = TextAlign.Center, bg = bg)
+                    SlipWeightCell(sessLabel, 0.11f, align = TextAlign.Center, bg = bg)
+                    SlipWeightCell(fmtDec(metrics.liters, 2), 0.14f, bg = bg)
+                    SlipWeightCell(fmtDec(metrics.avgFat, 1), 0.12f, bg = bg)
+                    SlipWeightCell(fmtDec(metrics.avgSnf, 1), 0.12f, bg = bg)
+                    SlipWeightCell(rateStr, 0.17f, bg = bg)
+                    SlipWeightCell(fmtMoney(metrics.amount), 0.23f, bg = bg)
+                }
+                rowIdx++
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            SlipWeightCell(totalLabel, 0.22f, bold = true, align = TextAlign.Start, bg = accentTint)
+            SlipWeightCell(fmtDec(totals.combinedLiters, 2), 0.14f, bold = true, bg = accentTint)
+            SlipWeightCell(fmtDec(totals.combinedAvgFat, 1), 0.12f, bold = true, bg = accentTint)
+            SlipWeightCell(fmtDec(totals.combinedAvgSnf, 1), 0.12f, bold = true, bg = accentTint)
+            SlipWeightCell(totals.combinedAvgRate?.let { fmtMoney(it) } ?: "-", 0.17f, bold = true, bg = accentTint)
+            SlipWeightCell(fmtMoney(totals.combinedAmount), 0.23f, bold = true, bg = accentTint)
+        }
     }
 }
 

@@ -2050,4 +2050,67 @@
     <string name="p15_label_mom_change">मासिक बदल: %1$s | वार्षिक बदल: %2$s</string>
     <string name="p15_label_open_analytics">व्यवसाय विश्लेषण व चार्ट पहा</string>
     <string name="p15_err_invalid_attachment">अवैध फाइल. फक्त मर्यादेतील JPEG, PNG, WEBP किंवा PDF फाइल निवडा.</string>
+
+    <!-- Phase 16: Unified Login, Variation Alerts, Delete Confirmation & Separated Salary Slips -->
+    <string name="unified_login_title">ओंकार डेअरी लॉगिन</string>
+    <string name="unified_login_subtitle">तुमचा अ‍ॅडमिन, डेअरी मालक किंवा ग्राहक युजर आयडी वापरून लॉगिन करा</string>
+    <string name="unified_login_footer_note">तुमच्या नोंदणीकृत युजर आयडीच्या आधारे भूमिका-निहाय प्रवेश दिला जातो. स्वयं-नोंदणी बंद आहे.</string>
+    <string name="label_user_id">युजर आयडी</string>
+    <string name="hint_user_id">उदा. ADM-001, OWN-00001 किंवा CUST-00001</string>
+    <string name="err_user_id_invalid">कृपया वैध युजर आयडी प्रविष्ट करा</string>
+    <string name="unified_err_login_generic">लॉगिन करता आले नाही. कृपया तुमचा युजर आयडी, पासवर्ड आणि खाते स्थिती तपासा.</string>
+    <string name="p11_first_time_admin_setup_link">प्रथम-वेळ अ‍ॅडमिन सेटअप</string>
+
+    <string name="variation_card_title">दूध तफावत सूचना</string>
+    <string name="variation_sample_basis">मागील %2$d %1$s नोंदींवर आधारित</string>
+    <string name="variation_metric_qty">दुधाचे प्रमाण</string>
+    <string name="variation_metric_fat">फॅट</string>
+    <string name="variation_metric_snf">एसएनएफ (SNF)</string>
+    <string name="variation_status_high">जास्त</string>
+    <string name="variation_status_low">कमी</string>
+    <string name="variation_status_normal">सामान्य</string>
+    <string name="variation_avg_label">सरासरी: %1$s</string>
+    <string name="label_variation_alerts_enabled">दूध तफावत सूचना</string>
+    <string name="label_variation_alerts_enabled_desc">नवीन दूध नोंद ग्राहकाच्या मागील सरासरीशी तुलना करा</string>
+    <string name="label_qty_variation_percent">प्रमाण तफावत मर्यादा (%)</string>
+    <string name="label_fat_variation_tolerance">फॅट तफावत मर्यादा</string>
+    <string name="label_snf_variation_tolerance">SNF तफावत मर्यादा</string>
+    <string name="label_variation_lookback">तुलनेसाठी मागील नोंदी संख्या</string>
+    <string name="label_variation_min_samples">सूचनेपूर्वी किमान नोंदी</string>
+    <string name="err_variation_settings_invalid">कृपया वैध तफावत मर्यादा व नोंदी संख्या प्रविष्ट करा</string>
+
+    <string name="action_delete">डिलीट करा</string>
+    <string name="delete_milk_entry_title">दूध नोंद डिलीट करा</string>
+    <string name="confirm_delete_milk_entry_question">तुम्हाला ही दूध नोंद नक्की डिलीट करायची आहे का? ती रिसायकल बिनमध्ये हलवली जाईल.</string>
+    <string name="label_delete_reason_optional">कारण (ऐच्छिक)</string>
+
+    <string name="slip_col_session">सत्र</string>
+    <string name="slip_session_m_short">स</string>
+    <string name="slip_session_e_short">सं</string>
+    <string name="slip_section_cow">गाय दूध नोंदी</string>
+    <string name="slip_section_buffalo">म्हैस दूध नोंदी</string>
+    <string name="slip_cow_total">गाय दूध एकूण</string>
+    <string name="slip_buffalo_total">म्हैस दूध एकूण</string>
+    <string name="slip_combined_total">एकत्रित दूध एकूण</string>
+    <string name="slip_customer_address">पत्ता: %1$s</string>
+
+    <string name="salary_slips_section_title">ग्राहक पगार स्लिप (गाय / म्हैस स्वतंत्र)</string>
+    <string name="salary_slip_cow_title">गाय दूध पगार स्लिप</string>
+    <string name="salary_slip_buffalo_title">म्हैस दूध पगार स्लिप</string>
+    <string name="salary_slip_edited_badge">संपादित</string>
+    <string name="salary_slip_total_entries">एकूण नोंदी</string>
+    <string name="salary_slip_avg_fat_snf">सरासरी फॅट / SNF</string>
+    <string name="salary_slip_rate_per_liter">सरासरी दर / लि.</string>
+    <string name="salary_slip_advances_adjusted">उचल समायोजन</string>
+    <string name="salary_slip_modified_by_fmt">शेवटचा बदल: %1$s • %2$s</string>
+    <string name="salary_slip_edit_cow_title">गाय दूध स्लिप संपादन</string>
+    <string name="salary_slip_edit_buffalo_title">म्हैस दूध स्लिप संपादन</string>
+    <string name="salary_slip_confirm_save_title">पगार स्लिप बदल जतन करायचे का?</string>
+    <string name="salary_slip_confirm_save_message">ही अद्ययावत स्लिप ऑडिट इतिहासात जतन होईल व ग्राहक पोर्टलवर फक्त पाहण्यासाठी सिंक केली जाईल.</string>
+    <string name="label_remarks_short">शेरा</string>
+    <string name="action_pdf">PDF</string>
+    <string name="err_salary_slip_invalid_data">कृपया वैध रक्कम व संख्या प्रविष्ट करा</string>
+    <string name="msg_salary_slip_saved">पगार स्लिप जतन झाली व ग्राहक सिंकसाठी पाठवली</string>
+    <string name="customer_salary_slips_readonly_note">मालकाने जतन केलेल्या गाय व म्हैस दुधाच्या स्वतंत्र पगार स्लिप येथे फक्त पाहण्यासाठी दिसतात.</string>
+    <string name="customer_salary_slips_empty">या कालावधीसाठी अद्याप कोणतीही पगार स्लिप उपलब्ध नाही.</string>
 </resources>

@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -127,7 +128,8 @@ fun DashboardScreen(
     onOpenAnimalFeed: () -> Unit = {},
     onOpenMilkSales: () -> Unit = {},
     onOpenExpenses: () -> Unit = {},
-    onOpenFinanceHub: (Int) -> Unit = {}
+    onOpenFinanceHub: (Int) -> Unit = {},
+    onOpenAnalytics: () -> Unit = {}
 ) {
     val contentState by viewModel.contentState.collectAsStateWithLifecycle()
     val overlayState by viewModel.overlayState.collectAsStateWithLifecycle()
@@ -217,7 +219,8 @@ fun DashboardScreen(
                             FinanceDashboardSummaryCard(
                                 summary = financeSummary,
                                 onOpenHub = { onOpenFinanceHub(0) },
-                                onOpenProfitLoss = { onOpenFinanceHub(3) }
+                                onOpenProfitLoss = { onOpenFinanceHub(3) },
+                                onOpenAnalytics = onOpenAnalytics
                             )
                         }
 
@@ -1343,7 +1346,8 @@ private fun AppHelperDashboardCard(
 private fun FinanceDashboardSummaryCard(
     summary: DairyFinanceDashboardSummary,
     onOpenHub: () -> Unit,
-    onOpenProfitLoss: () -> Unit
+    onOpenProfitLoss: () -> Unit,
+    onOpenAnalytics: () -> Unit
 ) {
     var showToday by rememberSaveable { mutableStateOf(false) }
     val income = if (showToday) summary.todayIncome else summary.monthIncome
@@ -1513,6 +1517,28 @@ private fun FinanceDashboardSummaryCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+
+            OutlinedButton(
+                onClick = onOpenAnalytics,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("dashboard_open_analytics_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Analytics,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = appString(R.string.p15_label_open_analytics),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

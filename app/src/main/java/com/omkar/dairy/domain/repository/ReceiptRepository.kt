@@ -1,6 +1,8 @@
 package com.omkar.dairy.domain.repository
 
 import com.omkar.dairy.domain.model.AppLanguage
+import com.omkar.dairy.domain.model.CustomerSalarySlip
+import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.model.MonthlyCustomerStatementData
 import com.omkar.dairy.domain.model.ReceiptRecord
 import com.omkar.dairy.domain.model.ReceiptResult
@@ -8,6 +10,7 @@ import com.omkar.dairy.domain.model.ShareChannel
 import com.omkar.dairy.domain.model.ShareMessageDraft
 import com.omkar.dairy.domain.model.TenDayMilkSlipData
 import kotlinx.coroutines.flow.Flow
+import java.math.BigDecimal
 
 interface ReceiptRepository {
     fun observeReceipts(): Flow<List<ReceiptRecord>>
@@ -27,6 +30,36 @@ interface ReceiptRepository {
         startDate: String,
         endDate: String
     ): TenDayMilkSlipData?
+
+    suspend fun getOrBuildSalarySlipsForPeriod(
+        customerId: Long,
+        startDate: String,
+        endDate: String
+    ): List<CustomerSalarySlip>
+
+    suspend fun saveEditedSalarySlip(
+        customerId: Long,
+        startDate: String,
+        endDate: String,
+        milkType: MilkType,
+        totalLiters: Double,
+        avgFat: Double,
+        avgSnf: Double,
+        ratePerLiter: BigDecimal,
+        milkAmount: BigDecimal,
+        deductions: BigDecimal,
+        advancesAdjusted: BigDecimal,
+        netPayable: BigDecimal,
+        remarks: String?
+    ): ReceiptResult<CustomerSalarySlip>
+
+    suspend fun generateSalarySlipReceipt(
+        customerId: Long,
+        startDate: String,
+        endDate: String,
+        milkType: MilkType,
+        language: AppLanguage
+    ): ReceiptResult<ReceiptRecord>
 
     suspend fun generateMilkCollectionReceipt(
         collectionId: Long,

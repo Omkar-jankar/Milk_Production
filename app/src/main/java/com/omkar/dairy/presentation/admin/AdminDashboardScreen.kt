@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
@@ -88,7 +89,8 @@ fun AdminDashboardScreen(
     onOpenOwnerDetail: (Long) -> Unit,
     onLoggedOut: () -> Unit,
     onOpenAdminFinance: () -> Unit = {},
-    onOpenSecurityDashboard: () -> Unit = {}
+    onOpenSecurityDashboard: () -> Unit = {},
+    onOpenAnalytics: () -> Unit = {}
 ) {
     val admin by viewModel.adminAccount.collectAsStateWithLifecycle()
     val stats by viewModel.overviewStats.collectAsStateWithLifecycle()
@@ -126,46 +128,6 @@ fun AdminDashboardScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
-                        }
-                    }
-                }
-
-                item {
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onOpenSecurityDashboard)
-                            .testTag("admin_open_security_button")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Security,
-                                contentDescription = appString(R.string.p15_admin_open_security),
-                                tint = OmkarColors.TealPrimary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = appString(R.string.p15_admin_open_security),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = OmkarColors.NavyInk
-                                )
-                                Text(
-                                    text = appString(R.string.p15_admin_open_security_sub),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                         }
                     }
                 },
@@ -328,6 +290,86 @@ fun AdminDashboardScreen(
                                     text = appString(R.string.p14_admin_read_only_badge),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = OmkarColors.TealPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenSecurityDashboard)
+                            .testTag("admin_open_security_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Security,
+                                contentDescription = appString(R.string.p15_admin_open_security),
+                                tint = OmkarColors.TealPrimary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = appString(R.string.p15_admin_open_security),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = OmkarColors.NavyInk
+                                )
+                                Text(
+                                    text = appString(R.string.p15_admin_open_security_sub),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = OmkarColors.MintSoftBackground),
+                        border = BorderStroke(1.dp, OmkarColors.NavyInk.copy(alpha = 0.25f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenAnalytics)
+                            .testTag("admin_open_analytics_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Analytics,
+                                contentDescription = appString(R.string.p15_analytics_title),
+                                tint = OmkarColors.NavyInk,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = appString(R.string.p15_analytics_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = OmkarColors.NavyInk
+                                )
+                                Text(
+                                    text = appString(R.string.p15_analytics_subtitle),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OmkarColors.NavyMuted
                                 )
                             }
                         }

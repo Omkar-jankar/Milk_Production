@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
@@ -34,16 +35,14 @@ object WhatsAppShareHelper {
         val pm = context.packageManager
         for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
             val installed = runCatching {
-                @Suppress("DEPRECATION")
-                pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
-                true
-            }.getOrElse {
-                runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
+                } else {
                     @Suppress("DEPRECATION")
                     pm.getPackageInfo(pkg, 0)
-                    true
-                }.getOrDefault(false)
-            }
+                }
+                true
+            }.getOrDefault(false)
             if (installed) return pkg
         }
         return null

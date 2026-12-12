@@ -340,6 +340,12 @@ test("Phase 15 supports WEEKLY backup setting, Feed/Finance sync entities, and i
     aliceDb.collection(`users/${ALICE_UID}/sync_records`).doc("FEED_ORDER_10").set(feedOrder)
   );
 
+  const salarySlip = buildValidSyncRecordPayload(ALICE_UID, "SALARY_SLIP_21", true, 1, now);
+  salarySlip.entityType = "SALARY_SLIP";
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/sync_records`).doc("SALARY_SLIP_21").set(salarySlip)
+  );
+
   const secRef = aliceDb.collection(`users/${ALICE_UID}/security_events`).doc("sec_evt_1");
   await assertSucceeds(
     secRef.set({

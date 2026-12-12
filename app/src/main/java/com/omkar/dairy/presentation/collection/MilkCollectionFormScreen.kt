@@ -90,6 +90,9 @@ import com.omkar.dairy.domain.rate.CollectionMoneyCalculator
 import com.omkar.dairy.domain.rate.RateLookupResult
 import com.omkar.dairy.domain.rate.RatePendingReason
 import com.omkar.dairy.domain.usecase.CollectionValidation
+import com.omkar.dairy.domain.usecase.MetricVariationDetail
+import com.omkar.dairy.domain.usecase.MilkVariationSummary
+import com.omkar.dairy.domain.usecase.VariationStatus
 import com.omkar.dairy.presentation.components.DairyFormTextField
 import com.omkar.dairy.presentation.components.InfoBannerCard
 import com.omkar.dairy.presentation.components.appString
@@ -580,6 +583,11 @@ fun MilkCollectionFormScreen(
                         }
                     }
 
+                    // E2. Live Milk Quantity, Fat & SNF Variation Alert Card (Non-blocking)
+                    if (state.variationSummary.isEvaluated && state.variationSummary.hasAnyMetric) {
+                        MilkVariationAlertCard(summary = state.variationSummary)
+                    }
+
                     // F. Rate & Total Amount Card (Phase 4 Ready Abstraction)
                     Card(
                         shape = RoundedCornerShape(18.dp),
@@ -973,3 +981,157 @@ private fun CustomerPickerRow(
         }
     }
 }
+
+@Composable
+private fun MilkVariationAlertCard(summary: MilkVariationSummary) {
+    val cardBorderColor = if (summary.hasAnyAlert) {
+        OmkarColors.WarningAmber.copy(alpha = 0.7f)
+    } else {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+    }
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, cardBorderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("collection_variation_alert_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WarningAmber,
+                        contentDescription = null,
+                        tint = if (summary.hasAnyAlert) OmkarColors.WarningAmber else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = appString(R.string.variation_card_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = appString(
+                        R.string.variation_sample_basis,
+                        milkTypeLabel(summary.milkType),
+                        summary.sampleCount
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            summary.quantity?.let { detail ->
+                VariationMetricRow(
+                    label = appString(R.string.variation_metric_qty),
+                    detail = detail,
+                    isPercentage = true,
+                    unitSuffix = " L",
+                    testTag = "variation_metric_qty"
+                )
+            }
+            summary.fat?.let { detail ->
+                VariationMetricRow(
+                    label = appString(R.string.variation_metric_fat),
+                    detail = detail,
+                    isPercentage = false,
+                    unitSuffix = "",
+                    testTag = "variation_metric_fat"
+                )
+            }
+            summary.snf?.let { detail ->
+                VariationMetricRow(
+                    label = appString(R.string.variation_metric_snf),
+                    detail = detail,
+                    isPercentage = false,
+                    unitSuffix = "",
+                    testTag = "variation_metric_snf"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VariationMetricRow(
+    label: String,
+    detail: MetricVariationDetail,
+    isPercentage: Boolean,
+    unitSuffix: String,
+    testTag: String
+) {
+    val (textColor, bgColor, statusLabel) = when (detail.status) {
+        VariationStatus.HIGH -> Triple(
+            OmkarColors.ErrorRed,
+            OmkarColors.ErrorBg,
+            appString(R.string.variation_status_high)
+        )
+        VariationStatus.LOW -> Triple(
+            OmkarColors.SuccessGreen,
+            OmkarColors.SuccessBg,
+            appString(R.string.variation_status_low)
+        )
+        VariationStatus.NORMAL -> Triple(
+            OmkarColors.VariationNormalBlack,
+            OmkarColors.VariationNormalBg,
+            appString(R.string.variation_status_normal)
+        )
+    }
+
+    val signPrefix = if (detail.delta > 0) "+" else ""
+    val avgFormatted = String.format(java.util.Locale.US, "%.2f", detail.averageValue) + unitSuffix
+    val deltaText = if (isPercentage) {
+        val pctFormatted = String.format(java.util.Locale.US, "%.1f", detail.percentDelta)
+        "$signPrefix$pctFormatted%"
+    } else {
+        "$signPrefix${String.format(java.util.Locale.US, "%.2f", detail.delta)}"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = bgColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "$label • $statusLabel",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = textColor
+                )
+                Text(
+                    text = appString(R.string.variation_avg_label, avgFormatted),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = textColor.copy(alpha = 0.85f)
+                )
+            }
+            Text(
+                text = deltaText,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                color = textColor
+            )
+        }
+    }
+}
+

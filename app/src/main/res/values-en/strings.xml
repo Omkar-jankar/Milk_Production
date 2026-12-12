@@ -2050,4 +2050,67 @@
     <string name="p15_label_mom_change">MoM Milk: %1$s | YoY Milk: %2$s</string>
     <string name="p15_label_open_analytics">Open Business Analytics &amp; Charts</string>
     <string name="p15_err_invalid_attachment">Invalid or unsupported file. Only JPEG, PNG, WEBP, or PDF within size limits allowed.</string>
+
+    <!-- Phase 16: Unified Login, Variation Alerts, Delete Confirmation & Separated Salary Slips -->
+    <string name="unified_login_title">Omkar Dairy Sign In</string>
+    <string name="unified_login_subtitle">Sign in with your Admin, Dairy Owner, or Customer User ID</string>
+    <string name="unified_login_footer_note">Role-based access is determined by your registered User ID. Self-registration is disabled.</string>
+    <string name="label_user_id">User ID</string>
+    <string name="hint_user_id">e.g. ADM-001, OWN-00001, or CUST-00001</string>
+    <string name="err_user_id_invalid">Please enter a valid User ID</string>
+    <string name="unified_err_login_generic">Unable to sign in. Please verify your User ID, password, and account status.</string>
+    <string name="p11_first_time_admin_setup_link">First-Time Admin Setup</string>
+
+    <string name="variation_card_title">Milk Variation Alert</string>
+    <string name="variation_sample_basis">Based on last %2$d %1$s entries</string>
+    <string name="variation_metric_qty">Quantity</string>
+    <string name="variation_metric_fat">Fat</string>
+    <string name="variation_metric_snf">SNF</string>
+    <string name="variation_status_high">High</string>
+    <string name="variation_status_low">Low</string>
+    <string name="variation_status_normal">Normal</string>
+    <string name="variation_avg_label">Avg: %1$s</string>
+    <string name="label_variation_alerts_enabled">Milk Variation Alerts</string>
+    <string name="label_variation_alerts_enabled_desc">Compare new entries against customer\'s recent milk average</string>
+    <string name="label_qty_variation_percent">Quantity Variation Alert (%)</string>
+    <string name="label_fat_variation_tolerance">Fat Variation Tolerance</string>
+    <string name="label_snf_variation_tolerance">SNF Variation Tolerance</string>
+    <string name="label_variation_lookback">Comparison Lookback Entries</string>
+    <string name="label_variation_min_samples">Minimum Entries Before Alert</string>
+    <string name="err_variation_settings_invalid">Enter valid variation thresholds and sample counts</string>
+
+    <string name="action_delete">Delete</string>
+    <string name="delete_milk_entry_title">Delete Milk Entry</string>
+    <string name="confirm_delete_milk_entry_question">Are you sure you want to delete this milk entry? It will move to the Recycle Bin.</string>
+    <string name="label_delete_reason_optional">Reason (Optional)</string>
+
+    <string name="slip_col_session">Shift</string>
+    <string name="slip_session_m_short">M</string>
+    <string name="slip_session_e_short">E</string>
+    <string name="slip_section_cow">Cow Milk Records</string>
+    <string name="slip_section_buffalo">Buffalo Milk Records</string>
+    <string name="slip_cow_total">Cow Milk Total</string>
+    <string name="slip_buffalo_total">Buffalo Milk Total</string>
+    <string name="slip_combined_total">Combined Milk Total</string>
+    <string name="slip_customer_address">Address: %1$s</string>
+
+    <string name="salary_slips_section_title">Customer Salary Slips (Cow / Buffalo Separated)</string>
+    <string name="salary_slip_cow_title">Cow Milk Salary Slip</string>
+    <string name="salary_slip_buffalo_title">Buffalo Milk Salary Slip</string>
+    <string name="salary_slip_edited_badge">Edited</string>
+    <string name="salary_slip_total_entries">Total Entries</string>
+    <string name="salary_slip_avg_fat_snf">Avg Fat / SNF</string>
+    <string name="salary_slip_rate_per_liter">Avg Rate / L</string>
+    <string name="salary_slip_advances_adjusted">Uchal Adjusted</string>
+    <string name="salary_slip_modified_by_fmt">Last edited by %1$s • %2$s</string>
+    <string name="salary_slip_edit_cow_title">Edit Cow Salary Slip</string>
+    <string name="salary_slip_edit_buffalo_title">Edit Buffalo Salary Slip</string>
+    <string name="salary_slip_confirm_save_title">Save Salary Slip Changes?</string>
+    <string name="salary_slip_confirm_save_message">This updated salary slip will be saved to audit history and synced read-only to the customer portal.</string>
+    <string name="label_remarks_short">Remarks</string>
+    <string name="action_pdf">PDF</string>
+    <string name="err_salary_slip_invalid_data">Please enter valid amounts and numbers</string>
+    <string name="msg_salary_slip_saved">Salary slip updated and queued for customer sync</string>
+    <string name="customer_salary_slips_readonly_note">Saved and owner-edited salary slips appear here separately for Cow and Buffalo milk (read-only).</string>
+    <string name="customer_salary_slips_empty">No salary slips found for this period yet.</string>
 </resources>

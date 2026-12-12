@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -42,17 +43,20 @@ import com.omkar.dairy.domain.model.CollectionSession
 import com.omkar.dairy.domain.model.CustomerAdvance
 import com.omkar.dairy.domain.model.CustomerFinancialSummary
 import com.omkar.dairy.domain.model.CustomerPortalProfile
+import com.omkar.dairy.domain.model.CustomerSalarySlip
 import com.omkar.dairy.domain.model.FeedCustomerLedgerDetail
 import com.omkar.dairy.domain.model.FeedOrderStatus
 import com.omkar.dairy.domain.model.FeedPaymentStatus
 import com.omkar.dairy.domain.model.LedgerTransaction
 import com.omkar.dairy.domain.model.LedgerTransactionWithBalance
 import com.omkar.dairy.domain.model.MilkCollection
+import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.model.MonthlyCustomerStatementData
 import com.omkar.dairy.domain.model.RateStatus
 import com.omkar.dairy.domain.model.ReceiptRecord
 import com.omkar.dairy.domain.model.TenDayCycle
 import com.omkar.dairy.domain.model.TenDayMilkSlipData
+import com.omkar.dairy.domain.rate.CollectionMoneyCalculator
 import com.omkar.dairy.presentation.components.InfoBannerCard
 import com.omkar.dairy.presentation.components.appString
 import com.omkar.dairy.presentation.customers.CustomerStatusBadge
@@ -504,6 +508,32 @@ fun CustomerStatementsSection(
             TenDaySlipSummaryCard(slip)
         }
 
+        // Read-only separated Cow / Buffalo Salary Slips synced from Owner edits
+        Column(
+            modifier = Modifier.testTag("customer_salary_slips_section"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = appString(R.string.salary_slips_section_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            InfoBannerCard(
+                text = appString(R.string.customer_salary_slips_readonly_note),
+                icon = Icons.Rounded.Lock
+            )
+            if (state.salarySlips.isEmpty()) {
+                PortalEmptyCard(appString(R.string.customer_salary_slips_empty))
+            } else {
+                state.salarySlips.forEach { salarySlip ->
+                    CustomerSalarySlipReadOnlyCard(
+                        salarySlip = salarySlip,
+                        langCode = langCode
+                    )
+                }
+            }
+        }
+
         // Read-only receipt history list
         Text(
             text = appString(R.string.p12_cust_stmt_receipts_title),
@@ -570,11 +600,151 @@ private fun TenDaySlipSummaryCard(slip: TenDayMilkSlipData) {
                 color = MaterialTheme.colorScheme.primary
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            slip.cowTotals?.let { cow ->
+                MetricRow(
+                    appString(R.string.slip_cow_total),
+                    "${formatDecimal(cow.combinedLiters)} L • ${formatInr(cow.combinedAmount)}"
+                )
+            }
+            slip.buffaloTotals?.let { buf ->
+                MetricRow(
+                    appString(R.string.slip_buffalo_total),
+                    "${formatDecimal(buf.combinedLiters)} L • ${formatInr(buf.combinedAmount)}"
+                )
+            }
             MetricRow(appString(R.string.p12_cust_stmt_total_liters), "${formatDecimal(slip.totals.combinedLiters)} L")
             MetricRow(appString(R.string.p12_cust_stmt_total_bill), formatInr(slip.periodMilkAmount))
             MetricRow(appString(R.string.p12_cust_stmt_deductions), formatInr(slip.totalDeductions))
             MetricRow(appString(R.string.p12_cust_stmt_net_payable), formatInr(slip.periodNetPayable))
             MetricRow(appString(R.string.p12_cust_stmt_closing_bal), formatInr(slip.closingOutstandingPayable))
+        }
+    }
+}
+
+@Composable
+private fun CustomerSalarySlipReadOnlyCard(
+    salarySlip: CustomerSalarySlip,
+    langCode: String
+) {
+    val isCow = salarySlip.milkType == MilkType.COW
+    val titleRes = if (isCow) R.string.salary_slip_cow_title else R.string.salary_slip_buffalo_title
+    val badgeBg = if (isCow) Color(0xFFE6F4F1) else Color(0xFFE0F2FE)
+    val badgeFg = if (isCow) Color(0xFF0D7377) else Color(0xFF0369A1)
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("customer_salary_slip_card_${salarySlip.milkType.name}")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Surface(shape = RoundedCornerShape(6.dp), color = badgeBg) {
+                        Text(
+                            text = appString(titleRes),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeFg,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "${salarySlip.slipNumber} • ${DateTimeFormatterUtil.formatIndianDate(salarySlip.periodStartDate)} – ${DateTimeFormatterUtil.formatIndianDate(salarySlip.periodEndDate)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (salarySlip.isManuallyEdited) {
+                    Surface(shape = RoundedCornerShape(6.dp), color = OmkarColors.WarningBg) {
+                        Text(
+                            text = appString(R.string.salary_slip_edited_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = OmkarColors.WarningAmber,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+            MetricRow(appString(R.string.salary_slip_total_entries), "${salarySlip.totalEntries}")
+            MetricRow(appString(R.string.p12_cust_stmt_total_liters), "${formatDecimal(salarySlip.totalLiters)} L")
+            MetricRow(
+                appString(R.string.salary_slip_avg_fat_snf),
+                String.format(Locale.US, "%.1f / %.1f", salarySlip.avgFat, salarySlip.avgSnf)
+            )
+            MetricRow(
+                appString(R.string.salary_slip_rate_per_liter),
+                CollectionMoneyCalculator.formatCurrency(salarySlip.ratePerLiter)
+            )
+            MetricRow(
+                appString(R.string.p12_cust_stmt_total_bill),
+                CollectionMoneyCalculator.formatCurrency(salarySlip.milkAmount)
+            )
+            MetricRow(
+                appString(R.string.p12_cust_stmt_deductions),
+                CollectionMoneyCalculator.formatCurrency(salarySlip.deductions)
+            )
+            MetricRow(
+                appString(R.string.salary_slip_advances_adjusted),
+                CollectionMoneyCalculator.formatCurrency(salarySlip.advancesAdjusted)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = appString(R.string.p12_cust_stmt_net_payable),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = CollectionMoneyCalculator.formatCurrency(salarySlip.netPayable),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            MetricRow(
+                appString(R.string.p12_cust_stmt_closing_bal),
+                CollectionMoneyCalculator.formatCurrency(salarySlip.closingDue)
+            )
+
+            salarySlip.remarks?.takeIf { it.isNotBlank() }?.let { rem ->
+                Text(
+                    text = "${appString(R.string.label_remarks_short)}: $rem",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (salarySlip.isManuallyEdited) {
+                val timeStr = salarySlip.modifiedAt?.let { DateTimeFormatterUtil.formatTimestamp(it, langCode) } ?: ""
+                Text(
+                    text = appString(
+                        R.string.salary_slip_modified_by_fmt,
+                        salarySlip.modifiedBy ?: "Owner",
+                        timeStr
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = OmkarColors.WarningAmber
+                )
+            }
         }
     }
 }

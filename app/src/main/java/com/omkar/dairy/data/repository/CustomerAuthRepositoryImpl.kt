@@ -12,6 +12,7 @@ import com.omkar.dairy.data.entity.CustomerSequenceEntity
 import com.omkar.dairy.data.entity.DairyProfileEntity
 import com.omkar.dairy.data.entity.OwnerEntity
 import com.omkar.dairy.data.entity.ReceiptEntity
+import com.omkar.dairy.data.entity.SalarySlipEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.PasswordHasher
 import com.omkar.dairy.data.local.SessionPreferences
@@ -31,6 +32,7 @@ import com.omkar.dairy.domain.model.CustomerFinancialSummary
 import com.omkar.dairy.domain.model.CustomerOtpChallengeDispatch
 import com.omkar.dairy.domain.model.CustomerPortalProfile
 import com.omkar.dairy.domain.model.CustomerRegistrationRequest
+import com.omkar.dairy.domain.model.CustomerSalarySlip
 import com.omkar.dairy.domain.model.CustomerStatus
 import com.omkar.dairy.domain.model.CustomerWithAuthAccount
 import com.omkar.dairy.domain.model.DairyProfile
@@ -158,6 +160,7 @@ class CustomerAuthRepositoryImpl(
     private val advanceDao = database.customerAdvanceDao()
     private val adjustmentDao = database.advanceAdjustmentDao()
     private val receiptDao = database.receiptDao()
+    private val salarySlipDao = database.salarySlipDao()
     private val animalFeedDao = database.animalFeedDao()
     private val legacyFeedDao = database.animalFeedSaleDao()
     private val securityDao = database.phase15SecurityDao()
@@ -1155,6 +1158,22 @@ class CustomerAuthRepositoryImpl(
         }
     }
 
+    override fun observeMySalarySlips(): Flow<List<CustomerSalarySlip>> {
+        return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
+            val cid = activeCustomerIdFromSession(session) ?: return@flatMapLatest flowOf(emptyList())
+            combine(
+                customerDao.observeCustomerById(cid),
+                salarySlipDao.observeForCustomer(cid)
+            ) { custEntity, rows ->
+                val customer = custEntity?.takeIf { !it.isDeleted }?.toLedgerCustomerDomain()
+                    ?: return@combine emptyList()
+                rows.filter { row ->
+                    matchesCustomerMilkType(customer.milkType, MilkType.fromCode(row.milkType))
+                }.map { it.toPortalSalarySlipDomain(customer) }
+            }
+        }
+    }
+
     override fun observeMyFeedLedgerDetail(): Flow<FeedCustomerLedgerDetail?> {
         return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
             val cid = activeCustomerIdFromSession(session) ?: return@flatMapLatest flowOf(null)
@@ -1228,8 +1247,50 @@ class CustomerAuthRepositoryImpl(
 
         val customerType = MilkType.fromCode(customer.milkType)
         val filteredRows = data.dailyRows.filter { matchesCustomerMilkType(customerType, it.milkType) }
-        DomainResult.Success(data.copy(dailyRows = filteredRows))
+        val cowAllowed = matchesCustomerMilkType(customerType, MilkType.COW)
+        val buffaloAllowed = matchesCustomerMilkType(customerType, MilkType.BUFFALO)
+        DomainResult.Success(
+            data.copy(
+                dailyRows = filteredRows,
+                cowDailyRows = if (cowAllowed) data.cowDailyRows else emptyList(),
+                cowTotals = if (cowAllowed) data.cowTotals else null,
+                buffaloDailyRows = if (buffaloAllowed) data.buffaloDailyRows else emptyList(),
+                buffaloTotals = if (buffaloAllowed) data.buffaloTotals else null
+            )
+        )
     }
+
+    private fun SalarySlipEntity.toPortalSalarySlipDomain(customer: Customer): CustomerSalarySlip = CustomerSalarySlip(
+        salarySlipId = salarySlipId,
+        ownerId = ownerId,
+        dairyId = dairyId,
+        customerId = customerId,
+        customerCode = customer.customerCode,
+        customerName = customer.customerName,
+        slipNumber = slipNumber,
+        milkType = MilkType.fromCode(milkType),
+        periodStartDate = periodStartDate,
+        periodEndDate = periodEndDate,
+        totalEntries = totalEntries,
+        totalLiters = totalLiters,
+        avgFat = avgFat,
+        avgSnf = avgSnf,
+        ratePerLiter = CollectionMoneyCalculator.parseBigDecimalOrNull(ratePerLiterText) ?: LedgerValidation.ZERO,
+        milkAmount = CollectionMoneyCalculator.parseBigDecimalOrNull(milkAmountText) ?: LedgerValidation.ZERO,
+        openingBalance = CollectionMoneyCalculator.parseBigDecimalOrNull(openingBalanceText) ?: LedgerValidation.ZERO,
+        deductions = CollectionMoneyCalculator.parseBigDecimalOrNull(deductionsText) ?: LedgerValidation.ZERO,
+        advancesAdjusted = CollectionMoneyCalculator.parseBigDecimalOrNull(advancesAdjustedText) ?: LedgerValidation.ZERO,
+        netPayable = CollectionMoneyCalculator.parseBigDecimalOrNull(netPayableText) ?: LedgerValidation.ZERO,
+        closingDue = CollectionMoneyCalculator.parseBigDecimalOrNull(closingDueText) ?: LedgerValidation.ZERO,
+        remarks = remarks,
+        isManuallyEdited = isManuallyEdited,
+        modifiedBy = modifiedBy,
+        modifiedAt = modifiedAt,
+        recordVersion = recordVersion,
+        syncStatus = syncStatus,
+        createdAt = createdAt,
+        updatedAt = updatedAt
+    )
 
     private fun activeCustomerIdFromSession(session: com.omkar.dairy.data.local.SessionState): Long? {
         return if (session.isLoggedIn && session.role == SessionRole.CUSTOMER) session.customerId else null

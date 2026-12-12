@@ -54,6 +54,18 @@ interface MilkCollectionRepository {
         reason: String
     ): CollectionResult<Unit>
 
+    suspend fun softDeleteCollection(
+        collectionId: Long,
+        reason: String
+    ): CollectionResult<Unit>
+
+    suspend fun getRecentValidCollectionsForVariation(
+        customerId: Long,
+        milkType: MilkType,
+        excludeCollectionId: Long = 0L,
+        limit: Int = 10
+    ): List<MilkCollection>
+
     suspend fun reverseOrCorrectCollection(
         collectionId: Long,
         reason: String,

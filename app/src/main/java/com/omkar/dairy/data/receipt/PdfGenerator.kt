@@ -19,6 +19,7 @@ import com.omkar.dairy.domain.model.CollectionSession
 import com.omkar.dairy.domain.model.Customer
 import com.omkar.dairy.domain.model.CustomerAdvance
 import com.omkar.dairy.domain.model.CustomerFinancialSummary
+import com.omkar.dairy.domain.model.CustomerSalarySlip
 import com.omkar.dairy.domain.model.CustomerStatementData
 import com.omkar.dairy.domain.model.DairyProfile
 import com.omkar.dairy.domain.model.LedgerTransaction
@@ -30,8 +31,10 @@ import com.omkar.dairy.domain.model.MonthlyCustomerStatementData
 import com.omkar.dairy.domain.model.PaymentMode
 import com.omkar.dairy.domain.model.PaymentType
 import com.omkar.dairy.domain.model.RateStatus
+import com.omkar.dairy.domain.model.TenDayDailyMilkRow
 import com.omkar.dairy.domain.model.TenDayDeductionKind
 import com.omkar.dairy.domain.model.TenDayMilkSlipData
+import com.omkar.dairy.domain.model.TenDayTotals
 import com.omkar.dairy.domain.rate.CollectionMoneyCalculator
 import com.omkar.dairy.domain.usecase.IndianMoneyWords
 import com.omkar.dairy.utils.DateTimeFormatterUtil
@@ -727,213 +730,216 @@ class PdfGenerator(private val context: Context) {
             val dp = slip.dairyProfile
             val dairyName = dp?.dairyName?.takeIf { it.isNotBlank() }
                 ?: if (isMr) "ओंकार डेअरी मॅनेजमेंट" else "Omkar Dairy Management"
-            val addrLine = listOfNotNull(
+            val dairyAddr = listOfNotNull(
                 dp?.address?.takeIf { it.isNotBlank() },
                 dp?.village?.takeIf { it.isNotBlank() },
                 dp?.taluka?.takeIf { it.isNotBlank() }
             ).joinToString(", ")
 
-            // Top center dairy title & address; top right bill no + owner mobile
-            val centerX = MARGIN + (CONTENT_WIDTH / 2f)
-            drawMixedText(c, dairyName, centerX, y + 14f, newPaint(13f, COLOR_BLACK, bold = true, align = Paint.Align.CENTER))
-            if (addrLine.isNotBlank()) {
-                drawMixedText(c, addrLine.take(48), centerX, y + 27f, newPaint(8.5f, COLOR_MUTED, align = Paint.Align.CENTER))
-            }
-
+            // Compact Non-Overlapping Top Header: Dairy Left | Bill & Owner Right
+            c.drawRect(MARGIN, y, PAGE_WIDTH - MARGIN, y + 3f, fillPaint(COLOR_TEAL))
+            y += 16f
+            drawMixedText(c, dairyName.take(34), MARGIN, y, newPaint(13f, COLOR_BLACK, bold = true))
             val billLabel = if (isMr) "बिल क्र. $receiptNumber" else "Bill No. $receiptNumber"
-            drawMixedText(c, billLabel, PAGE_WIDTH - MARGIN, y + 12f, newPaint(8.5f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT))
+            drawMixedText(c, billLabel, PAGE_WIDTH - MARGIN, y, newPaint(9.5f, COLOR_TEAL, bold = true, align = Paint.Align.RIGHT))
+            y += 12f
+            if (dairyAddr.isNotBlank()) {
+                drawMixedText(c, dairyAddr.take(50), MARGIN, y, newPaint(8.5f, COLOR_MUTED))
+            }
             val ownerLine = listOfNotNull(
                 dp?.ownerName?.takeIf { it.isNotBlank() },
                 dp?.mobileNumber?.takeIf { it.isNotBlank() }
-            ).joinToString(": ")
+            ).joinToString(" • ")
             if (ownerLine.isNotBlank()) {
-                drawMixedText(c, ownerLine.take(36), PAGE_WIDTH - MARGIN, y + 24f, newPaint(8f, COLOR_MUTED, align = Paint.Align.RIGHT))
+                drawMixedText(c, ownerLine.take(36), PAGE_WIDTH - MARGIN, y, newPaint(8.5f, COLOR_MUTED, align = Paint.Align.RIGHT))
             }
+            y += 8f
+            c.drawLine(MARGIN, y, PAGE_WIDTH - MARGIN, y, linePaint(COLOR_BORDER, 0.9f))
+            y += 14f
 
-            y += 40f
-            // Customer + Period bar
-            val custHeader = "${slip.customer.customerCode} - ${slip.customer.customerName}"
+            // Compact Customer Info Strip
+            val custNameLine = "${slip.customer.customerCode} • ${slip.customer.customerName}"
             val periodLabel = if (isMr) {
-                "दिनांक: ${DateTimeFormatterUtil.formatIndianDate(slip.startDate)} ते ${DateTimeFormatterUtil.formatIndianDate(slip.endDate)}"
+                "कालावधी: ${DateTimeFormatterUtil.formatIndianDate(slip.startDate)} ते ${DateTimeFormatterUtil.formatIndianDate(slip.endDate)}"
             } else {
-                "Date: ${DateTimeFormatterUtil.formatIndianDate(slip.startDate)} to ${DateTimeFormatterUtil.formatIndianDate(slip.endDate)}"
+                "Period: ${DateTimeFormatterUtil.formatIndianDate(slip.startDate)} to ${DateTimeFormatterUtil.formatIndianDate(slip.endDate)}"
             }
-            drawMixedText(c, custHeader, MARGIN, y + 10f, newPaint(10.5f, COLOR_BLACK, bold = true))
-            drawMixedText(c, periodLabel, PAGE_WIDTH - MARGIN, y + 10f, newPaint(9.5f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT))
-            y += 18f
+            drawMixedText(c, custNameLine.take(40), MARGIN, y, newPaint(10.5f, COLOR_BLACK, bold = true))
+            drawMixedText(c, periodLabel, PAGE_WIDTH - MARGIN, y, newPaint(9.5f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT))
+            y += 13f
 
-            // Split Morning/Evening 12-column table summing to CONTENT_WIDTH (527f)
-            // Date(26) + Milk(20) + Morning(48+36+36+44+76 = 240) + Evening(48+36+36+44+77 = 241) = 527f
-            val colWidths = floatArrayOf(26f, 20f, 48f, 36f, 36f, 44f, 76f, 48f, 36f, 36f, 44f, 77f)
+            val custAddress = buildCompactCustomerAddress(slip.customer)
+            val addrText = if (isMr) "पत्ता: $custAddress" else "Address: $custAddress"
+            val custPhone = slip.customer.mobileNumber.takeIf { it.isNotBlank() }?.let { "Ph: $it" } ?: ""
+            drawMixedText(c, addrText.take(62), MARGIN, y, newPaint(8.5f, COLOR_MUTED))
+            if (custPhone.isNotBlank()) {
+                drawMixedText(c, custPhone, PAGE_WIDTH - MARGIN, y, newPaint(8.5f, COLOR_MUTED, align = Paint.Align.RIGHT))
+            }
+            y += 10f
+
+            // Clean 7-Column Milk Table (sums to CONTENT_WIDTH = 527f)
+            // Date(50) + Session(74) + Liters(74) + Fat(58) + SNF(58) + Rate(85) + Amount(128) = 527f
+            val colWidths = floatArrayOf(50f, 74f, 74f, 58f, 58f, 85f, 128f)
             val colX = FloatArray(colWidths.size + 1)
             colX[0] = MARGIN
             for (i in colWidths.indices) colX[i + 1] = colX[i] + colWidths[i]
 
-            fun drawMilkTableHeader(topY: Float): Float {
-                val groupH = 16f
-                val colH = 18f
-                val mStart = colX[2]
-                val mEnd = colX[7]
-                val eStart = colX[7]
-                val eEnd = colX[12]
+            fun drawSectionHeaderAndColumns(sectionTitle: String, topY: Float): Float {
+                var curY = topY
+                c.drawRect(MARGIN, curY, PAGE_WIDTH - MARGIN, curY + 18f, fillPaint(COLOR_TEAL_LIGHT))
+                c.drawRect(MARGIN, curY, PAGE_WIDTH - MARGIN, curY + 18f, linePaint(COLOR_TEAL, 0.8f))
+                drawMixedText(c, sectionTitle, MARGIN + 6f, curY + 12.5f, newPaint(9.5f, COLOR_TEAL, bold = true))
+                curY += 18f
 
-                // Group header labels (Morning / Evening)
-                c.drawRect(mStart, topY, mEnd, topY + groupH, fillPaint(COLOR_ROW_ALT))
-                c.drawRect(eStart, topY, eEnd, topY + groupH, fillPaint(COLOR_ROW_ALT))
-                c.drawRect(mStart, topY, mEnd, topY + groupH, linePaint(COLOR_BLACK, 0.7f))
-                c.drawRect(eStart, topY, eEnd, topY + groupH, linePaint(COLOR_BLACK, 0.7f))
-                drawMixedText(
-                    c,
-                    if (isMr) "सकाळ" else "Morning",
-                    (mStart + mEnd) / 2f,
-                    topY + 11.5f,
-                    newPaint(8.5f, COLOR_BLACK, bold = true, align = Paint.Align.CENTER)
-                )
-                drawMixedText(
-                    c,
-                    if (isMr) "संध्याकाळ" else "Evening",
-                    (eStart + eEnd) / 2f,
-                    topY + 11.5f,
-                    newPaint(8.5f, COLOR_BLACK, bold = true, align = Paint.Align.CENTER)
-                )
-
-                val hY = topY + groupH
-                c.drawRect(colX[0], hY, colX[12], hY + colH, fillPaint(COLOR_TEAL_LIGHT))
-                c.drawRect(colX[0], hY, colX[12], hY + colH, linePaint(COLOR_BLACK, 0.7f))
+                val h = 18f
+                c.drawRect(colX[0], curY, colX[7], curY + h, fillPaint(COLOR_ROW_ALT))
+                c.drawRect(colX[0], curY, colX[7], curY + h, linePaint(COLOR_BORDER, 0.8f))
                 for (i in 1 until colWidths.size) {
-                    c.drawLine(colX[i], hY, colX[i], hY + colH, linePaint(COLOR_BLACK, 0.55f))
+                    c.drawLine(colX[i], curY, colX[i], curY + h, linePaint(COLOR_BORDER, 0.55f))
                 }
                 val headers = if (isMr) {
-                    listOf("दिनांक", "दू", "लिटर", "फॅट", "एसएनएफ", "दर", "रक्कम", "लिटर", "फॅट", "एसएनएफ", "दर", "रक्कम")
+                    listOf("दिनांक", "सत्र", "लिटर", "फॅट", "एसएनएफ", "दर (₹)", "रक्कम (₹)")
                 } else {
-                    listOf("Dt", "M", "Liters", "Fat", "SNF", "Rate", "Amount", "Liters", "Fat", "SNF", "Rate", "Amount")
+                    listOf("Date", "Session", "Liters", "Fat", "SNF", "Rate (₹)", "Amount (₹)")
                 }
                 headers.forEachIndexed { idx, label ->
-                    val cx = (colX[idx] + colX[idx + 1]) / 2f
-                    drawMixedText(c, label, cx, hY + 12.5f, newPaint(7.2f, COLOR_BLACK, bold = true, align = Paint.Align.CENTER))
+                    if (idx <= 1) {
+                        val cx = (colX[idx] + colX[idx + 1]) / 2f
+                        drawMixedText(c, label, cx, curY + 12.5f, newPaint(8f, COLOR_BLACK, bold = true, align = Paint.Align.CENTER))
+                    } else {
+                        drawMixedText(c, label, colX[idx + 1] - 4f, curY + 12.5f, newPaint(8f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT))
+                    }
                 }
-                return hY + colH
+                return curY + h
             }
 
-            fun drawGridRow(rowY: Float, h: Float, cells: List<String>, bold: Boolean = false, shaded: Boolean = false) {
-                if (shaded) {
-                    c.drawRect(colX[0], rowY, colX[12], rowY + h, fillPaint(COLOR_ROW_ALT))
+            fun drawMilkRow7(rowY: Float, h: Float, cells: List<String>, bold: Boolean = false, bg: Int? = null) {
+                if (bg != null) {
+                    c.drawRect(colX[0], rowY, colX[7], rowY + h, fillPaint(bg))
                 }
-                c.drawRect(colX[0], rowY, colX[12], rowY + h, linePaint(COLOR_BLACK, 0.55f))
+                c.drawRect(colX[0], rowY, colX[7], rowY + h, linePaint(COLOR_BORDER, 0.6f))
                 for (i in 1 until colWidths.size) {
-                    c.drawLine(colX[i], rowY, colX[i], rowY + h, linePaint(COLOR_BLACK, 0.45f))
+                    c.drawLine(colX[i], rowY, colX[i], rowY + h, linePaint(COLOR_BORDER, 0.45f))
                 }
                 val base = rowY + 11.5f
                 cells.forEachIndexed { idx, txt ->
                     if (idx <= 1) {
                         val cx = (colX[idx] + colX[idx + 1]) / 2f
-                        drawMixedText(c, txt, cx, base, newPaint(7.5f, COLOR_BLACK, bold = bold, align = Paint.Align.CENTER))
+                        drawMixedText(c, txt, cx, base, newPaint(8f, COLOR_BLACK, bold = bold, align = Paint.Align.CENTER))
                     } else {
-                        drawMixedText(c, txt, colX[idx + 1] - 3f, base, newPaint(7.5f, COLOR_BLACK, bold = bold, align = Paint.Align.RIGHT))
+                        drawMixedText(c, txt, colX[idx + 1] - 4f, base, newPaint(8f, COLOR_BLACK, bold = bold, align = Paint.Align.RIGHT))
                     }
                 }
             }
 
-            y = drawMilkTableHeader(y)
-            val milkRowH = 16f
+            fun renderMilkSection(
+                sectionTitle: String,
+                totalLabel: String,
+                rows: List<TenDayDailyMilkRow>,
+                sectionTotals: TenDayTotals
+            ) {
+                y = ensureSpace(y, 72f)
+                y = drawSectionHeaderAndColumns(sectionTitle, y)
+                val rowH = 16f
+                var rowIdx = 0
+                rows.forEach { dRow ->
+                    val sessions = listOfNotNull(
+                        dRow.morning?.let { (if (isMr) "सकाळ" else "Morning") to it },
+                        dRow.evening?.let { (if (isMr) "संध्याकाळ" else "Evening") to it }
+                    )
+                    sessions.forEach { (sessLabel, metrics) ->
+                        if (y + rowH > PAGE_HEIGHT - 56f) {
+                            y = startNewPage()
+                            y = drawSectionHeaderAndColumns(sectionTitle, y)
+                        }
+                        val rateTxt = metrics.ratePerLiter?.let { String.format(Locale.US, "%.2f", it.toDouble()) }
+                            ?: if (metrics.hasPendingRate) "*" else "-"
+                        val cells = listOf(
+                            DateTimeFormatterUtil.formatIndianDate(dRow.dateIso).take(5),
+                            sessLabel,
+                            String.format(Locale.US, "%.2f", metrics.liters),
+                            String.format(Locale.US, "%.1f", metrics.avgFat),
+                            String.format(Locale.US, "%.1f", metrics.avgSnf),
+                            rateTxt,
+                            String.format(Locale.US, "%.2f", metrics.amount.toDouble())
+                        )
+                        drawMilkRow7(y, rowH, cells, bold = false, bg = if (rowIdx % 2 == 1) COLOR_ROW_ALT else null)
+                        y += rowH
+                        rowIdx++
+                    }
+                }
+                y = ensureSpace(y, 20f)
+                val totCells = listOf(
+                    totalLabel,
+                    "${sectionTotals.entriesCount}",
+                    String.format(Locale.US, "%.2f", sectionTotals.combinedLiters),
+                    String.format(Locale.US, "%.1f", sectionTotals.combinedAvgFat),
+                    String.format(Locale.US, "%.1f", sectionTotals.combinedAvgSnf),
+                    sectionTotals.combinedAvgRate?.let { String.format(Locale.US, "%.2f", it.toDouble()) } ?: "-",
+                    String.format(Locale.US, "%.2f", sectionTotals.combinedAmount.toDouble())
+                )
+                drawMilkRow7(y, 18f, totCells, bold = true, bg = COLOR_TEAL_LIGHT)
+                y += 24f
+            }
 
-            if (slip.dailyRows.isEmpty()) {
-                c.drawRect(colX[0], y, colX[12], y + 20f, linePaint(COLOR_BLACK, 0.55f))
+            val hasCow = slip.cowDailyRows.isNotEmpty() && slip.cowTotals != null
+            val hasBuffalo = slip.buffaloDailyRows.isNotEmpty() && slip.buffaloTotals != null
+
+            if (!hasCow && !hasBuffalo) {
+                y = drawSectionHeaderAndColumns(if (isMr) "दूध संकलन तपशील" else "Milk Collection Details", y)
+                c.drawRect(colX[0], y, colX[7], y + 22f, linePaint(COLOR_BORDER, 0.7f))
                 drawMixedText(
                     c,
                     if (isMr) "या कालावधीत दूध संकलन नोंद नाही." else "No milk collection entries in this period.",
-                    centerX,
-                    y + 13.5f,
+                    MARGIN + CONTENT_WIDTH / 2f,
+                    y + 14.5f,
                     newPaint(8.5f, COLOR_MUTED, align = Paint.Align.CENTER)
                 )
-                y += 20f
+                y += 28f
             } else {
-                slip.dailyRows.forEachIndexed { idx, row ->
-                    if (y + milkRowH > PAGE_HEIGHT - 56f) {
-                        y = startNewPage()
-                        y = drawMilkTableHeader(y)
-                    }
-                    val milkShort = when (row.milkType) {
-                        MilkType.COW -> if (isMr) "गा" else "C"
-                        MilkType.BUFFALO -> if (isMr) "म्है" else "B"
-                        MilkType.BOTH -> if (isMr) "दो" else "CB"
-                    }
-                    val m = row.morning
-                    val e = row.evening
-                    val cells = listOf(
-                        row.dayLabel,
-                        milkShort,
-                        m?.let { String.format(Locale.US, "%.2f", it.liters) } ?: "-",
-                        m?.let { String.format(Locale.US, "%.1f", it.avgFat) } ?: "-",
-                        m?.let { String.format(Locale.US, "%.1f", it.avgSnf) } ?: "-",
-                        m?.ratePerLiter?.let { String.format(Locale.US, "%.2f", it.toDouble()) } ?: if (m?.hasPendingRate == true) "*" else "-",
-                        m?.let { String.format(Locale.US, "%.2f", it.amount.toDouble()) } ?: "-",
-                        e?.let { String.format(Locale.US, "%.2f", it.liters) } ?: "-",
-                        e?.let { String.format(Locale.US, "%.1f", it.avgFat) } ?: "-",
-                        e?.let { String.format(Locale.US, "%.1f", it.avgSnf) } ?: "-",
-                        e?.ratePerLiter?.let { String.format(Locale.US, "%.2f", it.toDouble()) } ?: if (e?.hasPendingRate == true) "*" else "-",
-                        e?.let { String.format(Locale.US, "%.2f", it.amount.toDouble()) } ?: "-"
+                if (hasCow) {
+                    renderMilkSection(
+                        sectionTitle = if (isMr) "गाय दूध संकलन (Cow Milk)" else "Cow Milk Section",
+                        totalLabel = if (isMr) "गाय एकूण" else "Cow Total",
+                        rows = slip.cowDailyRows,
+                        sectionTotals = slip.cowTotals!!
                     )
-                    drawGridRow(y, milkRowH, cells, bold = false, shaded = idx % 2 == 1)
-                    y += milkRowH
+                }
+                if (hasBuffalo) {
+                    renderMilkSection(
+                        sectionTitle = if (isMr) "म्हैस दूध संकलन (Buffalo Milk)" else "Buffalo Milk Section",
+                        totalLabel = if (isMr) "म्हैस एकूण" else "Buffalo Total",
+                        rows = slip.buffaloDailyRows,
+                        sectionTotals = slip.buffaloTotals!!
+                    )
+                }
+                if (hasCow && hasBuffalo) {
+                    y = ensureSpace(y, 24f)
+                    val combCells = listOf(
+                        if (isMr) "एकूण एकत्रित" else "Combined Total",
+                        "${slip.totals.entriesCount}",
+                        String.format(Locale.US, "%.2f", slip.totals.combinedLiters),
+                        String.format(Locale.US, "%.1f", slip.totals.combinedAvgFat),
+                        String.format(Locale.US, "%.1f", slip.totals.combinedAvgSnf),
+                        slip.totals.combinedAvgRate?.let { String.format(Locale.US, "%.2f", it.toDouble()) } ?: "-",
+                        String.format(Locale.US, "%.2f", slip.totals.combinedAmount.toDouble())
+                    )
+                    drawMilkRow7(y, 18f, combCells, bold = true, bg = COLOR_TEAL_LIGHT)
+                    y += 24f
                 }
             }
 
-            // Totals Row (Morning + Evening)
-            y = ensureSpace(y, 38f)
-            val t = slip.totals
-            val totCells = listOf(
-                if (isMr) "एकूण" else "Tot",
-                "",
-                String.format(Locale.US, "%.2f", t.morningLiters),
-                String.format(Locale.US, "%.1f", t.morningAvgFat),
-                String.format(Locale.US, "%.1f", t.morningAvgSnf),
-                t.morningAvgRate?.let { String.format(Locale.US, "%.2f", it.toDouble()) } ?: "-",
-                String.format(Locale.US, "%.2f", t.morningAmount.toDouble()),
-                String.format(Locale.US, "%.2f", t.eveningLiters),
-                String.format(Locale.US, "%.1f", t.eveningAvgFat),
-                String.format(Locale.US, "%.1f", t.eveningAvgSnf),
-                t.eveningAvgRate?.let { String.format(Locale.US, "%.2f", it.toDouble()) } ?: "-",
-                String.format(Locale.US, "%.2f", t.eveningAmount.toDouble())
-            )
-            drawGridRow(y, 17f, totCells, bold = true, shaded = true)
-            y += 17f
-
-            // Combined Grand Total bar aligned under Evening columns (same visual rhythm as sample)
-            val combH = 18f
-            c.drawRect(colX[0], y, colX[12], y + combH, fillPaint(COLOR_TEAL_LIGHT))
-            c.drawRect(colX[0], y, colX[12], y + combH, linePaint(COLOR_BLACK, 0.7f))
-            drawMixedText(
-                c,
-                if (isMr) "एकूण" else "Total",
-                colX[7] - 6f,
-                y + 12.5f,
-                newPaint(8.5f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT)
-            )
-            drawMixedText(c, String.format(Locale.US, "%.2f", t.combinedLiters), colX[8] - 3f, y + 12.5f, newPaint(8f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT))
-            drawMixedText(c, String.format(Locale.US, "%.1f", t.combinedAvgFat), colX[9] - 3f, y + 12.5f, newPaint(8f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT))
-            drawMixedText(c, String.format(Locale.US, "%.1f", t.combinedAvgSnf), colX[10] - 3f, y + 12.5f, newPaint(8f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT))
-            drawMixedText(
-                c,
-                t.combinedAvgRate?.let { String.format(Locale.US, "%.2f", it.toDouble()) } ?: "-",
-                colX[11] - 3f,
-                y + 12.5f,
-                newPaint(8f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT)
-            )
-            drawMixedText(c, String.format(Locale.US, "%.2f", t.combinedAmount.toDouble()), colX[12] - 3f, y + 12.5f, newPaint(8.5f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT))
-            y += combH + 6f
-
-            // Optional Feed Transactions Table (ONLY when real feed transactions exist)
+            // Optional Feed Transactions Table
             if (slip.feedTransactions.isNotEmpty()) {
-                val fCols = floatArrayOf(58f, 279f, 95f, 95f) // = 527f
+                val fCols = floatArrayOf(64f, 273f, 95f, 95f) // = 527f
                 val fx = FloatArray(fCols.size + 1)
                 fx[0] = MARGIN
                 for (i in fCols.indices) fx[i + 1] = fx[i] + fCols[i]
 
                 y = ensureSpace(y, 40f)
                 c.drawRect(fx[0], y, fx[4], y + 17f, fillPaint(COLOR_ROW_ALT))
-                c.drawRect(fx[0], y, fx[4], y + 17f, linePaint(COLOR_BLACK, 0.7f))
-                for (i in 1..3) c.drawLine(fx[i], y, fx[i], y + 17f, linePaint(COLOR_BLACK, 0.55f))
+                c.drawRect(fx[0], y, fx[4], y + 17f, linePaint(COLOR_BORDER, 0.8f))
+                for (i in 1..3) c.drawLine(fx[i], y, fx[i], y + 17f, linePaint(COLOR_BORDER, 0.55f))
                 val fhLabels = if (isMr) {
                     listOf("दिनांक", "पशुखाद्य / तपशील", "प्रकार", "रक्कम")
                 } else {
@@ -950,8 +956,8 @@ class PdfGenerator(private val context: Context) {
                     y = ensureSpace(y, 16f)
                     val amt = if (ftx.debitAmount > BigDecimal.ZERO) ftx.debitAmount else ftx.creditAmount
                     feedSum = feedSum.add(amt)
-                    c.drawRect(fx[0], y, fx[4], y + 16f, linePaint(COLOR_BLACK, 0.55f))
-                    for (i in 1..3) c.drawLine(fx[i], y, fx[i], y + 16f, linePaint(COLOR_BLACK, 0.45f))
+                    c.drawRect(fx[0], y, fx[4], y + 16f, linePaint(COLOR_BORDER, 0.6f))
+                    for (i in 1..3) c.drawLine(fx[i], y, fx[i], y + 16f, linePaint(COLOR_BORDER, 0.45f))
                     drawMixedText(c, DateTimeFormatterUtil.formatIndianDate(ftx.transactionDate), fx[0] + 4f, y + 11.5f, newPaint(7.8f, COLOR_BLACK))
                     drawMixedText(c, ftx.description.take(40), fx[1] + 4f, y + 11.5f, newPaint(7.8f, COLOR_BLACK))
                     drawMixedText(c, txTypeShort(ftx.transactionType, isMr), (fx[2] + fx[3]) / 2f, y + 11.5f, newPaint(7.8f, COLOR_BLACK, align = Paint.Align.CENTER))
@@ -960,7 +966,7 @@ class PdfGenerator(private val context: Context) {
                 }
                 y = ensureSpace(y, 17f)
                 c.drawRect(fx[0], y, fx[4], y + 17f, fillPaint(COLOR_ROW_ALT))
-                c.drawRect(fx[0], y, fx[4], y + 17f, linePaint(COLOR_BLACK, 0.7f))
+                c.drawRect(fx[0], y, fx[4], y + 17f, linePaint(COLOR_BORDER, 0.8f))
                 drawMixedText(c, if (isMr) "एकूण" else "Total", fx[0] + 4f, y + 12f, newPaint(8f, COLOR_BLACK, bold = true))
                 drawMixedText(c, String.format(Locale.US, "%.2f", feedSum.toDouble()), fx[4] - 4f, y + 12f, newPaint(8f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT))
                 y += 22f
@@ -974,10 +980,10 @@ class PdfGenerator(private val context: Context) {
 
             y = ensureSpace(y, 125f)
             c.drawRect(dx[0], y, dx[5], y + 17f, fillPaint(COLOR_ROW_ALT))
-            c.drawRect(dx[0], y, dx[5], y + 17f, linePaint(COLOR_BLACK, 0.7f))
-            for (i in 1..4) c.drawLine(dx[i], y, dx[i], y + 17f, linePaint(COLOR_BLACK, 0.55f))
+            c.drawRect(dx[0], y, dx[5], y + 17f, linePaint(COLOR_BORDER, 0.8f))
+            for (i in 1..4) c.drawLine(dx[i], y, dx[i], y + 17f, linePaint(COLOR_BORDER, 0.55f))
             val dhLabels = if (isMr) {
-                listOf("कपात प्रकार", "एकूण शिल्लक", "कपात", "शिल्लक", "चालू जमा")
+                listOf("कपात प्रकार", "मागील बाकी", "कपात", "शिल्लक", "चालू जमा")
             } else {
                 listOf("Deduction Type", "Prev Balance", "Deducted", "Remaining", "Current Credit")
             }
@@ -993,8 +999,8 @@ class PdfGenerator(private val context: Context) {
                     TenDayDeductionKind.FEED -> if (isMr) "पशुखाद्य" else "Animal Feed"
                     TenDayDeductionKind.ADVANCE -> if (isMr) "अॅडव्हान्स" else "Advance"
                 }
-                c.drawRect(dx[0], y, dx[5], y + 16f, linePaint(COLOR_BLACK, 0.55f))
-                for (i in 1..4) c.drawLine(dx[i], y, dx[i], y + 16f, linePaint(COLOR_BLACK, 0.45f))
+                c.drawRect(dx[0], y, dx[5], y + 16f, linePaint(COLOR_BORDER, 0.6f))
+                for (i in 1..4) c.drawLine(dx[i], y, dx[i], y + 16f, linePaint(COLOR_BORDER, 0.45f))
                 drawMixedText(c, label, dx[0] + 4f, y + 11.5f, newPaint(8f, COLOR_BLACK))
                 drawMixedText(c, String.format(Locale.US, "%.2f", dRow.previousBalance.toDouble()), dx[2] - 4f, y + 11.5f, newPaint(8f, COLOR_BLACK, align = Paint.Align.RIGHT))
                 drawMixedText(c, String.format(Locale.US, "%.2f", dRow.deducted.toDouble()), dx[3] - 4f, y + 11.5f, newPaint(8f, COLOR_BLACK, align = Paint.Align.RIGHT))
@@ -1006,8 +1012,8 @@ class PdfGenerator(private val context: Context) {
             // Total Deduction Row
             val totalCurrAdd = slip.deductionRows.fold(BigDecimal.ZERO) { acc, r -> acc.add(r.currentAdditions) }
             c.drawRect(dx[0], y, dx[5], y + 17f, fillPaint(COLOR_ROW_ALT))
-            c.drawRect(dx[0], y, dx[5], y + 17f, linePaint(COLOR_BLACK, 0.7f))
-            for (i in 1..4) c.drawLine(dx[i], y, dx[i], y + 17f, linePaint(COLOR_BLACK, 0.55f))
+            c.drawRect(dx[0], y, dx[5], y + 17f, linePaint(COLOR_BORDER, 0.8f))
+            for (i in 1..4) c.drawLine(dx[i], y, dx[i], y + 17f, linePaint(COLOR_BORDER, 0.55f))
             drawMixedText(c, if (isMr) "एकूण" else "Total", dx[0] + 4f, y + 12f, newPaint(8.2f, COLOR_BLACK, bold = true))
             drawMixedText(c, "-", dx[2] - 4f, y + 12f, newPaint(8.2f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT))
             drawMixedText(c, String.format(Locale.US, "%.2f", slip.totalDeductions.toDouble()), dx[3] - 4f, y + 12f, newPaint(8.2f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT))
@@ -1016,25 +1022,25 @@ class PdfGenerator(private val context: Context) {
             y += 20f
 
             // Bottom Financial Summary Strip
+            val centerX = MARGIN + CONTENT_WIDTH / 2f
             c.drawRect(MARGIN, y, PAGE_WIDTH - MARGIN, y + 22f, fillPaint(COLOR_TEAL_LIGHT))
-            c.drawRect(MARGIN, y, PAGE_WIDTH - MARGIN, y + 22f, linePaint(COLOR_BLACK, 0.75f))
+            c.drawRect(MARGIN, y, PAGE_WIDTH - MARGIN, y + 22f, linePaint(COLOR_TEAL, 0.8f))
             val summaryText = if (isMr) {
-                "मागील बाकी: ${String.format(Locale.US, "%.2f", slip.openingPayableBalance.toDouble())}   " +
-                    "रक्कम: ${String.format(Locale.US, "%.2f", slip.periodMilkAmount.toDouble())}   " +
-                    "कपात: ${String.format(Locale.US, "%.2f", slip.totalDeductions.toDouble())}   " +
-                    "देय रक्कम: ${String.format(Locale.US, "%.2f", slip.periodNetPayable.toDouble())}   " +
+                "मागील: ${String.format(Locale.US, "%.2f", slip.openingPayableBalance.toDouble())}  |  " +
+                    "दूध: ${String.format(Locale.US, "%.2f", slip.periodMilkAmount.toDouble())}  |  " +
+                    "कपात: ${String.format(Locale.US, "%.2f", slip.totalDeductions.toDouble())}  |  " +
+                    "देय: ${String.format(Locale.US, "%.2f", slip.periodNetPayable.toDouble())}  |  " +
                     "येणे बाकी: ${String.format(Locale.US, "%.2f", slip.closingOutstandingPayable.toDouble())}"
             } else {
-                "Prev Bal: ${String.format(Locale.US, "%.2f", slip.openingPayableBalance.toDouble())}   " +
-                    "Amt: ${String.format(Locale.US, "%.2f", slip.periodMilkAmount.toDouble())}   " +
-                    "Ded: ${String.format(Locale.US, "%.2f", slip.totalDeductions.toDouble())}   " +
-                    "Payable: ${String.format(Locale.US, "%.2f", slip.periodNetPayable.toDouble())}   " +
+                "Prev: ${String.format(Locale.US, "%.2f", slip.openingPayableBalance.toDouble())}  |  " +
+                    "Milk: ${String.format(Locale.US, "%.2f", slip.periodMilkAmount.toDouble())}  |  " +
+                    "Ded: ${String.format(Locale.US, "%.2f", slip.totalDeductions.toDouble())}  |  " +
+                    "Net: ${String.format(Locale.US, "%.2f", slip.periodNetPayable.toDouble())}  |  " +
                     "Closing Due: ${String.format(Locale.US, "%.2f", slip.closingOutstandingPayable.toDouble())}"
             }
             drawMixedText(c, summaryText, centerX, y + 14.5f, newPaint(8.2f, COLOR_BLACK, bold = true, align = Paint.Align.CENTER))
-            y += 32f
+            y += 30f
 
-            // Remaining advance note & pending rate note
             val advNote = if (isMr) {
                 "शिल्लक अॅडव्हान्स: ₹${String.format(Locale.US, "%.2f", slip.remainingAdvanceBalance.toDouble())}"
             } else {
@@ -1056,6 +1062,127 @@ class PdfGenerator(private val context: Context) {
             return writePdfDocument(doc, file)
         } finally {
             doc.close()
+        }
+    }
+
+    fun generateCustomerSalarySlipPdf(
+        file: File,
+        receiptNumber: String,
+        dairyProfile: DairyProfile?,
+        customer: Customer,
+        salarySlip: CustomerSalarySlip,
+        language: AppLanguage
+    ): Boolean {
+        val isMr = language == AppLanguage.MARATHI
+        val isCow = salarySlip.milkType == MilkType.COW
+        val doc = PdfDocument()
+        try {
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 1).create())
+            val c = page.canvas
+            c.drawColor(Color.WHITE)
+
+            val docTitle = when {
+                isMr && isCow -> "गाय दूध पगार स्लिप"
+                isMr && !isCow -> "म्हैस दूध पगार स्लिप"
+                !isMr && isCow -> "COW MILK SALARY SLIP"
+                else -> "BUFFALO MILK SALARY SLIP"
+            }
+
+            var y = drawDairyHeader(
+                canvas = c,
+                dairyProfile = dairyProfile,
+                docTitle = docTitle,
+                receiptNumber = receiptNumber,
+                generatedDate = DateTimeFormatterUtil.formatIndianDate(salarySlip.periodEndDate),
+                isMr = isMr
+            )
+
+            val milkLabel = when {
+                isMr && isCow -> "गाय दूध (Cow)"
+                isMr && !isCow -> "म्हैस दूध (Buffalo)"
+                !isMr && isCow -> "Cow Milk"
+                else -> "Buffalo Milk"
+            }
+            val periodText = if (isMr) {
+                "${DateTimeFormatterUtil.formatIndianDate(salarySlip.periodStartDate)} ते ${DateTimeFormatterUtil.formatIndianDate(salarySlip.periodEndDate)}"
+            } else {
+                "${DateTimeFormatterUtil.formatIndianDate(salarySlip.periodStartDate)} to ${DateTimeFormatterUtil.formatIndianDate(salarySlip.periodEndDate)}"
+            }
+
+            y = drawKeyValueCard(
+                canvas = c,
+                yStart = y,
+                title = if (isMr) "ग्राहक व कालावधी तपशील" else "Customer & Period Details",
+                rows = listOf(
+                    (if (isMr) "स्लिप क्र." else "Slip Number") to salarySlip.slipNumber,
+                    (if (isMr) "ग्राहक नाव" else "Customer Name") to customer.customerName,
+                    (if (isMr) "ग्राहक आयडी" else "Customer ID") to customer.customerCode,
+                    (if (isMr) "पत्ता" else "Address") to buildCompactCustomerAddress(customer),
+                    (if (isMr) "दुधाचा प्रकार" else "Milk Type") to milkLabel,
+                    (if (isMr) "कालावधी" else "Period") to periodText
+                )
+            ) + 12f
+
+            y = drawKeyValueCard(
+                canvas = c,
+                yStart = y,
+                title = if (isMr) "दूध संकलन व रक्कम ($milkLabel)" else "Milk Summary ($milkLabel)",
+                rows = listOf(
+                    (if (isMr) "एकूण नोंदी" else "Total Entries") to "${salarySlip.totalEntries}",
+                    (if (isMr) "एकूण दूध (लिटर)" else "Total Liters") to String.format(Locale.US, "%.2f L", salarySlip.totalLiters),
+                    (if (isMr) "सरासरी फॅट" else "Average Fat") to String.format(Locale.US, "%.1f", salarySlip.avgFat),
+                    (if (isMr) "सरासरी SNF" else "Average SNF") to String.format(Locale.US, "%.1f", salarySlip.avgSnf),
+                    (if (isMr) "दर (प्रति लिटर)" else "Rate per Liter") to CollectionMoneyCalculator.formatCurrency(salarySlip.ratePerLiter),
+                    (if (isMr) "एकूण दूध रक्कम" else "Milk Amount") to CollectionMoneyCalculator.formatCurrency(salarySlip.milkAmount)
+                )
+            ) + 12f
+
+            y = drawKeyValueCard(
+                canvas = c,
+                yStart = y,
+                title = if (isMr) "कपात व निव्वळ देय रक्कम" else "Deductions & Net Payable",
+                rows = buildList {
+                    add((if (isMr) "मागील बाकी" else "Opening Balance") to CollectionMoneyCalculator.formatCurrency(salarySlip.openingBalance))
+                    add((if (isMr) "एकूण कपात" else "Total Deductions") to CollectionMoneyCalculator.formatCurrency(salarySlip.deductions))
+                    add((if (isMr) "अॅडव्हान्स समायोजन" else "Advances Adjusted") to CollectionMoneyCalculator.formatCurrency(salarySlip.advancesAdjusted))
+                    add((if (isMr) "निव्वळ देय रक्कम" else "Net Payable") to CollectionMoneyCalculator.formatCurrency(salarySlip.netPayable))
+                    add((if (isMr) "अखेरची बाकी" else "Closing Due") to CollectionMoneyCalculator.formatCurrency(salarySlip.closingDue))
+                    salarySlip.remarks?.takeIf { it.isNotBlank() }?.let { r ->
+                        add((if (isMr) "शेरा / टीप" else "Remarks") to r.take(55))
+                    }
+                }
+            ) + 12f
+
+            if (salarySlip.isManuallyEdited) {
+                val editBox = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 32f)
+                c.drawRoundRect(editBox, 6f, 6f, fillPaint(COLOR_AMBER_BG))
+                c.drawRoundRect(editBox, 6f, 6f, linePaint(COLOR_AMBER, 0.8f))
+                val editTime = salarySlip.modifiedAt?.let { DateTimeFormatterUtil.formatTimestamp(it, language.code) } ?: ""
+                val editNote = if (isMr) {
+                    "संपादित (Edited): ${salarySlip.modifiedBy ?: "Owner"} • $editTime"
+                } else {
+                    "Manually Edited by ${salarySlip.modifiedBy ?: "Owner"} • $editTime"
+                }
+                drawMixedText(c, editNote, MARGIN + 10f, y + 20f, newPaint(9f, COLOR_AMBER, bold = true))
+            }
+
+            drawSignatureFooter(c, dairyProfile, isMr)
+            doc.finishPage(page)
+            return writePdfDocument(doc, file)
+        } finally {
+            doc.close()
+        }
+    }
+
+    private fun buildCompactCustomerAddress(customer: Customer): String {
+        val full = customer.fullAddress?.trim().orEmpty()
+        val village = customer.village.trim()
+        return when {
+            full.isBlank() && village.isBlank() -> "-"
+            full.isBlank() -> village
+            village.isBlank() -> full
+            full.contains(village, ignoreCase = true) -> full
+            else -> "$full, $village"
         }
     }
 

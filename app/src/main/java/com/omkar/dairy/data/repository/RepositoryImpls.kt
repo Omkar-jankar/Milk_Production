@@ -4,8 +4,11 @@ import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
 import com.omkar.dairy.data.audit.AuditRecorder
+import com.omkar.dairy.data.entity.AdminAuditLogEntity
 import com.omkar.dairy.data.entity.AppSettingsEntity
 import com.omkar.dairy.data.entity.ApplicationActivityEntity
+import com.omkar.dairy.data.entity.CustomerAuditLogEntity
+import com.omkar.dairy.data.entity.CustomerOtpChallengeEntity
 import com.omkar.dairy.data.entity.DairyProfileEntity
 import com.omkar.dairy.data.entity.OwnerEntity
 import com.omkar.dairy.data.entity.OwnerOtpChallengeEntity
@@ -23,6 +26,7 @@ import com.omkar.dairy.domain.model.AuditActionType
 import com.omkar.dairy.domain.model.AuditModule
 import com.omkar.dairy.domain.model.AuthError
 import com.omkar.dairy.domain.model.AuthSessionDecision
+import com.omkar.dairy.domain.model.CustomerStatus
 import com.omkar.dairy.domain.model.DairyProfile
 import com.omkar.dairy.domain.model.DashboardCollectionSummary
 import com.omkar.dairy.domain.model.DomainResult
@@ -31,6 +35,7 @@ import com.omkar.dairy.domain.model.OwnerAccount
 import com.omkar.dairy.domain.model.SessionRole
 import com.omkar.dairy.domain.model.SyncRecordStatus
 import com.omkar.dairy.domain.model.ThemeMode
+import com.omkar.dairy.domain.model.UnifiedLoginOutcome
 import com.omkar.dairy.domain.repository.DairyProfileRepository
 import com.omkar.dairy.domain.repository.DashboardRepository
 import com.omkar.dairy.domain.repository.OwnerRepository
@@ -104,7 +109,13 @@ private fun AppSettingsEntity.toDomain() = AppSettings(
     minFatLimit = minFatLimit,
     maxFatLimit = maxFatLimit,
     minSnfLimit = minSnfLimit,
-    maxSnfLimit = maxSnfLimit
+    maxSnfLimit = maxSnfLimit,
+    variationAlertsEnabled = variationAlertsEnabled,
+    variationLookbackCount = variationLookbackCount,
+    variationMinSamples = variationMinSamples,
+    qtyVariationPercent = qtyVariationPercent,
+    fatVariationTolerance = fatVariationTolerance,
+    snfVariationTolerance = snfVariationTolerance
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -114,11 +125,14 @@ class OwnerRepositoryImpl(
 ) : OwnerRepository {
 
     private val adminDao = database.adminAccountDao()
+    private val adminAuditDao = database.adminAuditLogDao()
     private val ownerDao = database.ownerDao()
     private val dairyProfileDao = database.dairyProfileDao()
     private val customerDao = database.customerDao()
     private val customerAuthMappingDao = database.customerAuthMappingDao()
+    private val customerAuditDao = database.customerAuditLogDao()
     private val otpChallengeDao = database.ownerOtpChallengeDao()
+    private val customerOtpChallengeDao = database.customerOtpChallengeDao()
     private val settingsDao = database.appSettingsDao()
     private val activityDao = database.applicationActivityDao()
     private val securityDao = database.phase15SecurityDao()
@@ -137,6 +151,8 @@ class OwnerRepositoryImpl(
             }
         }.map { it?.toDomain() }
     }
+
+    override fun observeIsAdminInitialized(): Flow<Boolean> = adminDao.observeIsAdminInitialized()
 
     override suspend fun hasRegisteredOwner(): Boolean = withContext(Dispatchers.IO) {
         ownerDao.getOwnerCount() > 0
@@ -339,6 +355,320 @@ class OwnerRepositoryImpl(
         }
     }
 
+    override suspend fun loginUnified(
+        userId: String,
+        password: String
+    ): DomainResult<UnifiedLoginOutcome> = withContext(Dispatchers.IO) {
+        val trimmed = userId.trim()
+        if (trimmed.length < 3 || password.isEmpty()) {
+            return@withContext DomainResult.Failure(AuthError.INVALID_INPUT)
+        }
+
+        try {
+            val isPhoneLike = trimmed.all { it.isDigit() || it == '+' || it == '-' || it == ' ' }
+            val normalizedCandidate = ValidationUseCases.normalizeMobileNumber(trimmed)
+            val mobileLookup = if (isPhoneLike && ValidationUseCases.validateMobileNumber(normalizedCandidate)) {
+                normalizedCandidate
+            } else {
+                "__NO_MOBILE__"
+            }
+            val now = System.currentTimeMillis()
+
+            // 1. Check Global Admin account (by Admin ID e.g. ADM-001 or mobile number)
+            val admin = adminDao.findByIdentifier(trimmed)
+                ?: (if (mobileLookup != "__NO_MOBILE__") adminDao.findByIdentifier(mobileLookup) else null)
+            if (admin != null) {
+                val bucketKeyId = admin.adminCode.ifBlank { admin.mobileNumber }
+                val bucketLockedUntil = SecurityCoordinator.isLoginCurrentlyLocked(
+                    database = database,
+                    role = SessionRole.ADMIN,
+                    identifier = bucketKeyId,
+                    nowMillis = now
+                )
+                val lockedUntil = listOfNotNull(admin.lockedUntilMillis, bucketLockedUntil).maxOrNull()
+                if (lockedUntil != null && lockedUntil > now) {
+                    return@withContext DomainResult.Failure(AuthError.ACCOUNT_LOCKED)
+                }
+
+                if (!PasswordHasher.verifySecret(password, admin.passwordHash)) {
+                    val failureOutcome = database.withTransaction {
+                        val outcome = SecurityCoordinator.recordFailedLoginAttempt(
+                            database = database,
+                            role = SessionRole.ADMIN,
+                            identifier = bucketKeyId,
+                            dairyId = null,
+                            actorLabel = admin.adminCode,
+                            nowMillis = now
+                        )
+                        adminDao.updateAdmin(
+                            admin.copy(
+                                failedAttempts = if (outcome.shouldLock) 0 else outcome.attemptCount,
+                                lockedUntilMillis = outcome.lockedUntilMillis,
+                                updatedAt = now
+                            )
+                        )
+                        outcome
+                    }
+                    return@withContext DomainResult.Failure(
+                        if (failureOutcome.shouldLock) AuthError.ACCOUNT_LOCKED else AuthError.INVALID_CREDENTIALS
+                    )
+                }
+
+                val updatedAdmin = admin.copy(
+                    failedAttempts = 0,
+                    lockedUntilMillis = null,
+                    lastLoginAt = now,
+                    updatedAt = now
+                )
+                val registeredSession = database.withTransaction {
+                    adminDao.updateAdmin(updatedAdmin)
+                    SecurityCoordinator.clearLoginRateLimit(database, SessionRole.ADMIN, bucketKeyId)
+                    adminAuditDao.insertLog(
+                        AdminAuditLogEntity(
+                            adminId = updatedAdmin.adminId,
+                            actorCode = updatedAdmin.adminCode,
+                            action = "ADMIN_LOGIN",
+                            targetOwnerId = null,
+                            targetOwnerCode = null,
+                            details = "Global Admin signed in via Unified Portal (${updatedAdmin.adminCode})",
+                            createdAt = now
+                        )
+                    )
+                    SecurityCoordinator.registerLoginSession(
+                        database = database,
+                        sessionPreferences = sessionPreferences,
+                        role = SessionRole.ADMIN,
+                        actorId = updatedAdmin.adminId,
+                        ownerId = null,
+                        dairyId = null,
+                        actorLabel = "${updatedAdmin.adminCode} (${updatedAdmin.adminName})",
+                        sessionVersion = updatedAdmin.sessionVersion,
+                        hadPriorFailures = admin.failedAttempts > 0,
+                        nowMillis = now
+                    )
+                }
+                sessionPreferences.startAdminSession(
+                    adminId = updatedAdmin.adminId,
+                    nowMillis = now,
+                    sessionVersion = updatedAdmin.sessionVersion,
+                    sessionId = registeredSession.sessionId
+                )
+                return@withContext DomainResult.Success(UnifiedLoginOutcome.AdminDashboard)
+            }
+
+            // 2. Check Dairy Owner account (by Owner Code e.g. OWN-00001 or mobile number)
+            val owner = ownerDao.findByIdentifier(mobileLookup, trimmed)
+            if (owner != null) {
+                when (AccountStatus.fromName(owner.accountStatus)) {
+                    AccountStatus.INACTIVE -> return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
+                    AccountStatus.SUSPENDED -> return@withContext DomainResult.Failure(AuthError.ACCOUNT_SUSPENDED)
+                    AccountStatus.ACTIVE -> Unit
+                }
+
+                val dairyProfile = dairyProfileDao.getDairyProfileByOwnerId(owner.ownerId)
+                val ownerKey = owner.mobileNumber
+                val bucketLockedUntil = SecurityCoordinator.isLoginCurrentlyLocked(
+                    database = database,
+                    role = SessionRole.OWNER,
+                    identifier = ownerKey,
+                    nowMillis = now
+                )
+                val lockedUntil = listOfNotNull(owner.lockedUntilMillis, bucketLockedUntil).maxOrNull()
+                if (lockedUntil != null && lockedUntil > now) {
+                    return@withContext DomainResult.Failure(AuthError.ACCOUNT_LOCKED)
+                }
+
+                if (!PasswordHasher.verifySecret(password, owner.passwordHash)) {
+                    val failureOutcome = database.withTransaction {
+                        val outcome = SecurityCoordinator.recordFailedLoginAttempt(
+                            database = database,
+                            role = SessionRole.OWNER,
+                            identifier = ownerKey,
+                            dairyId = dairyProfile?.dairyId,
+                            actorLabel = owner.ownerCode.ifBlank { owner.ownerName },
+                            nowMillis = now
+                        )
+                        ownerDao.updateOwner(
+                            owner.copy(
+                                failedLoginAttempts = if (outcome.shouldLock) 0 else outcome.attemptCount,
+                                lockedUntilMillis = outcome.lockedUntilMillis,
+                                updatedAt = now
+                            )
+                        )
+                        outcome
+                    }
+                    return@withContext DomainResult.Failure(
+                        if (failureOutcome.shouldLock) AuthError.ACCOUNT_LOCKED else AuthError.INVALID_CREDENTIALS
+                    )
+                }
+
+                val updatedOwner = owner.copy(
+                    failedLoginAttempts = 0,
+                    lockedUntilMillis = null,
+                    lastLoginAt = now,
+                    updatedAt = now
+                )
+                val registeredSession = database.withTransaction {
+                    ownerDao.updateOwner(updatedOwner)
+                    SecurityCoordinator.clearLoginRateLimit(database, SessionRole.OWNER, ownerKey)
+                    activityDao.insertActivity(
+                        ApplicationActivityEntity(
+                            action = "OWNER_LOGIN",
+                            description = "Owner signed in via Unified Portal (${updatedOwner.ownerCode.ifBlank { updatedOwner.ownerName }})",
+                            createdAt = now
+                        )
+                    )
+                    SecurityCoordinator.registerLoginSession(
+                        database = database,
+                        sessionPreferences = sessionPreferences,
+                        role = SessionRole.OWNER,
+                        actorId = updatedOwner.ownerId,
+                        ownerId = updatedOwner.ownerId,
+                        dairyId = dairyProfile?.dairyId,
+                        actorLabel = "${updatedOwner.ownerCode.ifBlank { updatedOwner.ownerName }} (${updatedOwner.ownerName})",
+                        sessionVersion = updatedOwner.sessionVersion,
+                        hadPriorFailures = owner.failedLoginAttempts > 0,
+                        nowMillis = now
+                    )
+                }
+                sessionPreferences.startOwnerSession(
+                    ownerId = updatedOwner.ownerId,
+                    dairyId = dairyProfile?.dairyId,
+                    nowMillis = now,
+                    sessionVersion = updatedOwner.sessionVersion,
+                    sessionId = registeredSession.sessionId
+                )
+                return@withContext DomainResult.Success(
+                    if (dairyProfile == null) UnifiedLoginOutcome.OwnerDairySetup else UnifiedLoginOutcome.OwnerDashboard
+                )
+            }
+
+            // 3. Check Customer / Producer account (by Customer Code e.g. CUST-00001 or mobile number)
+            val customer = customerDao.findByIdentifier(mobileLookup, trimmed)
+                ?: (if (mobileLookup != "__NO_MOBILE__") customerAuthMappingDao.getByMobile(mobileLookup)?.let { customerDao.getCustomerById(it.customerId) } else null)
+            if (customer != null && !customer.isDeleted) {
+                val mapping = customerAuthMappingDao.getByCustomerId(customer.customerId)
+                    ?: return@withContext DomainResult.Failure(AuthError.CUSTOMER_LOGIN_DISABLED)
+                if (!mapping.loginEnabled) {
+                    return@withContext DomainResult.Failure(AuthError.CUSTOMER_LOGIN_DISABLED)
+                }
+                if (customer.status != CustomerStatus.ACTIVE.name || mapping.accountStatus != CustomerStatus.ACTIVE.name) {
+                    return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
+                }
+                val linkedOwner = ownerDao.getOwnerById(customer.ownerId)
+                if (linkedOwner != null && linkedOwner.accountStatus != AccountStatus.ACTIVE.name) {
+                    return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
+                }
+
+                val custKey = mapping.normalizedMobileNumber
+                val bucketLockedUntil = SecurityCoordinator.isLoginCurrentlyLocked(
+                    database = database,
+                    role = SessionRole.CUSTOMER,
+                    identifier = custKey,
+                    nowMillis = now
+                )
+                val lockedUntil = listOfNotNull(mapping.lockedUntilMillis, bucketLockedUntil).maxOrNull()
+                if (lockedUntil != null && lockedUntil > now) {
+                    return@withContext DomainResult.Failure(AuthError.ACCOUNT_LOCKED)
+                }
+
+                if (!PasswordHasher.verifySecret(password, mapping.passwordHash)) {
+                    val failureOutcome = database.withTransaction {
+                        val outcome = SecurityCoordinator.recordFailedLoginAttempt(
+                            database = database,
+                            role = SessionRole.CUSTOMER,
+                            identifier = custKey,
+                            dairyId = mapping.dairyId,
+                            actorLabel = "${customer.customerCode} (${customer.customerName})",
+                            nowMillis = now
+                        )
+                        customerAuthMappingDao.upsertMapping(
+                            mapping.copy(
+                                failedLoginAttempts = if (outcome.shouldLock) 0 else outcome.attemptCount,
+                                lockedUntilMillis = outcome.lockedUntilMillis,
+                                updatedAt = now
+                            )
+                        )
+                        customerAuditDao.insertLog(
+                            CustomerAuditLogEntity(
+                                customerId = customer.customerId,
+                                customerCode = customer.customerCode,
+                                ownerId = mapping.ownerId,
+                                dairyId = mapping.dairyId,
+                                actorRole = SessionRole.CUSTOMER.name,
+                                actorId = customer.customerId,
+                                action = if (outcome.shouldLock) "CUSTOMER_ACCOUNT_LOCKED" else "CUSTOMER_LOGIN_FAILED",
+                                details = "Unified login failed for customer ${customer.customerCode}.",
+                                createdAt = now
+                            )
+                        )
+                        outcome
+                    }
+                    return@withContext DomainResult.Failure(
+                        if (failureOutcome.shouldLock) AuthError.ACCOUNT_LOCKED else AuthError.INVALID_CREDENTIALS
+                    )
+                }
+
+                val updatedMapping = mapping.copy(
+                    failedLoginAttempts = 0,
+                    lockedUntilMillis = null,
+                    lastLoginAt = now,
+                    updatedAt = now
+                )
+                val registeredSession = database.withTransaction {
+                    customerAuthMappingDao.upsertMapping(updatedMapping)
+                    SecurityCoordinator.clearLoginRateLimit(database, SessionRole.CUSTOMER, custKey)
+                    customerAuditDao.insertLog(
+                        CustomerAuditLogEntity(
+                            customerId = customer.customerId,
+                            customerCode = customer.customerCode,
+                            ownerId = updatedMapping.ownerId,
+                            dairyId = updatedMapping.dairyId,
+                            actorRole = SessionRole.CUSTOMER.name,
+                            actorId = customer.customerId,
+                            action = "CUSTOMER_LOGIN",
+                            details = "Customer ${customer.customerCode} signed in via Unified Portal.",
+                            createdAt = now
+                        )
+                    )
+                    activityDao.insertActivity(
+                        ApplicationActivityEntity(
+                            action = "CUSTOMER_LOGIN",
+                            description = "Customer signed in: ${customer.customerCode}",
+                            createdAt = now,
+                            customerId = customer.customerId
+                        )
+                    )
+                    SecurityCoordinator.registerLoginSession(
+                        database = database,
+                        sessionPreferences = sessionPreferences,
+                        role = SessionRole.CUSTOMER,
+                        actorId = customer.customerId,
+                        ownerId = updatedMapping.ownerId,
+                        dairyId = updatedMapping.dairyId,
+                        actorLabel = "${customer.customerCode} (${customer.customerName})",
+                        sessionVersion = updatedMapping.sessionVersion,
+                        hadPriorFailures = mapping.failedLoginAttempts > 0,
+                        nowMillis = now
+                    )
+                }
+                sessionPreferences.startCustomerSession(
+                    customerId = customer.customerId,
+                    ownerId = updatedMapping.ownerId,
+                    dairyId = updatedMapping.dairyId,
+                    sessionVersion = updatedMapping.sessionVersion,
+                    nowMillis = now,
+                    sessionId = registeredSession.sessionId
+                )
+                return@withContext DomainResult.Success(UnifiedLoginOutcome.CustomerDashboard)
+            }
+
+            DomainResult.Failure(AuthError.INVALID_CREDENTIALS)
+        } catch (e: Exception) {
+            DomainResult.Failure(AuthError.DATABASE_ERROR)
+        }
+    }
+
     override suspend fun logout(lockedByInactivity: Boolean) = withContext(Dispatchers.IO) {
         val currentSession = sessionPreferences.getSessionState()
         sessionPreferences.clearSession(lockedByInactivity = lockedByInactivity)
@@ -464,7 +794,78 @@ class OwnerRepositoryImpl(
         }
         try {
             val owner = ownerDao.getOwnerByMobile(normalized)
-                ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+            if (owner == null) {
+                val customer = customerDao.findByNormalizedMobile(normalized)
+                    ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+                if (customer.isDeleted) return@withContext DomainResult.Failure(AuthError.CUSTOMER_NOT_FOUND)
+                val mapping = customerAuthMappingDao.getByCustomerId(customer.customerId)
+                    ?: return@withContext DomainResult.Failure(AuthError.CUSTOMER_LOGIN_DISABLED)
+                if (!mapping.loginEnabled) return@withContext DomainResult.Failure(AuthError.CUSTOMER_LOGIN_DISABLED)
+                if (customer.status != CustomerStatus.ACTIVE.name || mapping.accountStatus != CustomerStatus.ACTIVE.name) {
+                    return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
+                }
+                val linkedOwner = ownerDao.getOwnerById(customer.ownerId)
+                if (linkedOwner != null && linkedOwner.accountStatus != AccountStatus.ACTIVE.name) {
+                    return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
+                }
+                val now = System.currentTimeMillis()
+                val expiresAt = now + OTP_EXPIRY_MILLIS
+                val otpCode = PasswordHasher.generateNumericOtp(6)
+                val otpHash = PasswordHasher.hashSecret(otpCode)
+                val resendCount = database.withTransaction {
+                    val allowed = SecurityCoordinator.consumeOtpRateLimitQuota(
+                        database = database,
+                        role = SessionRole.CUSTOMER,
+                        identifier = normalized,
+                        dairyId = mapping.dairyId,
+                        maxRequestsInWindow = OWNER_OTP_MAX_REQUESTS_15M,
+                        nowMillis = now,
+                        resetWindow = false
+                    )
+                    if (!allowed) return@withTransaction null
+                    val prev = customerOtpChallengeDao.getLatestActiveChallenge(normalized)
+                    val nextResend = (prev?.resendCount ?: 0) + 1
+                    customerOtpChallengeDao.invalidateActiveChallengesForCustomer(customer.customerId)
+                    customerOtpChallengeDao.insertChallenge(
+                        CustomerOtpChallengeEntity(
+                            customerId = customer.customerId,
+                            mobileNumber = normalized,
+                            otpHash = otpHash,
+                            createdAtMillis = now,
+                            expiresAtMillis = expiresAt,
+                            attemptsRemaining = OTP_MAX_ATTEMPTS,
+                            resendCount = nextResend,
+                            isVerified = false,
+                            isConsumed = false
+                        )
+                    )
+                    customerAuditDao.insertLog(
+                        CustomerAuditLogEntity(
+                            customerId = customer.customerId,
+                            customerCode = customer.customerCode,
+                            ownerId = mapping.ownerId,
+                            dairyId = mapping.dairyId,
+                            actorRole = SessionRole.CUSTOMER.name,
+                            actorId = customer.customerId,
+                            action = "CUSTOMER_OTP_REQUESTED",
+                            details = "Customer password reset OTP issued (5 min expiry).",
+                            createdAt = now
+                        )
+                    )
+                    nextResend
+                } ?: return@withContext DomainResult.Failure(AuthError.OTP_RESEND_LIMIT_EXCEEDED)
+
+                return@withContext DomainResult.Success(
+                    OtpChallengeDispatch(
+                        ownerId = customer.customerId,
+                        maskedMobile = ValidationUseCases.maskMobileNumber(normalized),
+                        expiresAtMillis = expiresAt,
+                        resendCount = resendCount,
+                        remainingAttempts = OTP_MAX_ATTEMPTS,
+                        localChannelOtpCode = otpCode
+                    )
+                )
+            }
 
             when (AccountStatus.fromName(owner.accountStatus)) {
                 AccountStatus.INACTIVE -> return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
@@ -555,7 +956,34 @@ class OwnerRepositoryImpl(
         }
         try {
             val owner = ownerDao.getOwnerByMobile(normalized)
-                ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+            if (owner == null) {
+                val customer = customerDao.findByNormalizedMobile(normalized)
+                    ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+                val mapping = customerAuthMappingDao.getByCustomerId(customer.customerId)
+                    ?: return@withContext DomainResult.Failure(AuthError.CUSTOMER_LOGIN_DISABLED)
+                if (!mapping.loginEnabled || customer.status != CustomerStatus.ACTIVE.name || mapping.accountStatus != CustomerStatus.ACTIVE.name) {
+                    return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
+                }
+                val challenge = customerOtpChallengeDao.getLatestActiveChallenge(normalized)
+                    ?: return@withContext DomainResult.Failure(AuthError.OTP_EXPIRED)
+                val now = System.currentTimeMillis()
+                if (now > challenge.expiresAtMillis) {
+                    customerOtpChallengeDao.updateChallenge(challenge.copy(isConsumed = true))
+                    return@withContext DomainResult.Failure(AuthError.OTP_EXPIRED)
+                }
+                if (challenge.attemptsRemaining <= 0) {
+                    return@withContext DomainResult.Failure(AuthError.OTP_RETRY_LIMIT_EXCEEDED)
+                }
+                if (!PasswordHasher.verifySecret(cleanOtp, challenge.otpHash)) {
+                    val remaining = (challenge.attemptsRemaining - 1).coerceAtLeast(0)
+                    customerOtpChallengeDao.updateChallenge(challenge.copy(attemptsRemaining = remaining))
+                    return@withContext DomainResult.Failure(
+                        if (remaining == 0) AuthError.OTP_RETRY_LIMIT_EXCEEDED else AuthError.OTP_INVALID
+                    )
+                }
+                customerOtpChallengeDao.updateChallenge(challenge.copy(isVerified = true))
+                return@withContext DomainResult.Success(Unit)
+            }
             when (AccountStatus.fromName(owner.accountStatus)) {
                 AccountStatus.INACTIVE -> return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
                 AccountStatus.SUSPENDED -> return@withContext DomainResult.Failure(AuthError.ACCOUNT_SUSPENDED)
@@ -619,7 +1047,59 @@ class OwnerRepositoryImpl(
             val passwordHash = PasswordHasher.hashSecret(newPassword)
             database.withTransaction {
                 val owner = ownerDao.getOwnerByMobile(normalized)
-                    ?: return@withTransaction DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+                if (owner == null) {
+                    val customer = customerDao.findByNormalizedMobile(normalized)
+                        ?: return@withTransaction DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+                    val mapping = customerAuthMappingDao.getByCustomerId(customer.customerId)
+                        ?: return@withTransaction DomainResult.Failure(AuthError.CUSTOMER_LOGIN_DISABLED)
+                    if (!mapping.loginEnabled || customer.status != CustomerStatus.ACTIVE.name || mapping.accountStatus != CustomerStatus.ACTIVE.name) {
+                        return@withTransaction DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
+                    }
+                    val challenge = customerOtpChallengeDao.getLatestActiveChallenge(normalized)
+                        ?: return@withTransaction DomainResult.Failure(AuthError.OTP_EXPIRED)
+                    if (now > challenge.expiresAtMillis) {
+                        customerOtpChallengeDao.updateChallenge(challenge.copy(isConsumed = true))
+                        return@withTransaction DomainResult.Failure(AuthError.OTP_EXPIRED)
+                    }
+                    if (!challenge.isVerified) {
+                        return@withTransaction DomainResult.Failure(AuthError.OTP_NOT_VERIFIED)
+                    }
+                    if (!PasswordHasher.verifySecret(cleanOtp, challenge.otpHash)) {
+                        return@withTransaction DomainResult.Failure(AuthError.OTP_INVALID)
+                    }
+                    customerAuthMappingDao.upsertMapping(
+                        mapping.copy(
+                            passwordHash = passwordHash,
+                            failedLoginAttempts = 0,
+                            lockedUntilMillis = null,
+                            sessionVersion = mapping.sessionVersion + 1L,
+                            updatedAt = now
+                        )
+                    )
+                    customerOtpChallengeDao.updateChallenge(challenge.copy(isConsumed = true))
+                    customerOtpChallengeDao.invalidateActiveChallengesForCustomer(customer.customerId)
+                    SecurityCoordinator.clearLoginRateLimit(database, SessionRole.CUSTOMER, normalized)
+                    securityDao.revokeAllSessionsForActor(
+                        actorRole = SessionRole.CUSTOMER.name,
+                        actorId = customer.customerId,
+                        nowMillis = now,
+                        reason = "Customer password reset via OTP"
+                    )
+                    customerAuditDao.insertLog(
+                        CustomerAuditLogEntity(
+                            customerId = customer.customerId,
+                            customerCode = customer.customerCode,
+                            ownerId = mapping.ownerId,
+                            dairyId = mapping.dairyId,
+                            actorRole = SessionRole.CUSTOMER.name,
+                            actorId = customer.customerId,
+                            action = "CUSTOMER_PASSWORD_RESET_OTP",
+                            details = "Customer reset password via OTP (all sessions invalidated).",
+                            createdAt = now
+                        )
+                    )
+                    return@withTransaction DomainResult.Success(Unit)
+                }
                 when (AccountStatus.fromName(owner.accountStatus)) {
                     AccountStatus.INACTIVE -> return@withTransaction DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
                     AccountStatus.SUSPENDED -> return@withTransaction DomainResult.Failure(AuthError.ACCOUNT_SUSPENDED)
@@ -1113,9 +1593,21 @@ class SettingsRepositoryImpl(
         minFatLimit: Double?,
         maxFatLimit: Double?,
         minSnfLimit: Double?,
-        maxSnfLimit: Double?
+        maxSnfLimit: Double?,
+        variationAlertsEnabled: Boolean,
+        variationLookbackCount: Int,
+        variationMinSamples: Int,
+        qtyVariationPercent: Double,
+        fatVariationTolerance: Double,
+        snfVariationTolerance: Double
     ) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
+        val safeLookback = variationLookbackCount.coerceIn(3, 50)
+        val safeMinSamples = variationMinSamples.coerceIn(1, safeLookback)
+        val safeQtyPct = qtyVariationPercent.coerceIn(1.0, 200.0)
+        val safeFatTol = fatVariationTolerance.coerceIn(0.05, 5.0)
+        val safeSnfTol = snfVariationTolerance.coerceIn(0.05, 5.0)
+
         database.withTransaction {
             val current = ensureEntity()
             val updated = current.copy(
@@ -1124,6 +1616,12 @@ class SettingsRepositoryImpl(
                 maxFatLimit = maxFatLimit,
                 minSnfLimit = minSnfLimit,
                 maxSnfLimit = maxSnfLimit,
+                variationAlertsEnabled = variationAlertsEnabled,
+                variationLookbackCount = safeLookback,
+                variationMinSamples = safeMinSamples,
+                qtyVariationPercent = safeQtyPct,
+                fatVariationTolerance = safeFatTol,
+                snfVariationTolerance = safeSnfTol,
                 updatedAt = now,
                 recordVersion = current.recordVersion + 1,
                 syncStatus = SyncRecordStatus.PENDING.name,
@@ -1134,7 +1632,7 @@ class SettingsRepositoryImpl(
             activityDao.insertActivity(
                 ApplicationActivityEntity(
                     action = "COLLECTION_RULES_UPDATED",
-                    description = "Milk collection rules and validation limits updated",
+                    description = "Milk collection rules, variation alerts, and validation limits updated",
                     createdAt = now
                 )
             )
@@ -1143,14 +1641,26 @@ class SettingsRepositoryImpl(
                 "minFatLimit" to current.minFatLimit,
                 "maxFatLimit" to current.maxFatLimit,
                 "minSnfLimit" to current.minSnfLimit,
-                "maxSnfLimit" to current.maxSnfLimit
+                "maxSnfLimit" to current.maxSnfLimit,
+                "variationAlertsEnabled" to current.variationAlertsEnabled,
+                "variationLookbackCount" to current.variationLookbackCount,
+                "variationMinSamples" to current.variationMinSamples,
+                "qtyVariationPercent" to current.qtyVariationPercent,
+                "fatVariationTolerance" to current.fatVariationTolerance,
+                "snfVariationTolerance" to current.snfVariationTolerance
             )
             val nextMap = mapOf(
                 "allowFutureCollectionDate" to allowFutureCollectionDate,
                 "minFatLimit" to minFatLimit,
                 "maxFatLimit" to maxFatLimit,
                 "minSnfLimit" to minSnfLimit,
-                "maxSnfLimit" to maxSnfLimit
+                "maxSnfLimit" to maxSnfLimit,
+                "variationAlertsEnabled" to variationAlertsEnabled,
+                "variationLookbackCount" to safeLookback,
+                "variationMinSamples" to safeMinSamples,
+                "qtyVariationPercent" to safeQtyPct,
+                "fatVariationTolerance" to safeFatTol,
+                "snfVariationTolerance" to safeSnfTol
             )
             val diffs = AuditRecorder.computeFieldDiffs(prevMap, nextMap)
             val auditEntry = AuditRecorder.recordInTransaction(

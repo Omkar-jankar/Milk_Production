@@ -45,7 +45,7 @@ data class DecryptedBackupPayload(
 object BackupEncryptionService {
     const val MAGIC_HEADER = "OMKAR_DAIRY_ENC_BACKUP"
     const val CURRENT_FORMAT_VERSION = 2
-    const val CURRENT_DB_SCHEMA_VERSION = 15
+    const val CURRENT_DB_SCHEMA_VERSION = 16
     const val MIN_PASSPHRASE_LENGTH = 6
     private const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
     private const val KDF_ITERATIONS = 65_536

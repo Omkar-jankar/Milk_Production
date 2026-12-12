@@ -10,6 +10,8 @@ import com.omkar.dairy.data.receipt.PdfGenerator
 import com.omkar.dairy.domain.model.AppLanguage
 import com.omkar.dairy.domain.model.Customer
 import com.omkar.dairy.domain.model.CustomerFilterQuery
+import com.omkar.dairy.domain.model.CustomerSalarySlip
+import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.model.MonthlyCustomerStatementData
 import com.omkar.dairy.domain.model.ReceiptError
 import com.omkar.dairy.domain.model.ReceiptRecord
@@ -35,6 +37,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.math.BigDecimal
 import java.util.Calendar
 import java.util.Locale
 
@@ -49,6 +52,7 @@ fun ReceiptError.toStringRes(): Int = when (this) {
     ReceiptError.PDF_GENERATION_FAILED -> R.string.err_receipt_pdf_failed
     ReceiptError.FILE_SAVE_FAILED -> R.string.err_receipt_save_failed
     ReceiptError.INVALID_MONTH_YEAR -> R.string.err_receipt_invalid_month_year
+    ReceiptError.INVALID_SALARY_SLIP_DATA -> R.string.err_salary_slip_invalid_data
     ReceiptError.DATABASE_ERROR -> R.string.err_database_generic
 }
 
@@ -100,6 +104,7 @@ data class TenDaySlipUiState(
         currentDefaultTenDayCycle()
     ).second,
     val data: TenDayMilkSlipData? = null,
+    val salarySlips: List<CustomerSalarySlip> = emptyList(),
     val generatedReceipt: ReceiptRecord? = null,
     val isLoading: Boolean = false
 )
@@ -561,8 +566,103 @@ class ReceiptViewModel(
                 )
             }
             val data = receiptRepository.getTenDayMilkSlipData(customerId, startDate, endDate)
+            val salarySlips = receiptRepository.getOrBuildSalarySlipsForPeriod(customerId, startDate, endDate)
             _tenDaySlipState.update {
-                it.copy(data = data, isLoading = false)
+                it.copy(
+                    data = data,
+                    salarySlips = salarySlips,
+                    isLoading = false
+                )
+            }
+        }
+    }
+
+    fun saveEditedSalarySlip(
+        milkType: MilkType,
+        totalLiters: Double,
+        avgFat: Double,
+        avgSnf: Double,
+        ratePerLiter: BigDecimal,
+        milkAmount: BigDecimal,
+        deductions: BigDecimal,
+        advancesAdjusted: BigDecimal,
+        netPayable: BigDecimal,
+        remarks: String?,
+        onSaved: () -> Unit = {}
+    ) {
+        val current = _tenDaySlipState.value
+        val custId = current.selectedCustomerId ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            when (
+                val res = receiptRepository.saveEditedSalarySlip(
+                    customerId = custId,
+                    startDate = current.startDate,
+                    endDate = current.endDate,
+                    milkType = milkType,
+                    totalLiters = totalLiters,
+                    avgFat = avgFat,
+                    avgSnf = avgSnf,
+                    ratePerLiter = ratePerLiter,
+                    milkAmount = milkAmount,
+                    deductions = deductions,
+                    advancesAdjusted = advancesAdjusted,
+                    netPayable = netPayable,
+                    remarks = remarks
+                )
+            ) {
+                is ReceiptResult.Success -> {
+                    val refreshedSlips = receiptRepository.getOrBuildSalarySlipsForPeriod(
+                        custId,
+                        current.startDate,
+                        current.endDate
+                    )
+                    _tenDaySlipState.update {
+                        it.copy(
+                            salarySlips = refreshedSlips,
+                            generatedReceipt = null
+                        )
+                    }
+                    _isBusy.value = false
+                    _snackbarRes.value = R.string.msg_salary_slip_saved
+                    onSaved()
+                }
+
+                is ReceiptResult.Failure -> {
+                    _isBusy.value = false
+                    _errorRes.value = res.error.toStringRes()
+                }
+            }
+        }
+    }
+
+    fun generateSalarySlipPdf(
+        milkType: MilkType,
+        onReady: (ReceiptRecord) -> Unit
+    ) {
+        val current = _tenDaySlipState.value
+        val custId = current.selectedCustomerId ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val lang = settingsRepository.observeSettings().first().language
+            when (
+                val res = receiptRepository.generateSalarySlipReceipt(
+                    customerId = custId,
+                    startDate = current.startDate,
+                    endDate = current.endDate,
+                    milkType = milkType,
+                    language = lang
+                )
+            ) {
+                is ReceiptResult.Success -> {
+                    _isBusy.value = false
+                    onReady(res.data)
+                }
+
+                is ReceiptResult.Failure -> {
+                    _isBusy.value = false
+                    _errorRes.value = res.error.toStringRes()
+                }
             }
         }
     }

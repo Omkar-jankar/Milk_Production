@@ -7,12 +7,14 @@ import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.omkar.dairy.domain.model.AuthError
 import com.omkar.dairy.domain.model.DomainResult
+import com.omkar.dairy.domain.model.UnifiedLoginOutcome
 import com.omkar.dairy.domain.repository.DairyProfileRepository
 import com.omkar.dairy.domain.repository.OwnerRepository
 import com.omkar.dairy.domain.usecase.ValidationUseCases
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -23,16 +25,19 @@ enum class OtpRecoveryStep {
 }
 
 data class LoginUiState(
-    val mobileNumber: String = "",
+    val userId: String = "",
     val password: String = "",
     val passwordVisible: Boolean = false,
-    @StringRes val mobileError: Int? = null,
+    @StringRes val userIdError: Int? = null,
     @StringRes val passwordError: Int? = null,
     @StringRes val formError: Int? = null,
     val isLoading: Boolean = false,
     val showInactivityBanner: Boolean = false,
+    val isAdminInitialized: Boolean = true,
+    val navigateToAdminDashboard: Boolean = false,
     val navigateToDashboard: Boolean = false,
-    val navigateToProfileSetup: Boolean = false
+    val navigateToProfileSetup: Boolean = false,
+    val navigateToCustomerDashboard: Boolean = false
 )
 
 data class ForgotPasswordUiState(
@@ -70,14 +75,22 @@ class AuthViewModel(
     private val _forgotState = MutableStateFlow(ForgotPasswordUiState())
     val forgotState: StateFlow<ForgotPasswordUiState> = _forgotState.asStateFlow()
 
+    init {
+        viewModelScope.launch {
+            ownerRepository.observeIsAdminInitialized().collectLatest { initialized ->
+                _loginState.update { it.copy(isAdminInitialized = initialized) }
+            }
+        }
+    }
+
     fun setInactivityLockBanner(locked: Boolean) {
         _loginState.update { it.copy(showInactivityBanner = locked) }
     }
 
-    // --- Owner Login Handlers ---
-    fun onLoginMobileChange(v: String) {
-        val digits = v.filter { it.isDigit() }.take(10)
-        _loginState.update { it.copy(mobileNumber = digits, mobileError = null, formError = null) }
+    // --- Unified Multi-Role Login Handlers ---
+    fun onLoginUserIdChange(v: String) {
+        val cleaned = v.take(40)
+        _loginState.update { it.copy(userId = cleaned, userIdError = null, formError = null) }
     }
 
     fun onLoginPasswordChange(v: String) = _loginState.update {
@@ -91,34 +104,39 @@ class AuthViewModel(
     fun submitLogin() {
         val s = _loginState.value
         if (s.isLoading) return
-        val mobileErr = if (ValidationUseCases.validateMobileNumber(s.mobileNumber)) null else R.string.err_mobile_invalid
+        val trimmedId = s.userId.trim()
+        val idErr = if (trimmedId.length >= 3) null else R.string.err_user_id_invalid
         val passErr = if (s.password.isNotEmpty()) null else R.string.err_invalid_credentials
 
-        if (mobileErr != null || passErr != null) {
-            _loginState.update { it.copy(mobileError = mobileErr, passwordError = passErr) }
+        if (idErr != null || passErr != null) {
+            _loginState.update { it.copy(userIdError = idErr, passwordError = passErr) }
             return
         }
 
         viewModelScope.launch {
             _loginState.update { it.copy(isLoading = true, formError = null) }
-            when (val res = ownerRepository.login(s.mobileNumber, s.password)) {
+            when (val res = ownerRepository.loginUnified(trimmedId, s.password)) {
                 is DomainResult.Success -> {
                     ownerRepository.acknowledgeInactivityNotice()
-                    val profile = dairyProfileRepository.getDairyProfile()
                     _loginState.update {
                         it.copy(
                             isLoading = false,
                             showInactivityBanner = false,
                             password = "",
-                            navigateToProfileSetup = profile == null,
-                            navigateToDashboard = profile != null
+                            navigateToAdminDashboard = res.data == UnifiedLoginOutcome.AdminDashboard,
+                            navigateToProfileSetup = res.data == UnifiedLoginOutcome.OwnerDairySetup,
+                            navigateToDashboard = res.data == UnifiedLoginOutcome.OwnerDashboard,
+                            navigateToCustomerDashboard = res.data == UnifiedLoginOutcome.CustomerDashboard
                         )
                     }
                 }
                 is DomainResult.Failure -> {
                     val errRes = when (res.error) {
                         AuthError.ACCOUNT_LOCKED -> R.string.p15_err_account_locked_15m
-                        else -> R.string.p15_err_login_generic
+                        AuthError.ACCOUNT_INACTIVE -> R.string.p11_err_account_inactive
+                        AuthError.ACCOUNT_SUSPENDED -> R.string.p11_err_account_suspended
+                        AuthError.CUSTOMER_LOGIN_DISABLED -> R.string.p12_err_customer_login_disabled
+                        else -> R.string.unified_err_login_generic
                     }
                     _loginState.update {
                         it.copy(
@@ -133,7 +151,12 @@ class AuthViewModel(
 
     fun consumeLoginNavigation() {
         _loginState.update {
-            it.copy(navigateToDashboard = false, navigateToProfileSetup = false)
+            it.copy(
+                navigateToAdminDashboard = false,
+                navigateToDashboard = false,
+                navigateToProfileSetup = false,
+                navigateToCustomerDashboard = false
+            )
         }
     }
 

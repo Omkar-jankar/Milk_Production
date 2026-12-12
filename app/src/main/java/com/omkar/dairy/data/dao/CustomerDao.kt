@@ -78,6 +78,16 @@ interface CustomerDao {
     @Query(
         """
         SELECT * FROM customers
+        WHERE isDeleted = 0
+          AND (normalizedMobileNumber = :normalizedMobile OR customerCode = :codeIdentifier COLLATE NOCASE)
+        LIMIT 1
+        """
+    )
+    suspend fun findByIdentifier(normalizedMobile: String, codeIdentifier: String): CustomerEntity?
+
+    @Query(
+        """
+        SELECT * FROM customers
         WHERE normalizedMobileNumber = :normalizedMobile AND customerId != :excludeCustomerId
         LIMIT 1
         """

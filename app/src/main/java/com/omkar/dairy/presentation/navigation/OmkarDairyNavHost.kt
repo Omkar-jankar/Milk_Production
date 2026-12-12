@@ -98,13 +98,20 @@ import com.omkar.dairy.presentation.receipts.TenDaySalarySlipScreen
 import com.omkar.dairy.presentation.recyclebin.RecycleBinScreen
 import com.omkar.dairy.presentation.recyclebin.RecycleBinViewModel
 import com.omkar.dairy.presentation.reports.AdvanceReportScreen
+import com.omkar.dairy.presentation.reports.AnalyticsDashboardScreen
+import com.omkar.dairy.presentation.reports.AnalyticsViewModel
 import com.omkar.dairy.presentation.reports.CustomerWiseReportScreen
 import com.omkar.dairy.presentation.reports.DailyReportScreen
+import com.omkar.dairy.presentation.reports.DairyPerformanceReportScreen
+import com.omkar.dairy.presentation.reports.FatSnfAnalysisReportScreen
+import com.omkar.dairy.presentation.reports.FeedCustomerLedgerReportScreen
+import com.omkar.dairy.presentation.reports.FeedSalesStockReportScreen
 import com.omkar.dairy.presentation.reports.FinancialSummaryScreen
 import com.omkar.dairy.presentation.reports.MilkTypeReportScreen
 import com.omkar.dairy.presentation.reports.MonthlyReportScreen
 import com.omkar.dairy.presentation.reports.OutstandingReportScreen
 import com.omkar.dairy.presentation.reports.PaymentReportScreen
+import com.omkar.dairy.presentation.reports.PeriodComparisonReportScreen
 import com.omkar.dairy.presentation.reports.ReportPdfPreviewScreen
 import com.omkar.dairy.presentation.reports.ReportViewModel
 import com.omkar.dairy.presentation.reports.ReportsDashboardScreen
@@ -228,10 +235,15 @@ object OmkarRoutes {
     const val FINANCE_HUB = "operations/finance_hub?tab={tab}"
     const val ADMIN_FINANCE_OVERVIEW = "admin/finance_overview"
 
-    // Phase 15: Security, Sessions & Analytics
+    // Phase 15: Security, Sessions, Advanced Reports & Analytics
     const val SECURITY_DASHBOARD = "security/dashboard"
     const val SESSIONS_DEVICES = "security/sessions_devices"
     const val ANALYTICS_DASHBOARD = "reports/analytics"
+    const val REPORT_FAT_SNF = "reports/fat_snf"
+    const val REPORT_FEED_SALES_STOCK = "reports/feed_sales_stock"
+    const val REPORT_FEED_LEDGER = "reports/feed_ledger"
+    const val REPORT_DAIRY_PERFORMANCE = "reports/dairy_performance"
+    const val REPORT_PERIOD_COMPARISON = "reports/period_comparison"
 
     fun financeHubRoute(tab: Int = 0): String = "operations/finance_hub?tab=$tab"
 
@@ -415,6 +427,14 @@ fun OmkarDairyNavHost(
         )
     )
 
+    val analyticsViewModel: AnalyticsViewModel = viewModel(
+        factory = AnalyticsViewModel.Factory(
+            reportRepository = container.reportRepository,
+            settingsRepository = container.settingsRepository,
+            securityRepository = container.securityRepository
+        )
+    )
+
     val isProtectedRoute = currentRoute in setOf(
         OmkarRoutes.DASHBOARD,
         OmkarRoutes.SETTINGS,
@@ -466,7 +486,10 @@ fun OmkarDairyNavHost(
         OmkarRoutes.REPORT_ADVANCE,
         OmkarRoutes.REPORT_OUTSTANDING,
         OmkarRoutes.REPORT_FINANCIAL,
-        OmkarRoutes.REPORT_PDF_PREVIEW,
+        OmkarRoutes.REPORT_FAT_SNF,
+        OmkarRoutes.REPORT_FEED_SALES_STOCK,
+        OmkarRoutes.REPORT_FEED_LEDGER,
+        OmkarRoutes.REPORT_PERIOD_COMPARISON,
         OmkarRoutes.BACKUP_DASHBOARD,
         OmkarRoutes.BACKUP_RESTORE,
         OmkarRoutes.BACKUP_HISTORY,
@@ -493,12 +516,18 @@ fun OmkarDairyNavHost(
 
     val isSecurityDashboardRoute = currentRoute == OmkarRoutes.SECURITY_DASHBOARD
     val isSessionsDevicesRoute = currentRoute == OmkarRoutes.SESSIONS_DEVICES
+    val isAnalyticsOrPerformanceRoute = currentRoute in setOf(
+        OmkarRoutes.ANALYTICS_DASHBOARD,
+        OmkarRoutes.REPORT_DAIRY_PERFORMANCE,
+        OmkarRoutes.REPORT_PDF_PREVIEW
+    )
 
     val anyProtectedRoute = isProtectedRoute ||
         isAdminProtectedRoute ||
         isCustomerProtectedRoute ||
         isSecurityDashboardRoute ||
-        isSessionsDevicesRoute
+        isSessionsDevicesRoute ||
+        isAnalyticsOrPerformanceRoute
 
     // Role-based route guards: strict 3-role separation across ADMIN, OWNER, CUSTOMER
     LaunchedEffect(currentRoute, sessionState) {
@@ -508,7 +537,7 @@ fun OmkarDairyNavHost(
                 val target = when {
                     sessionState.isLoggedIn && sessionState.role == SessionRole.OWNER -> OmkarRoutes.DASHBOARD
                     sessionState.isLoggedIn && sessionState.role == SessionRole.CUSTOMER -> OmkarRoutes.CUSTOMER_DASHBOARD
-                    else -> OmkarRoutes.ADMIN_LOGIN
+                    else -> OmkarRoutes.loginRoute(sessionState.lockedByInactivity)
                 }
                 navController.navigate(target) {
                     popUpTo(0) { inclusive = true }
@@ -518,13 +547,22 @@ fun OmkarDairyNavHost(
                 val target = when {
                     sessionState.isLoggedIn && sessionState.role == SessionRole.OWNER -> OmkarRoutes.DASHBOARD
                     sessionState.isLoggedIn && sessionState.role == SessionRole.ADMIN -> OmkarRoutes.ADMIN_DASHBOARD
-                    else -> OmkarRoutes.customerLoginRoute(sessionState.lockedByInactivity)
+                    else -> OmkarRoutes.loginRoute(sessionState.lockedByInactivity)
                 }
                 navController.navigate(target) {
                     popUpTo(0) { inclusive = true }
                 }
             }
             isSecurityDashboardRoute && (!sessionState.isLoggedIn || sessionState.role == SessionRole.CUSTOMER) -> {
+                val target = when {
+                    sessionState.isLoggedIn && sessionState.role == SessionRole.CUSTOMER -> OmkarRoutes.CUSTOMER_DASHBOARD
+                    else -> OmkarRoutes.loginRoute(sessionState.lockedByInactivity)
+                }
+                navController.navigate(target) {
+                    popUpTo(0) { inclusive = true }
+                }
+            }
+            isAnalyticsOrPerformanceRoute && (!sessionState.isLoggedIn || (sessionState.role != SessionRole.OWNER && sessionState.role != SessionRole.ADMIN)) -> {
                 val target = when {
                     sessionState.isLoggedIn && sessionState.role == SessionRole.CUSTOMER -> OmkarRoutes.CUSTOMER_DASHBOARD
                     else -> OmkarRoutes.loginRoute(sessionState.lockedByInactivity)
@@ -553,21 +591,21 @@ fun OmkarDairyNavHost(
 
     // Enforce inactivity auto-lock on lifecycle resume and periodic checks while on protected screens
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, anyProtectedRoute, isAdminProtectedRoute, isCustomerProtectedRoute) {
+    DisposableEffect(lifecycleOwner, anyProtectedRoute, isAdminProtectedRoute, isCustomerProtectedRoute, sessionState.role) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && anyProtectedRoute) {
                 scope.launch {
                     if (container.ownerRepository.isSessionTimedOut()) {
                         when {
-                            isAdminProtectedRoute -> {
+                            isAdminProtectedRoute || sessionState.role == SessionRole.ADMIN -> {
                                 container.adminRepository.logoutAdmin(lockedByInactivity = true)
-                                navController.navigate(OmkarRoutes.ADMIN_LOGIN) {
+                                navController.navigate(OmkarRoutes.loginRoute(lockedByInactivity = true)) {
                                     popUpTo(0) { inclusive = true }
                                 }
                             }
-                            isCustomerProtectedRoute -> {
+                            isCustomerProtectedRoute || sessionState.role == SessionRole.CUSTOMER -> {
                                 container.customerAuthRepository.logoutCustomer(lockedByInactivity = true)
-                                navController.navigate(OmkarRoutes.customerLoginRoute(lockedByInactivity = true)) {
+                                navController.navigate(OmkarRoutes.loginRoute(lockedByInactivity = true)) {
                                     popUpTo(0) { inclusive = true }
                                 }
                             }
@@ -586,20 +624,20 @@ fun OmkarDairyNavHost(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(anyProtectedRoute, isAdminProtectedRoute, isCustomerProtectedRoute) {
+    LaunchedEffect(anyProtectedRoute, isAdminProtectedRoute, isCustomerProtectedRoute, sessionState.role) {
         while (anyProtectedRoute) {
             delay(30_000L)
             if (container.ownerRepository.isSessionTimedOut()) {
                 when {
-                    isAdminProtectedRoute -> {
+                    isAdminProtectedRoute || sessionState.role == SessionRole.ADMIN -> {
                         container.adminRepository.logoutAdmin(lockedByInactivity = true)
-                        navController.navigate(OmkarRoutes.ADMIN_LOGIN) {
+                        navController.navigate(OmkarRoutes.loginRoute(lockedByInactivity = true)) {
                             popUpTo(0) { inclusive = true }
                         }
                     }
-                    isCustomerProtectedRoute -> {
+                    isCustomerProtectedRoute || sessionState.role == SessionRole.CUSTOMER -> {
                         container.customerAuthRepository.logoutCustomer(lockedByInactivity = true)
-                        navController.navigate(OmkarRoutes.customerLoginRoute(lockedByInactivity = true)) {
+                        navController.navigate(OmkarRoutes.loginRoute(lockedByInactivity = true)) {
                             popUpTo(0) { inclusive = true }
                         }
                     }
@@ -673,14 +711,21 @@ fun OmkarDairyNavHost(
                         popUpTo(OmkarRoutes.LOGIN) { inclusive = true }
                     }
                 },
+                onLoginToAdminDashboard = {
+                    navController.navigate(OmkarRoutes.ADMIN_DASHBOARD) {
+                        popUpTo(OmkarRoutes.LOGIN) { inclusive = true }
+                    }
+                },
+                onLoginToCustomerDashboard = {
+                    navController.navigate(OmkarRoutes.CUSTOMER_DASHBOARD) {
+                        popUpTo(OmkarRoutes.LOGIN) { inclusive = true }
+                    }
+                },
                 onForgotPassword = {
                     navController.navigate(OmkarRoutes.FORGOT_PASSWORD)
                 },
-                onOpenCustomerLogin = {
-                    navController.navigate(OmkarRoutes.customerLoginRoute(false))
-                },
-                onOpenAdminPortal = {
-                    navController.navigate(OmkarRoutes.ADMIN_LOGIN)
+                onOpenAdminSetup = {
+                    navController.navigate(OmkarRoutes.ADMIN_SETUP)
                 }
             )
         }
@@ -757,7 +802,7 @@ fun OmkarDairyNavHost(
                 viewModel = vm,
                 settings = settings,
                 onLoggedOut = {
-                    navController.navigate(OmkarRoutes.customerLoginRoute(false)) {
+                    navController.navigate(OmkarRoutes.loginRoute(false)) {
                         popUpTo(0) { inclusive = true }
                     }
                 },
@@ -820,6 +865,9 @@ fun OmkarDairyNavHost(
                 },
                 onOpenSecurityDashboard = {
                     navController.navigate(OmkarRoutes.SECURITY_DASHBOARD)
+                },
+                onOpenAnalytics = {
+                    navController.navigate(OmkarRoutes.ANALYTICS_DASHBOARD)
                 }
             )
         }
@@ -963,6 +1011,9 @@ fun OmkarDairyNavHost(
                 },
                 onOpenFinanceHub = { tab ->
                     navController.navigate(OmkarRoutes.financeHubRoute(tab))
+                },
+                onOpenAnalytics = {
+                    navController.navigate(OmkarRoutes.ANALYTICS_DASHBOARD)
                 }
             )
         }
@@ -1642,7 +1693,7 @@ fun OmkarDairyNavHost(
             )
         }
 
-        // Phase 7: Reports & Analytics Routes
+        // Phase 7 & 15: Reports & Analytics Routes
         composable(OmkarRoutes.REPORTS_DASHBOARD) {
             ReportsDashboardScreen(
                 viewModel = reportViewModel,
@@ -1661,11 +1712,22 @@ fun OmkarDairyNavHost(
                         ReportCategory.ADVANCE -> OmkarRoutes.REPORT_ADVANCE
                         ReportCategory.OUTSTANDING -> OmkarRoutes.REPORT_OUTSTANDING
                         ReportCategory.FINANCIAL_SUMMARY -> OmkarRoutes.REPORT_FINANCIAL
+                        ReportCategory.FAT_SNF_ANALYSIS -> OmkarRoutes.REPORT_FAT_SNF
+                        ReportCategory.ANIMAL_FEED_SALES_STOCK -> OmkarRoutes.REPORT_FEED_SALES_STOCK
+                        ReportCategory.ANIMAL_FEED_CUSTOMER_LEDGER -> OmkarRoutes.REPORT_FEED_LEDGER
+                        ReportCategory.DAIRY_EXPENSES -> OmkarRoutes.financeHubRoute(0)
+                        ReportCategory.DAIRY_INCOME -> OmkarRoutes.financeHubRoute(1)
+                        ReportCategory.PROFIT_LOSS -> OmkarRoutes.financeHubRoute(3)
+                        ReportCategory.DAIRY_PERFORMANCE -> OmkarRoutes.REPORT_DAIRY_PERFORMANCE
+                        ReportCategory.MONTHLY_YEARLY_COMPARISON -> OmkarRoutes.REPORT_PERIOD_COMPARISON
                     }
                     navController.navigate(route)
                 },
                 onOpenFinanceReports = {
                     navController.navigate(OmkarRoutes.financeHubRoute(4))
+                },
+                onOpenAnalytics = {
+                    navController.navigate(OmkarRoutes.ANALYTICS_DASHBOARD)
                 }
             )
         }
@@ -1772,6 +1834,58 @@ fun OmkarDairyNavHost(
                 viewModel = reportViewModel,
                 onBack = { navController.popBackStack() },
                 onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_FAT_SNF) {
+            FatSnfAnalysisReportScreen(
+                viewModel = reportViewModel,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_FEED_SALES_STOCK) {
+            FeedSalesStockReportScreen(
+                viewModel = reportViewModel,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_FEED_LEDGER) {
+            FeedCustomerLedgerReportScreen(
+                viewModel = reportViewModel,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_DAIRY_PERFORMANCE) {
+            DairyPerformanceReportScreen(
+                viewModel = reportViewModel,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.REPORT_PERIOD_COMPARISON) {
+            PeriodComparisonReportScreen(
+                viewModel = reportViewModel,
+                onBack = { navController.popBackStack() },
+                onExportPdf = { navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW) }
+            )
+        }
+
+        composable(OmkarRoutes.ANALYTICS_DASHBOARD) {
+            AnalyticsDashboardScreen(
+                viewModel = analyticsViewModel,
+                onBack = { navController.popBackStack() },
+                onOpenCategoryPdf = { category, filterState ->
+                    reportViewModel.applyFilterAndExportPdf(category, filterState) {
+                        navController.navigate(OmkarRoutes.REPORT_PDF_PREVIEW)
+                    }
+                }
             )
         }
 
@@ -1915,12 +2029,7 @@ fun OmkarDairyNavHost(
                 languageCode = settings.language.code,
                 onBack = { navController.popBackStack() },
                 onLoggedOutCurrentDevice = {
-                    val target = when (sessionState.role) {
-                        SessionRole.ADMIN -> OmkarRoutes.ADMIN_LOGIN
-                        SessionRole.CUSTOMER -> OmkarRoutes.customerLoginRoute(false)
-                        else -> OmkarRoutes.loginRoute(false)
-                    }
-                    navController.navigate(target) {
+                    navController.navigate(OmkarRoutes.loginRoute(false)) {
                         popUpTo(0) { inclusive = true }
                     }
                 },
@@ -1936,12 +2045,7 @@ fun OmkarDairyNavHost(
                 languageCode = settings.language.code,
                 onBack = { navController.popBackStack() },
                 onLoggedOutCurrentDevice = {
-                    val target = when (sessionState.role) {
-                        SessionRole.ADMIN -> OmkarRoutes.ADMIN_LOGIN
-                        SessionRole.CUSTOMER -> OmkarRoutes.customerLoginRoute(false)
-                        else -> OmkarRoutes.loginRoute(false)
-                    }
-                    navController.navigate(target) {
+                    navController.navigate(OmkarRoutes.loginRoute(false)) {
                         popUpTo(0) { inclusive = true }
                     }
                 }

@@ -70,9 +70,10 @@ fun OwnerLoginScreen(
     lockedByInactivity: Boolean,
     onLoginToDashboard: () -> Unit,
     onLoginToDairySetup: () -> Unit,
+    onLoginToAdminDashboard: () -> Unit = {},
+    onLoginToCustomerDashboard: () -> Unit = {},
     onForgotPassword: () -> Unit,
-    onOpenCustomerLogin: () -> Unit,
-    onOpenAdminPortal: () -> Unit
+    onOpenAdminSetup: () -> Unit = {}
 ) {
     val state by viewModel.loginState.collectAsStateWithLifecycle()
 
@@ -82,8 +83,17 @@ fun OwnerLoginScreen(
         }
     }
 
-    LaunchedEffect(state.navigateToDashboard, state.navigateToProfileSetup) {
+    LaunchedEffect(
+        state.navigateToAdminDashboard,
+        state.navigateToDashboard,
+        state.navigateToProfileSetup,
+        state.navigateToCustomerDashboard
+    ) {
         when {
+            state.navigateToAdminDashboard -> {
+                viewModel.consumeLoginNavigation()
+                onLoginToAdminDashboard()
+            }
             state.navigateToDashboard -> {
                 viewModel.consumeLoginNavigation()
                 onLoginToDashboard()
@@ -91,6 +101,10 @@ fun OwnerLoginScreen(
             state.navigateToProfileSetup -> {
                 viewModel.consumeLoginNavigation()
                 onLoginToDairySetup()
+            }
+            state.navigateToCustomerDashboard -> {
+                viewModel.consumeLoginNavigation()
+                onLoginToCustomerDashboard()
             }
         }
     }
@@ -116,12 +130,12 @@ fun OwnerLoginScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = appString(R.string.login_title),
+                text = appString(R.string.unified_login_title),
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = appString(R.string.login_subtitle),
+                text = appString(R.string.unified_login_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -146,14 +160,15 @@ fun OwnerLoginScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     DairyFormTextField(
-                        value = state.mobileNumber,
-                        onValueChange = viewModel::onLoginMobileChange,
-                        label = appString(R.string.label_mobile_number),
-                        leadingIcon = Icons.Rounded.PhoneAndroid,
-                        keyboardType = KeyboardType.Number,
+                        value = state.userId,
+                        onValueChange = viewModel::onLoginUserIdChange,
+                        label = appString(R.string.label_user_id),
+                        leadingIcon = Icons.Rounded.Person,
+                        keyboardType = KeyboardType.Text,
                         enabled = !state.isLoading,
-                        testTag = "login_mobile_input",
-                        errorText = state.mobileError?.let { appString(it) }
+                        testTag = "login_user_id_input",
+                        errorText = state.userIdError?.let { appString(it) },
+                        supportingHint = appString(R.string.hint_user_id)
                     )
 
                     DairyPasswordField(
@@ -200,58 +215,32 @@ fun OwnerLoginScreen(
             }
 
             Text(
-                text = appString(R.string.p11_owner_footer_contact_admin),
+                text = appString(R.string.unified_login_footer_note),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-
-            OutlinedButton(
-                onClick = onOpenCustomerLogin,
-                enabled = !state.isLoading,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("open_customer_login_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Person,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(
-                    text = appString(R.string.p12_open_customer_login_btn),
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            OutlinedButton(
-                onClick = onOpenAdminPortal,
-                enabled = !state.isLoading,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("open_admin_portal_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.AdminPanelSettings,
-                    contentDescription = appString(R.string.p11_cd_admin_shield),
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(
-                    text = appString(R.string.p11_admin_portal_btn),
-                    fontWeight = FontWeight.SemiBold
-                )
+            if (!state.isAdminInitialized) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    TextButton(
+                        onClick = onOpenAdminSetup,
+                        enabled = !state.isLoading,
+                        modifier = Modifier.testTag("login_admin_setup_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AdminPanelSettings,
+                            contentDescription = appString(R.string.p11_cd_admin_shield),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(appString(R.string.p11_first_time_admin_setup_link))
+                    }
+                }
             }
         }
 

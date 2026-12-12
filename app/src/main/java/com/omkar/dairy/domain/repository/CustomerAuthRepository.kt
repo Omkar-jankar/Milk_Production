@@ -8,6 +8,7 @@ import com.omkar.dairy.domain.model.CustomerFinancialSummary
 import com.omkar.dairy.domain.model.CustomerOtpChallengeDispatch
 import com.omkar.dairy.domain.model.CustomerPortalProfile
 import com.omkar.dairy.domain.model.CustomerRegistrationRequest
+import com.omkar.dairy.domain.model.CustomerSalarySlip
 import com.omkar.dairy.domain.model.CustomerWithAuthAccount
 import com.omkar.dairy.domain.model.DomainResult
 import com.omkar.dairy.domain.model.FeedCustomerLedgerDetail
@@ -81,6 +82,8 @@ interface CustomerAuthRepository {
     fun observeMyAdvanceAdjustments(): Flow<List<AdvanceAdjustment>>
 
     fun observeMyReceipts(): Flow<List<ReceiptRecord>>
+
+    fun observeMySalarySlips(): Flow<List<CustomerSalarySlip>>
 
     fun observeMyFeedLedgerDetail(): Flow<FeedCustomerLedgerDetail?>
 

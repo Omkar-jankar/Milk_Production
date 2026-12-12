@@ -427,29 +427,7 @@ fun CollectionDetailsScreen(
                                 }
 
                                 if (!record.isReversed) {
-                                    if (record.rateStatus == RateStatus.PENDING) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                softDeleteReason = ""
-                                                softDeleteReasonError = false
-                                                showSoftDeleteDialog = true
-                                            },
-                                            enabled = !detailsBusy,
-                                            shape = RoundedCornerShape(14.dp),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                contentColor = MaterialTheme.colorScheme.error
-                                            ),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(48.dp)
-                                                .testTag("collection_soft_delete_button")
-                                        ) {
-                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(appString(R.string.p9_action_move_to_bin), fontWeight = FontWeight.Bold)
-                                        }
-                                    } else {
+                                    if (record.rateStatus == RateStatus.CALCULATED) {
                                         OutlinedButton(
                                             onClick = {
                                                 createCorrectionEntry = false
@@ -475,6 +453,28 @@ fun CollectionDetailsScreen(
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(appString(R.string.p9_action_reverse_correct_collection), fontWeight = FontWeight.Bold)
                                         }
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            softDeleteReason = ""
+                                            softDeleteReasonError = false
+                                            showSoftDeleteDialog = true
+                                        },
+                                        enabled = !detailsBusy,
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.error
+                                        ),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("collection_soft_delete_button")
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(appString(R.string.action_delete), fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -573,42 +573,69 @@ fun CollectionDetailsScreen(
                                     tint = MaterialTheme.colorScheme.error
                                 )
                             },
-                            title = { Text(appString(R.string.p9_dialog_soft_delete_title)) },
+                            title = { Text(appString(R.string.delete_milk_entry_title)) },
                             text = {
-                                OutlinedTextField(
-                                    value = softDeleteReason,
-                                    onValueChange = {
-                                        softDeleteReason = it
-                                        softDeleteReasonError = false
-                                    },
-                                    label = { Text(appString(R.string.p9_dialog_reason_label)) },
-                                    isError = softDeleteReasonError,
-                                    supportingText = if (softDeleteReasonError) {
-                                        { Text(appString(R.string.p9_dialog_reason_required)) }
-                                    } else null,
-                                    maxLines = 3,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("collection_soft_delete_reason_input")
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        text = appString(R.string.confirm_delete_milk_entry_question),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            DetailPair(
+                                                appString(R.string.label_collection_customer),
+                                                "${record.customerNameSnapshot} (${record.customerCodeSnapshot})"
+                                            )
+                                            DetailPair(
+                                                appString(R.string.label_collection_date),
+                                                DateTimeFormatterUtil.formatIndianDate(record.collectionDate)
+                                            )
+                                            DetailPair(
+                                                appString(R.string.label_collection_milk_type),
+                                                milkTypeLabel(record.milkType)
+                                            )
+                                            DetailPair(
+                                                appString(R.string.label_milk_liters),
+                                                appString(R.string.unit_liters_format, record.liters)
+                                            )
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = softDeleteReason,
+                                        onValueChange = {
+                                            softDeleteReason = it
+                                            softDeleteReasonError = false
+                                        },
+                                        label = { Text(appString(R.string.label_delete_reason_optional)) },
+                                        maxLines = 2,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("collection_soft_delete_reason_input")
+                                    )
+                                }
                             },
                             confirmButton = {
                                 Button(
                                     onClick = {
-                                        if (softDeleteReason.trim().isEmpty()) {
-                                            softDeleteReasonError = true
-                                        } else {
-                                            val clean = softDeleteReason.trim()
-                                            showSoftDeleteDialog = false
-                                            viewModel.softDeletePendingCollection(record.collectionId, clean) {
-                                                onBack()
-                                            }
+                                        val clean = softDeleteReason.trim()
+                                        showSoftDeleteDialog = false
+                                        viewModel.softDeleteCollection(record.collectionId, clean) {
+                                            onBack()
                                         }
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                                     modifier = Modifier.testTag("confirm_collection_soft_delete_button")
                                 ) {
-                                    Text(appString(R.string.p9_common_confirm))
+                                    Text(appString(R.string.action_delete))
                                 }
                             },
                             dismissButton = {

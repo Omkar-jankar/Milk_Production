@@ -27,8 +27,11 @@ import com.omkar.dairy.domain.repository.CustomerRepository
 import com.omkar.dairy.domain.repository.MilkCollectionRepository
 import com.omkar.dairy.domain.repository.SettingsRepository
 import com.omkar.dairy.domain.usecase.CollectionValidation
+import com.omkar.dairy.domain.usecase.MilkVariationEvaluator
+import com.omkar.dairy.domain.usecase.MilkVariationSummary
 import com.omkar.dairy.utils.DateTimeFormatterUtil
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -101,6 +104,7 @@ data class CollectionFormUiState(
     val snfText: String = "",
     val ratePreview: RateLookupResult = RateLookupResult.Pending(),
     val previewTotalAmount: BigDecimal? = null,
+    val variationSummary: MilkVariationSummary = MilkVariationSummary(),
     @StringRes val customerError: Int? = null,
     @StringRes val dateError: Int? = null,
     @StringRes val milkTypeError: Int? = null,
@@ -250,6 +254,18 @@ class MilkCollectionViewModel(
     private val _detailsBusy = MutableStateFlow(false)
     val detailsBusy: StateFlow<Boolean> = _detailsBusy.asStateFlow()
 
+    private var variationSamples: List<MilkCollection> = emptyList()
+    private var variationSamplesKey: Triple<Long, MilkType, Int>? = null
+    private var variationFetchJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            settings.collect {
+                refreshVariationAlerts(forceFetch = true)
+            }
+        }
+    }
+
     // --- Today's Collection Actions ---
 
     fun setTodayDate(dateIso: String) {
@@ -372,6 +388,8 @@ class MilkCollectionViewModel(
             fatText = "",
             snfText = ""
         )
+        variationSamples = emptyList()
+        variationSamplesKey = null
         _formState.value = CollectionFormUiState(
             collectionDateIso = cleanDate,
             session = initialSession,
@@ -406,6 +424,8 @@ class MilkCollectionViewModel(
                 fatText = fatStr,
                 snfText = snfStr
             )
+            variationSamples = emptyList()
+            variationSamplesKey = null
             _formState.value = CollectionFormUiState(
                 editingCollectionId = record.collectionId,
                 collectionDateIso = record.collectionDate,
@@ -422,6 +442,7 @@ class MilkCollectionViewModel(
                 initialSnapshot = snapshot
             )
             refreshRatePreview()
+            refreshVariationAlerts(forceFetch = true)
         }
     }
 
@@ -457,6 +478,7 @@ class MilkCollectionViewModel(
             )
         }
         refreshRatePreview()
+        refreshVariationAlerts(forceFetch = true)
     }
 
     fun onMilkTypeSelected(milkType: MilkType) {
@@ -472,6 +494,7 @@ class MilkCollectionViewModel(
             it.copy(milkType = milkType, milkTypeError = null, formError = null)
         }
         refreshRatePreview()
+        refreshVariationAlerts(forceFetch = true)
     }
 
     fun onLitersChanged(value: String) {
@@ -480,6 +503,7 @@ class MilkCollectionViewModel(
             it.copy(litersText = sanitized, litersError = null, formError = null)
         }
         refreshRatePreview()
+        refreshVariationAlerts(forceFetch = false)
     }
 
     fun onFatChanged(value: String) {
@@ -488,6 +512,7 @@ class MilkCollectionViewModel(
             it.copy(fatText = sanitized, fatError = null, formError = null)
         }
         refreshRatePreview()
+        refreshVariationAlerts(forceFetch = false)
     }
 
     fun onSnfChanged(value: String) {
@@ -496,6 +521,65 @@ class MilkCollectionViewModel(
             it.copy(snfText = sanitized, snfError = null, formError = null)
         }
         refreshRatePreview()
+        refreshVariationAlerts(forceFetch = false)
+    }
+
+    private fun refreshVariationAlerts(forceFetch: Boolean) {
+        val current = _formState.value
+        val currentSettings = settings.value
+        val customerId = current.selectedCustomer?.customerId
+        if (customerId == null || !currentSettings.variationAlertsEnabled) {
+            _formState.update {
+                it.copy(
+                    variationSummary = MilkVariationSummary(
+                        alertsEnabled = currentSettings.variationAlertsEnabled,
+                        milkType = current.milkType,
+                        minSamplesRequired = currentSettings.variationMinSamples
+                    )
+                )
+            }
+            return
+        }
+
+        val lookbackLimit = currentSettings.variationLookbackCount.coerceIn(1, 100)
+        val cacheKey = Triple(customerId, current.milkType, lookbackLimit)
+        if (!forceFetch && variationSamplesKey == cacheKey) {
+            val summary = MilkVariationEvaluator.evaluate(
+                recentCollections = variationSamples,
+                milkType = current.milkType,
+                liters = CollectionValidation.parsePositiveDecimal(current.litersText),
+                fat = CollectionValidation.parsePositiveDecimal(current.fatText),
+                snf = CollectionValidation.parsePositiveDecimal(current.snfText),
+                settings = currentSettings
+            )
+            _formState.update { it.copy(variationSummary = summary) }
+            return
+        }
+
+        variationFetchJob?.cancel()
+        variationFetchJob = viewModelScope.launch {
+            val samples = collectionRepository.getRecentValidCollectionsForVariation(
+                customerId = customerId,
+                milkType = current.milkType,
+                excludeCollectionId = current.editingCollectionId ?: 0L,
+                limit = lookbackLimit
+            )
+            variationSamples = samples
+            variationSamplesKey = cacheKey
+            val latestForm = _formState.value
+            val latestSettings = settings.value
+            if (latestForm.selectedCustomer?.customerId == customerId && latestForm.milkType == current.milkType) {
+                val summary = MilkVariationEvaluator.evaluate(
+                    recentCollections = samples,
+                    milkType = latestForm.milkType,
+                    liters = CollectionValidation.parsePositiveDecimal(latestForm.litersText),
+                    fat = CollectionValidation.parsePositiveDecimal(latestForm.fatText),
+                    snf = CollectionValidation.parsePositiveDecimal(latestForm.snfText),
+                    settings = latestSettings
+                )
+                _formState.update { it.copy(variationSummary = summary) }
+            }
+        }
     }
 
     private fun refreshRatePreview() {
@@ -572,6 +656,7 @@ class MilkCollectionViewModel(
             prepareAddForm(initialDateIso = current.collectionDateIso, initialSession = current.session)
         }
         refreshRatePreview()
+        refreshVariationAlerts(forceFetch = true)
     }
 
     fun requestDiscard(onConfirmDiscard: () -> Unit) {
@@ -683,6 +768,29 @@ class MilkCollectionViewModel(
         viewModelScope.launch {
             _detailsBusy.value = true
             when (val res = collectionRepository.softDeletePendingCollection(collectionId, cleanReason)) {
+                is CollectionResult.Success -> {
+                    _detailsBusy.value = false
+                    _detailsFeedback.value = R.string.p9_msg_moved_to_bin
+                    onDeletedSuccess()
+                }
+                is CollectionResult.Failure -> {
+                    _detailsBusy.value = false
+                    _detailsFeedback.value = mapDetailsCollectionError(res.error)
+                }
+            }
+        }
+    }
+
+    fun softDeleteCollection(
+        collectionId: Long,
+        reason: String = "",
+        onDeletedSuccess: () -> Unit = {}
+    ) {
+        if (_detailsBusy.value) return
+        val cleanReason = reason.trim().ifEmpty { "Deleted by owner" }
+        viewModelScope.launch {
+            _detailsBusy.value = true
+            when (val res = collectionRepository.softDeleteCollection(collectionId, cleanReason)) {
                 is CollectionResult.Success -> {
                     _detailsBusy.value = false
                     _detailsFeedback.value = R.string.p9_msg_moved_to_bin

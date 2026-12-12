@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -490,7 +492,10 @@ fun SettingsScreen(
                 icon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
                 title = { Text(appString(R.string.settings_collection_rules)) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -550,6 +555,90 @@ fun SettingsScreen(
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = appString(R.string.label_variation_alerts_enabled),
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = appString(R.string.label_variation_alerts_enabled_desc),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = rules.variationAlertsEnabled,
+                                onCheckedChange = viewModel::onVariationAlertsEnabledChange,
+                                modifier = Modifier.testTag("variation_alerts_switch")
+                            )
+                        }
+
+                        if (rules.variationAlertsEnabled) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = rules.variationLookbackText,
+                                    onValueChange = viewModel::onVariationLookbackChange,
+                                    label = { Text(appString(R.string.label_variation_lookback)) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("variation_lookback_input")
+                                )
+                                OutlinedTextField(
+                                    value = rules.variationMinSamplesText,
+                                    onValueChange = viewModel::onVariationMinSamplesChange,
+                                    label = { Text(appString(R.string.label_variation_min_samples)) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("variation_min_samples_input")
+                                )
+                            }
+
+                            OutlinedTextField(
+                                value = rules.qtyVariationPercentText,
+                                onValueChange = viewModel::onQtyVariationPercentChange,
+                                label = { Text(appString(R.string.label_qty_variation_percent)) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("variation_qty_pct_input")
+                            )
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = rules.fatVariationToleranceText,
+                                    onValueChange = viewModel::onFatVariationToleranceChange,
+                                    label = { Text(appString(R.string.label_fat_variation_tolerance)) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("variation_fat_tol_input")
+                                )
+                                OutlinedTextField(
+                                    value = rules.snfVariationToleranceText,
+                                    onValueChange = viewModel::onSnfVariationToleranceChange,
+                                    label = { Text(appString(R.string.label_snf_variation_tolerance)) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("variation_snf_tol_input")
+                                )
+                            }
                         }
 
                         rules.errorRes?.let { errId ->

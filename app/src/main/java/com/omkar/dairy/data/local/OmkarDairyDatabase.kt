@@ -43,6 +43,7 @@ import com.omkar.dairy.data.dao.ReceiptSequenceDao
 import com.omkar.dairy.data.dao.RecycleBinDao
 import com.omkar.dairy.data.dao.ReportAuditDao
 import com.omkar.dairy.data.dao.ReportDao
+import com.omkar.dairy.data.dao.SalarySlipDao
 import com.omkar.dairy.data.dao.SyncQueueDao
 import com.omkar.dairy.data.entity.AdminAccountEntity
 import com.omkar.dairy.data.entity.AdminAuditLogEntity
@@ -93,6 +94,7 @@ import com.omkar.dairy.data.entity.RecycleBinEntity
 import com.omkar.dairy.data.entity.RegisteredDeviceEntity
 import com.omkar.dairy.data.entity.ReportAuditEntity
 import com.omkar.dairy.data.entity.RestoreHistoryEntity
+import com.omkar.dairy.data.entity.SalarySlipEntity
 import com.omkar.dairy.data.entity.SyncQueueEntity
 
 @Database(
@@ -146,9 +148,10 @@ import com.omkar.dairy.data.entity.SyncQueueEntity
         AuthSessionEntity::class,
         RegisteredDeviceEntity::class,
         RateLimitBucketEntity::class,
-        RestoreHistoryEntity::class
+        RestoreHistoryEntity::class,
+        SalarySlipEntity::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = false
 )
 abstract class OmkarDairyDatabase : RoomDatabase() {
@@ -190,6 +193,7 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
     abstract fun dairyExpenseDao(): DairyExpenseDao
     abstract fun dairyFinanceDao(): DairyFinanceDao
     abstract fun phase15SecurityDao(): Phase15SecurityDao
+    abstract fun salarySlipDao(): SalarySlipDao
 
     companion object {
         const val DATABASE_NAME = "omkar_dairy.db"
@@ -1885,6 +1889,63 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v15 -> v16 non-destructive migration.
+         * Adds Milk Variation Alert settings columns to app_settings and creates salary_slips
+         * for Cow/Buffalo separated editable salary slips synced with the customer portal.
+         */
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `app_settings` ADD COLUMN `variationAlertsEnabled` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `app_settings` ADD COLUMN `variationLookbackCount` INTEGER NOT NULL DEFAULT 10")
+                db.execSQL("ALTER TABLE `app_settings` ADD COLUMN `variationMinSamples` INTEGER NOT NULL DEFAULT 3")
+                db.execSQL("ALTER TABLE `app_settings` ADD COLUMN `qtyVariationPercent` REAL NOT NULL DEFAULT 25.0")
+                db.execSQL("ALTER TABLE `app_settings` ADD COLUMN `fatVariationTolerance` REAL NOT NULL DEFAULT 0.5")
+                db.execSQL("ALTER TABLE `app_settings` ADD COLUMN `snfVariationTolerance` REAL NOT NULL DEFAULT 0.5")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `salary_slips` (
+                        `salarySlipId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `dairyId` INTEGER NOT NULL,
+                        `customerId` INTEGER NOT NULL,
+                        `slipNumber` TEXT NOT NULL,
+                        `periodStartDate` TEXT NOT NULL,
+                        `periodEndDate` TEXT NOT NULL,
+                        `milkType` TEXT NOT NULL,
+                        `totalEntries` INTEGER NOT NULL,
+                        `totalLiters` REAL NOT NULL,
+                        `avgFat` REAL NOT NULL,
+                        `avgSnf` REAL NOT NULL,
+                        `ratePerLiterText` TEXT NOT NULL,
+                        `milkAmountText` TEXT NOT NULL,
+                        `openingBalanceText` TEXT NOT NULL,
+                        `deductionsText` TEXT NOT NULL,
+                        `advancesAdjustedText` TEXT NOT NULL,
+                        `netPayableText` TEXT NOT NULL,
+                        `closingDueText` TEXT NOT NULL,
+                        `remarks` TEXT,
+                        `isManuallyEdited` INTEGER NOT NULL DEFAULT 0,
+                        `modifiedBy` TEXT,
+                        `modifiedAt` INTEGER,
+                        `recordVersion` INTEGER NOT NULL DEFAULT 1,
+                        `syncStatus` TEXT NOT NULL DEFAULT 'PENDING',
+                        `syncUuid` TEXT NOT NULL DEFAULT '',
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`customerId`) REFERENCES `customers`(`customerId`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_salary_slips_customerId` ON `salary_slips` (`customerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_salary_slips_ownerId_dairyId` ON `salary_slips` (`ownerId`, `dairyId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_salary_slips_milkType` ON `salary_slips` (`milkType`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_salary_slips_periodStartDate_periodEndDate` ON `salary_slips` (`periodStartDate`, `periodEndDate`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_salary_slips_ownerId_dairyId_customerId_periodStartDate_periodEndDate_milkType` ON `salary_slips` (`ownerId`, `dairyId`, `customerId`, `periodStartDate`, `periodEndDate`, `milkType`)")
+            }
+        }
+
         val MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -1899,7 +1960,8 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
             MIGRATION_11_12,
             MIGRATION_12_13,
             MIGRATION_13_14,
-            MIGRATION_14_15
+            MIGRATION_14_15,
+            MIGRATION_15_16
         )
 
         @Volatile

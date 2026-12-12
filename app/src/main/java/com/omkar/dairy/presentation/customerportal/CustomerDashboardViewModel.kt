@@ -7,6 +7,7 @@ import com.omkar.dairy.domain.model.AdvanceAdjustment
 import com.omkar.dairy.domain.model.CustomerAdvance
 import com.omkar.dairy.domain.model.CustomerFinancialSummary
 import com.omkar.dairy.domain.model.CustomerPortalProfile
+import com.omkar.dairy.domain.model.CustomerSalarySlip
 import com.omkar.dairy.domain.model.DomainResult
 import com.omkar.dairy.domain.model.FeedCustomerLedgerDetail
 import com.omkar.dairy.domain.model.LedgerTransaction
@@ -48,6 +49,7 @@ data class CustomerPortalUiState(
     val advances: List<CustomerAdvance> = emptyList(),
     val advanceAdjustments: List<AdvanceAdjustment> = emptyList(),
     val receipts: List<ReceiptRecord> = emptyList(),
+    val salarySlips: List<CustomerSalarySlip> = emptyList(),
     val feedLedgerDetail: FeedCustomerLedgerDetail? = null,
     val selectedTab: CustomerPortalTab = CustomerPortalTab.OVERVIEW,
     val selectedMonth: Int = Calendar.getInstance().get(Calendar.MONTH) + 1,
@@ -71,6 +73,7 @@ private data class PortalSecondaryBundle(
     val advances: List<CustomerAdvance>,
     val adjustments: List<AdvanceAdjustment>,
     val receipts: List<ReceiptRecord>,
+    val salarySlips: List<CustomerSalarySlip>,
     val feedLedgerDetail: FeedCustomerLedgerDetail?
 )
 
@@ -121,12 +124,14 @@ class CustomerDashboardViewModel(
         customerAuthRepository.observeMyAdvances(),
         customerAuthRepository.observeMyAdvanceAdjustments(),
         customerAuthRepository.observeMyReceipts(),
+        customerAuthRepository.observeMySalarySlips(),
         customerAuthRepository.observeMyFeedLedgerDetail()
-    ) { advances, adjustments, receipts, feedLedgerDetail ->
+    ) { advances, adjustments, receipts, salarySlips, feedLedgerDetail ->
         PortalSecondaryBundle(
             advances = advances,
             adjustments = adjustments,
             receipts = receipts,
+            salarySlips = salarySlips,
             feedLedgerDetail = feedLedgerDetail
         )
     }
@@ -145,6 +150,7 @@ class CustomerDashboardViewModel(
             advances = secondary.advances,
             advanceAdjustments = secondary.adjustments,
             receipts = secondary.receipts,
+            salarySlips = secondary.salarySlips,
             feedLedgerDetail = secondary.feedLedgerDetail,
             selectedTab = sel.selectedTab,
             selectedMonth = sel.selectedMonth,

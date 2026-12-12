@@ -133,7 +133,8 @@ data class TenDayTotals(
     val combinedAvgFat: Double,
     val combinedAvgSnf: Double,
     val combinedAvgRate: BigDecimal?,
-    val combinedAmount: BigDecimal
+    val combinedAmount: BigDecimal,
+    val entriesCount: Int = 0
 )
 
 enum class TenDayDeductionKind {
@@ -167,7 +168,43 @@ data class TenDayMilkSlipData(
     val periodNetPayable: BigDecimal,
     val closingOutstandingPayable: BigDecimal,
     val remainingAdvanceBalance: BigDecimal,
-    val generatedAtMillis: Long
+    val generatedAtMillis: Long,
+    val cowDailyRows: List<TenDayDailyMilkRow> = emptyList(),
+    val cowTotals: TenDayTotals? = null,
+    val buffaloDailyRows: List<TenDayDailyMilkRow> = emptyList(),
+    val buffaloTotals: TenDayTotals? = null
+)
+
+data class CustomerSalarySlip(
+    val salarySlipId: Long = 0L,
+    val ownerId: Long = 1L,
+    val dairyId: Long = 1L,
+    val customerId: Long,
+    val customerCode: String,
+    val customerName: String,
+    val slipNumber: String,
+    val milkType: MilkType,
+    val periodStartDate: String,
+    val periodEndDate: String,
+    val totalEntries: Int,
+    val totalLiters: Double,
+    val avgFat: Double,
+    val avgSnf: Double,
+    val ratePerLiter: BigDecimal,
+    val milkAmount: BigDecimal,
+    val openingBalance: BigDecimal,
+    val deductions: BigDecimal,
+    val advancesAdjusted: BigDecimal,
+    val netPayable: BigDecimal,
+    val closingDue: BigDecimal,
+    val remarks: String? = null,
+    val isManuallyEdited: Boolean = false,
+    val modifiedBy: String? = null,
+    val modifiedAt: Long? = null,
+    val recordVersion: Int = 1,
+    val syncStatus: String = "PENDING",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
 )
 
 data class ShareMessageDraft(
@@ -195,6 +232,7 @@ enum class ReceiptError {
     PDF_GENERATION_FAILED,
     FILE_SAVE_FAILED,
     INVALID_MONTH_YEAR,
+    INVALID_SALARY_SLIP_DATA,
     DATABASE_ERROR
 }
 

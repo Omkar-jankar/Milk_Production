@@ -177,6 +177,25 @@ interface MilkCollectionDao {
     @Query("SELECT COUNT(*) FROM receipts WHERE receiptType = 'MILK_COLLECTION' AND sourceTransactionId = :collectionId")
     suspend fun countReceiptsForCollection(collectionId: Long): Int
 
+    @Query(
+        """
+        SELECT * FROM milk_collections
+        WHERE isDeleted = 0
+          AND isReversed = 0
+          AND customerId = :customerId
+          AND milkType = :milkType
+          AND (:excludeCollectionId <= 0 OR collectionId != :excludeCollectionId)
+        ORDER BY collectionDate DESC, createdAt DESC, collectionId DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getRecentValidCollectionsForCustomerAndMilkType(
+        customerId: Long,
+        milkType: String,
+        excludeCollectionId: Long = 0L,
+        limit: Int = 10
+    ): List<MilkCollectionEntity>
+
     @Query("DELETE FROM milk_collections WHERE collectionId = :collectionId")
     suspend fun deletePermanently(collectionId: Long)
 

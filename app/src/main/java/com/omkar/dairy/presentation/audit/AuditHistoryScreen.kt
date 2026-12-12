@@ -637,6 +637,8 @@ private fun auditModuleLabel(module: AuditModule): String = when (module) {
     AuditModule.ANIMAL_FEED -> appString(R.string.p13_audit_mod_animal_feed)
     AuditModule.EXPENSE -> appString(R.string.p14_audit_mod_expense)
     AuditModule.INCOME -> appString(R.string.p14_audit_mod_income)
+    AuditModule.SECURITY -> appString(R.string.p15_security_tab_events)
+    AuditModule.SESSION -> appString(R.string.p15_security_tab_sessions)
 }
 
 @Composable
@@ -680,4 +682,17 @@ private fun auditActionLabel(action: AuditActionType): String = when (action) {
     AuditActionType.INCOME_DELETED -> appString(R.string.p14_audit_act_income_deleted)
     AuditActionType.INCOME_RESTORED -> appString(R.string.p14_audit_act_income_restored)
     AuditActionType.INCOME_REVERSED -> appString(R.string.p14_audit_act_income_reversed)
+    AuditActionType.LOGIN_SUCCESS -> appString(R.string.p15_security_tab_sessions)
+    AuditActionType.LOGIN_FAILED -> appString(R.string.p15_stat_failed_logins_24h)
+    AuditActionType.ACCOUNT_LOCKED -> appString(R.string.p15_stat_locked_accounts)
+    AuditActionType.OTP_REQUESTED -> appString(R.string.p15_stat_otp_requests_24h)
+    AuditActionType.OTP_VERIFIED -> "OTP Verified"
+    AuditActionType.PASSWORD_CHANGED -> "Password Updated"
+    AuditActionType.SESSION_CREATED -> appString(R.string.p15_security_tab_sessions)
+    AuditActionType.SESSION_LOGOUT -> appString(R.string.settings_logout)
+    AuditActionType.SESSION_REVOKED -> appString(R.string.p15_msg_session_revoked)
+    AuditActionType.ALL_OTHER_SESSIONS_REVOKED -> appString(R.string.p15_btn_logout_other_devices)
+    AuditActionType.SUSPICIOUS_LOGIN_DETECTED -> appString(R.string.p15_suspicious_login_badge)
+    AuditActionType.UNAUTHORIZED_ACCESS_BLOCKED -> appString(R.string.p15_security_unauthorized_title)
+    AuditActionType.AUTO_LOCK_TRIGGERED -> appString(R.string.p15_stat_locked_accounts)
 }

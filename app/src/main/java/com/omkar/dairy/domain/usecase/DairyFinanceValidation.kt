@@ -140,8 +140,18 @@ object DairyFinanceValidation {
 
     fun escapeCsvCell(raw: String?): String {
         val text = raw.orEmpty()
-        val needsQuotes = text.contains(',') || text.contains('"') || text.contains('\n') || text.contains('\r')
-        val sanitized = text.replace("\"", "\"\"")
+        val isPureNegativeNumber = Regex("""^-\d+(\.\d+)?$""").matches(text)
+        val formulaSafe = if (!isPureNegativeNumber &&
+            (text.startsWith("=") || text.startsWith("+") || text.startsWith("-") ||
+                text.startsWith("@") || text.startsWith("\t") || text.startsWith("\r"))
+        ) {
+            "'$text"
+        } else {
+            text
+        }
+        val needsQuotes = formulaSafe.contains(',') || formulaSafe.contains('"') ||
+            formulaSafe.contains('\n') || formulaSafe.contains('\r')
+        val sanitized = formulaSafe.replace("\"", "\"\"")
         return if (needsQuotes) "\"$sanitized\"" else sanitized
     }
 

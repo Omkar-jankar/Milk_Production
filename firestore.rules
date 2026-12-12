@@ -46,7 +46,8 @@ service cloud.firestore {
         'FEED_PAYMENT',
         'DAIRY_EXPENSE',
         'DAIRY_INCOME',
-        'SECURITY_EVENT'
+        'SECURITY_EVENT',
+        'SALARY_SLIP'
       ];
     }
 

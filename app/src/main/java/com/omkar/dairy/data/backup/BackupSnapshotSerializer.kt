@@ -64,6 +64,7 @@ object BackupSnapshotSerializer {
         "ledger_audits",
         "receipts",
         "receipt_sequences",
+        "salary_slips",
         "report_audits",
         "application_activities",
         "audit_history",
@@ -110,6 +111,7 @@ object BackupSnapshotSerializer {
         "ledger_audits" to "auditId",
         "receipts" to "receiptId",
         "receipt_sequences" to "sequenceKey",
+        "salary_slips" to "salarySlipId",
         "report_audits" to "auditId",
         "application_activities" to "activityId",
         "audit_history" to "auditId",
@@ -345,6 +347,11 @@ object BackupSnapshotSerializer {
         for (receipt in tables["receipts"].orEmpty()) {
             val custId = receipt.optLong("customerId", -1L)
             if (custId !in customerIds) return "Orphan receipt customerId=$custId"
+        }
+
+        for (slip in tables["salary_slips"].orEmpty()) {
+            val custId = slip.optLong("customerId", -1L)
+            if (custId !in customerIds) return "Orphan salary_slip customerId=$custId"
         }
 
         for (feedSale in tables["animal_feed_sales"].orEmpty()) {

@@ -73,7 +73,13 @@ data class AppSettings(
     val minFatLimit: Double? = null,
     val maxFatLimit: Double? = null,
     val minSnfLimit: Double? = null,
-    val maxSnfLimit: Double? = null
+    val maxSnfLimit: Double? = null,
+    val variationAlertsEnabled: Boolean = true,
+    val variationLookbackCount: Int = 10,
+    val variationMinSamples: Int = 3,
+    val qtyVariationPercent: Double = 25.0,
+    val fatVariationTolerance: Double = 0.5,
+    val snfVariationTolerance: Double = 0.5
 )
 
 data class DashboardCollectionSummary(
@@ -100,6 +106,13 @@ sealed interface AuthSessionDecision {
     data object Authenticated : AuthSessionDecision
     data object AdminAuthenticated : AuthSessionDecision
     data object CustomerAuthenticated : AuthSessionDecision
+}
+
+sealed interface UnifiedLoginOutcome {
+    data object AdminDashboard : UnifiedLoginOutcome
+    data object OwnerDashboard : UnifiedLoginOutcome
+    data object OwnerDairySetup : UnifiedLoginOutcome
+    data object CustomerDashboard : UnifiedLoginOutcome
 }
 
 enum class AuthError {

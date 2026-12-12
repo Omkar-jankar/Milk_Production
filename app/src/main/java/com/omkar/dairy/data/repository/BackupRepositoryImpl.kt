@@ -85,7 +85,7 @@ class BackupRepositoryImpl(
             val scopeDairy = if (session.role == com.omkar.dairy.domain.model.SessionRole.ADMIN) {
                 null
             } else {
-                session.activeDairyId
+                session.dairyId
             }
             securityDao.observeRestoreHistoryForScope(scopeDairy, 50).map { list ->
                 list.map { it.toDomain() }
@@ -978,11 +978,11 @@ class BackupRepositoryImpl(
         restoredAtMillis: Long = System.currentTimeMillis()
     ) {
         runCatching {
-            val session = sessionPreferences?.getSession()
-            val ownerId = session?.activeOwnerId
-            val dairyId = session?.activeDairyId
-            val actor = session?.actorDisplayName?.takeIf { it.isNotBlank() }
-                ?: database.ownerDao().getPrimaryOwner()?.ownerName
+            val session = sessionPreferences?.getSessionState()
+            val ownerId = session?.ownerId
+            val dairyId = session?.dairyId
+            val actor = session?.role?.name?.takeIf { session.isLoggedIn }
+                ?: database.ownerDao().getOwner()?.ownerName
                 ?: "Dairy Owner"
             securityDao.insertRestoreHistory(
                 RestoreHistoryEntity(

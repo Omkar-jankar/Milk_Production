@@ -125,13 +125,18 @@ internal object MilkCollectionLedgerSync {
                 }
             }
         } else {
-            // Rate is PENDING: never post unconfirmed amounts as finalized milk earnings.
+            // Rate is PENDING or collection soft-deleted/reversed: never keep unconfirmed/deleted earnings posted.
             if (existing != null && existing.status != LedgerTransactionStatus.REVERSED.name) {
                 val oldSummary = "${existing.transactionDate} | ₹${existing.creditAmount}"
+                val reasonDesc = when {
+                    collection.isDeleted -> "Soft deleted (${collection.deletionReason ?: "Moved to Recycle Bin"})"
+                    collection.isReversed -> "Reversed (${collection.reversedReason ?: "Corrected"})"
+                    else -> "Reverted to PENDING (${collection.pendingReason ?: "UNCONFIGURED"})"
+                }
                 val reverted = existing.copy(
                     creditAmount = LedgerValidation.ZERO.toPlainString(),
                     status = LedgerTransactionStatus.REVERSED.name,
-                    remarks = "Reverted to PENDING (${collection.pendingReason ?: "UNCONFIGURED"}); Prev ₹${existing.creditAmount}",
+                    remarks = "$reasonDesc; Prev ₹${existing.creditAmount}",
                     updatedAt = now,
                     recordVersion = existing.recordVersion + 1,
                     syncStatus = SyncRecordStatus.PENDING.name,
@@ -147,8 +152,8 @@ internal object MilkCollectionLedgerSync {
                         action = "MILK_LEDGER_REVERSED",
                         actorName = actorName,
                         oldValue = oldSummary,
-                        newValue = "PENDING (${collection.pendingReason ?: "UNCONFIGURED"})",
-                        remarks = "Rate status changed to PENDING",
+                        newValue = reasonDesc,
+                        remarks = reasonDesc,
                         createdAt = now
                     )
                 )

@@ -547,6 +547,11 @@ class FirestoreSyncService(
             SyncEntityType.RECYCLE_BIN -> {
                 database.recycleBinDao().updateSyncStatus(localId, syncStatus)
             }
+            SyncEntityType.SALARY_SLIP -> {
+                database.salarySlipDao().getById(localId)?.let {
+                    database.salarySlipDao().update(it.copy(syncStatus = syncStatus))
+                }
+            }
             SyncEntityType.ADVANCE_ADJUSTMENT,
             SyncEntityType.FEED_PRODUCT,
             SyncEntityType.FEED_STOCK_MOVEMENT,

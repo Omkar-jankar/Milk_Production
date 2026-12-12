@@ -1035,7 +1035,7 @@ class ReportRepositoryImpl(
 
             val isAdminScope = scope is ReportTenantScope.AdminScoped || scope is ReportTenantScope.LegacyUnfiltered
             val availableDairies = profiles.map { p ->
-                DairyOption(dairyId = p.dairyId, dairyCode = p.dairyCode, dairyName = p.dairyName)
+                DairyOption(dairyId = p.dairyId, dairyCode = p.dairyCode ?: "DRY-${p.dairyId}", dairyName = p.dairyName)
             }
 
             val scopedCusts = filterCustomersForScope(custEntities, scope)
@@ -1196,7 +1196,7 @@ class ReportRepositoryImpl(
         val dairyCusts = customers.filter { it.dairyId == profile.dairyId }
         val custIds = dairyCusts.map { it.customerId }.toSet()
         val periodColl = collections.filter {
-            it.isDeleted == 0 && it.isReversed == 0 &&
+            !it.isDeleted && !it.isReversed &&
                 it.customerId in custIds &&
                 it.collectionDate in startDate..endDate
         }.map { it.toLedgerCollectionDomain() }
@@ -1212,7 +1212,7 @@ class ReportRepositoryImpl(
             .setScale(2, RoundingMode.HALF_UP)
 
         val feedSales = feedOrders.filter {
-            it.dairyId == profile.dairyId && it.isDeleted == 0 && it.status == FeedOrderStatus.COMPLETED.name && it.saleDate in startDate..endDate
+            it.dairyId == profile.dairyId && !it.isDeleted && it.status == FeedOrderStatus.COMPLETED.name && it.saleDate in startDate..endDate
         }.fold(ReportCalculator.ZERO) { acc, o -> acc.add(DairyFinanceValidation.parseScale2(o.totalAmount)) }
             .add(
                 legacyFeeds.filter { it.isDeleted == 0 && it.customerId in custIds && it.saleDate in startDate..endDate }
@@ -1236,10 +1236,10 @@ class ReportRepositoryImpl(
         return DairyPerformanceRow(
             dairyId = profile.dairyId,
             ownerId = profile.ownerId,
-            dairyCode = profile.dairyCode,
+            dairyCode = profile.dairyCode ?: "DRY-${profile.dairyId}",
             dairyName = profile.dairyName,
             ownerName = owner?.ownerName ?: profile.ownerName,
-            customerCount = dairyCusts.count { it.isDeleted == 0 },
+            customerCount = dairyCusts.count { !it.isDeleted },
             totalLiters = totalL,
             cowLiters = cowL,
             buffaloLiters = bufL,

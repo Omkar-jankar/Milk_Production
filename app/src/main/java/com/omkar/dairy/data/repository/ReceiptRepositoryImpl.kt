@@ -9,6 +9,7 @@ import com.omkar.dairy.data.entity.DairyProfileEntity
 import com.omkar.dairy.data.entity.LedgerAuditEntity
 import com.omkar.dairy.data.entity.ReceiptEntity
 import com.omkar.dairy.data.entity.ReceiptSequenceEntity
+import com.omkar.dairy.data.entity.SalarySlipEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.receipt.FeedPdfGenerator
 import com.omkar.dairy.data.receipt.PdfGenerator
@@ -19,6 +20,7 @@ import com.omkar.dairy.domain.model.AuditActionType
 import com.omkar.dairy.domain.model.AuditModule
 import com.omkar.dairy.domain.model.SyncRecordStatus
 import com.omkar.dairy.domain.model.CollectionSession
+import com.omkar.dairy.domain.model.CustomerSalarySlip
 import com.omkar.dairy.domain.model.DairyProfile
 import com.omkar.dairy.domain.model.LedgerTransactionStatus
 import com.omkar.dairy.domain.model.LedgerTransactionType
@@ -48,6 +50,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.math.BigDecimal
@@ -66,6 +69,7 @@ class ReceiptRepositoryImpl(
 
     private val receiptDao = database.receiptDao()
     private val sequenceDao = database.receiptSequenceDao()
+    private val salarySlipDao = database.salarySlipDao()
     private val customerDao = database.customerDao()
     private val collectionDao = database.milkCollectionDao()
     private val ledgerDao = database.customerLedgerDao()
@@ -322,44 +326,15 @@ class ReceiptRepositoryImpl(
                     .thenBy { it.session.name }
             )
 
-        val groupedByDateAndType = periodColl.groupBy { it.collectionDate to it.milkType }
-        val dailyRows = groupedByDateAndType.entries.map { (key, entries) ->
-            val (dateIso, mType) = key
-            val dayLabel = dateIso.substringAfterLast("-", dateIso).trimStart('0').ifEmpty { "0" }
-            val morningList = entries.filter { it.session == CollectionSession.MORNING }
-            val eveningList = entries.filter { it.session == CollectionSession.EVENING }
-            TenDayDailyMilkRow(
-                dateIso = dateIso,
-                dayLabel = dayLabel,
-                milkType = mType,
-                morning = summarizeSessionMetrics(morningList),
-                evening = summarizeSessionMetrics(eveningList)
-            )
-        }
+        val dailyRows = buildDailyRowsFor(periodColl)
+        val totals = buildTotalsFor(periodColl)
 
-        val morningAll = periodColl.filter { it.session == CollectionSession.MORNING }
-        val eveningAll = periodColl.filter { it.session == CollectionSession.EVENING }
-        val morningSummary = summarizeSessionMetrics(morningAll)
-        val eveningSummary = summarizeSessionMetrics(eveningAll)
-        val combinedSummary = summarizeSessionMetrics(periodColl)
-
-        val totals = TenDayTotals(
-            morningLiters = morningSummary?.liters ?: 0.0,
-            morningAvgFat = morningSummary?.avgFat ?: 0.0,
-            morningAvgSnf = morningSummary?.avgSnf ?: 0.0,
-            morningAvgRate = morningSummary?.ratePerLiter,
-            morningAmount = morningSummary?.amount ?: LedgerValidation.ZERO,
-            eveningLiters = eveningSummary?.liters ?: 0.0,
-            eveningAvgFat = eveningSummary?.avgFat ?: 0.0,
-            eveningAvgSnf = eveningSummary?.avgSnf ?: 0.0,
-            eveningAvgRate = eveningSummary?.ratePerLiter,
-            eveningAmount = eveningSummary?.amount ?: LedgerValidation.ZERO,
-            combinedLiters = combinedSummary?.liters ?: 0.0,
-            combinedAvgFat = combinedSummary?.avgFat ?: 0.0,
-            combinedAvgSnf = combinedSummary?.avgSnf ?: 0.0,
-            combinedAvgRate = combinedSummary?.ratePerLiter,
-            combinedAmount = combinedSummary?.amount ?: LedgerValidation.ZERO
-        )
+        val cowCollections = periodColl.filter { it.milkType == MilkType.COW }
+        val buffaloCollections = periodColl.filter { it.milkType == MilkType.BUFFALO }
+        val cowDailyRows = buildDailyRowsFor(cowCollections)
+        val cowTotals = if (cowCollections.isEmpty()) null else buildTotalsFor(cowCollections)
+        val buffaloDailyRows = buildDailyRowsFor(buffaloCollections)
+        val buffaloTotals = if (buffaloCollections.isEmpty()) null else buildTotalsFor(buffaloCollections)
 
         val pendingRateCount = periodColl.count {
             it.rateStatus != RateStatus.CALCULATED || it.totalAmount == null
@@ -522,7 +497,546 @@ class ReceiptRepositoryImpl(
             periodNetPayable = periodNetPayable,
             closingOutstandingPayable = closingPayableBalance.setScale(2, RoundingMode.HALF_UP),
             remainingAdvanceBalance = fullSummary.remainingAdvanceBalance.setScale(2, RoundingMode.HALF_UP),
-            generatedAtMillis = System.currentTimeMillis()
+            generatedAtMillis = System.currentTimeMillis(),
+            cowDailyRows = cowDailyRows,
+            cowTotals = cowTotals,
+            buffaloDailyRows = buffaloDailyRows,
+            buffaloTotals = buffaloTotals
+        )
+    }
+
+    override suspend fun getOrBuildSalarySlipsForPeriod(
+        customerId: Long,
+        startDate: String,
+        endDate: String
+    ): List<CustomerSalarySlip> = withContext(Dispatchers.IO) {
+        if (!DateTimeFormatterUtil.isValidIsoDate(startDate) ||
+            !DateTimeFormatterUtil.isValidIsoDate(endDate) ||
+            startDate > endDate
+        ) {
+            return@withContext emptyList()
+        }
+        val custEntity = customerDao.getCustomerById(customerId) ?: return@withContext emptyList()
+        val slipData = getTenDayMilkSlipData(customerId, startDate, endDate) ?: return@withContext emptyList()
+        val persistedRows = salarySlipDao.getForCustomerPeriod(
+            ownerId = custEntity.ownerId,
+            dairyId = custEntity.dairyId,
+            customerId = customerId,
+            startDate = startDate,
+            endDate = endDate
+        )
+        val persistedByType = persistedRows.associateBy { it.milkType }
+
+        val advAdjustedTotal = slipData.deductionRows
+            .firstOrNull { it.kind == TenDayDeductionKind.ADVANCE }
+            ?.deducted ?: LedgerValidation.ZERO
+
+        val hasCow = slipData.cowTotals != null || persistedByType.containsKey(MilkType.COW.name)
+        val hasBuffalo = slipData.buffaloTotals != null || persistedByType.containsKey(MilkType.BUFFALO.name)
+        if (!hasCow && !hasBuffalo) return@withContext emptyList()
+
+        val cowAmount = slipData.cowTotals?.combinedAmount ?: LedgerValidation.ZERO
+        val buffaloAmount = slipData.buffaloTotals?.combinedAmount ?: LedgerValidation.ZERO
+        val totalMilkAmt = cowAmount.add(buffaloAmount)
+
+        fun splitValue(totalVal: BigDecimal, isCow: Boolean): BigDecimal {
+            if (!(hasCow && hasBuffalo)) return totalVal.setScale(2, RoundingMode.HALF_UP)
+            val cowShare = if (totalMilkAmt > BigDecimal.ZERO) {
+                totalVal.multiply(cowAmount).divide(totalMilkAmt, 2, RoundingMode.HALF_UP)
+            } else {
+                totalVal.divide(BigDecimal("2"), 2, RoundingMode.HALF_UP)
+            }
+            return if (isCow) cowShare else totalVal.subtract(cowShare).setScale(2, RoundingMode.HALF_UP)
+        }
+
+        val result = mutableListOf<CustomerSalarySlip>()
+        if (hasCow) {
+            result.add(
+                buildCustomerSalarySlip(
+                    custEntity = custEntity,
+                    slipData = slipData,
+                    milkType = MilkType.COW,
+                    typeTotals = slipData.cowTotals,
+                    persisted = persistedByType[MilkType.COW.name],
+                    openingBalance = splitValue(slipData.openingPayableBalance, true),
+                    deductions = splitValue(slipData.totalDeductions, true),
+                    advancesAdjusted = splitValue(advAdjustedTotal, true),
+                    closingDue = splitValue(slipData.closingOutstandingPayable, true)
+                )
+            )
+        }
+        if (hasBuffalo) {
+            result.add(
+                buildCustomerSalarySlip(
+                    custEntity = custEntity,
+                    slipData = slipData,
+                    milkType = MilkType.BUFFALO,
+                    typeTotals = slipData.buffaloTotals,
+                    persisted = persistedByType[MilkType.BUFFALO.name],
+                    openingBalance = splitValue(slipData.openingPayableBalance, false),
+                    deductions = splitValue(slipData.totalDeductions, false),
+                    advancesAdjusted = splitValue(advAdjustedTotal, false),
+                    closingDue = splitValue(slipData.closingOutstandingPayable, false)
+                )
+            )
+        }
+        result
+    }
+
+    override suspend fun saveEditedSalarySlip(
+        customerId: Long,
+        startDate: String,
+        endDate: String,
+        milkType: MilkType,
+        totalLiters: Double,
+        avgFat: Double,
+        avgSnf: Double,
+        ratePerLiter: BigDecimal,
+        milkAmount: BigDecimal,
+        deductions: BigDecimal,
+        advancesAdjusted: BigDecimal,
+        netPayable: BigDecimal,
+        remarks: String?
+    ): ReceiptResult<CustomerSalarySlip> = withContext(Dispatchers.IO) {
+        if (milkType != MilkType.COW && milkType != MilkType.BUFFALO) {
+            return@withContext ReceiptResult.Failure(ReceiptError.INVALID_SALARY_SLIP_DATA)
+        }
+        if (!DateTimeFormatterUtil.isValidIsoDate(startDate) ||
+            !DateTimeFormatterUtil.isValidIsoDate(endDate) ||
+            startDate > endDate
+        ) {
+            return@withContext ReceiptResult.Failure(ReceiptError.INVALID_SALARY_SLIP_DATA)
+        }
+        if (!totalLiters.isFinite() || totalLiters < 0.0 ||
+            !avgFat.isFinite() || avgFat < 0.0 ||
+            !avgSnf.isFinite() || avgSnf < 0.0 ||
+            ratePerLiter < BigDecimal.ZERO ||
+            milkAmount < BigDecimal.ZERO ||
+            deductions < BigDecimal.ZERO ||
+            advancesAdjusted < BigDecimal.ZERO
+        ) {
+            return@withContext ReceiptResult.Failure(ReceiptError.INVALID_SALARY_SLIP_DATA)
+        }
+
+        val baseline = getOrBuildSalarySlipsForPeriod(customerId, startDate, endDate)
+            .firstOrNull { it.milkType == milkType }
+
+        try {
+            val res = database.withTransaction {
+                val custEntity = customerDao.getCustomerById(customerId)
+                    ?: return@withTransaction ReceiptResult.Failure(ReceiptError.CUSTOMER_NOT_FOUND)
+                val now = System.currentTimeMillis()
+                val ownerEntity = ownerDao.getOwnerById(custEntity.ownerId) ?: ownerDao.getOwner()
+                val actorName = ownerEntity?.ownerName ?: "Dairy Owner"
+
+                val existing = salarySlipDao.getByUniqueKey(
+                    ownerId = custEntity.ownerId,
+                    dairyId = custEntity.dairyId,
+                    customerId = customerId,
+                    startDate = startDate,
+                    endDate = endDate,
+                    milkType = milkType.name
+                )
+
+                val slipNo = existing?.slipNumber
+                    ?: baseline?.slipNumber
+                    ?: buildSalarySlipNumber(custEntity.customerCode, milkType, endDate)
+                val totalEntries = baseline?.totalEntries ?: existing?.totalEntries ?: 0
+                val openingBal = baseline?.openingBalance
+                    ?: existing?.openingBalanceText?.let { CollectionMoneyCalculator.parseBigDecimalOrNull(it) }
+                    ?: LedgerValidation.ZERO
+                val baseClosingDue = baseline?.closingDue
+                    ?: existing?.closingDueText?.let { CollectionMoneyCalculator.parseBigDecimalOrNull(it) }
+                    ?: LedgerValidation.ZERO
+                val previousNet = existing?.netPayableText?.let { CollectionMoneyCalculator.parseBigDecimalOrNull(it) }
+                    ?: baseline?.netPayable
+                    ?: netPayable
+                val netDelta = netPayable.subtract(previousNet)
+                val updatedClosingDue = baseClosingDue.add(netDelta).setScale(2, RoundingMode.HALF_UP)
+
+                val normalizedRemarks = remarks?.trim()?.ifBlank { null }
+                val oldSnapshot = existing?.toSnapshotJson() ?: baseline?.toSnapshotJson()
+
+                val targetEntity = if (existing == null) {
+                    val insertedPrototype = SalarySlipEntity(
+                        ownerId = custEntity.ownerId,
+                        dairyId = custEntity.dairyId,
+                        customerId = customerId,
+                        slipNumber = slipNo,
+                        periodStartDate = startDate,
+                        periodEndDate = endDate,
+                        milkType = milkType.name,
+                        totalEntries = totalEntries,
+                        totalLiters = totalLiters,
+                        avgFat = avgFat,
+                        avgSnf = avgSnf,
+                        ratePerLiterText = ratePerLiter.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                        milkAmountText = milkAmount.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                        openingBalanceText = openingBal.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                        deductionsText = deductions.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                        advancesAdjustedText = advancesAdjusted.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                        netPayableText = netPayable.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                        closingDueText = updatedClosingDue.toPlainString(),
+                        remarks = normalizedRemarks,
+                        isManuallyEdited = true,
+                        modifiedBy = actorName,
+                        modifiedAt = now,
+                        recordVersion = 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = SyncQueueEnqueuer.newSyncUuid("SLIP"),
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                    val newId = salarySlipDao.insert(insertedPrototype)
+                    insertedPrototype.copy(salarySlipId = newId)
+                } else {
+                    val updated = existing.copy(
+                        totalEntries = totalEntries,
+                        totalLiters = totalLiters,
+                        avgFat = avgFat,
+                        avgSnf = avgSnf,
+                        ratePerLiterText = ratePerLiter.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                        milkAmountText = milkAmount.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                        openingBalanceText = openingBal.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                        deductionsText = deductions.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                        advancesAdjustedText = advancesAdjusted.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                        netPayableText = netPayable.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                        closingDueText = updatedClosingDue.toPlainString(),
+                        remarks = normalizedRemarks,
+                        isManuallyEdited = true,
+                        modifiedBy = actorName,
+                        modifiedAt = now,
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = existing.syncUuid.ifBlank { SyncQueueEnqueuer.newSyncUuid("SLIP") },
+                        updatedAt = now
+                    )
+                    salarySlipDao.update(updated)
+                    updated
+                }
+
+                val newSnapshot = targetEntity.toSnapshotJson()
+                val diffText = "Salary Slip $slipNo (${milkType.name}): Liters=${String.format(Locale.US, "%.2f", totalLiters)}, " +
+                    "Net=₹${targetEntity.netPayableText}"
+
+                SyncQueueEnqueuer.enqueueSalarySlip(
+                    database = database,
+                    entity = targetEntity,
+                    operationType = if (existing == null) "CREATE" else "UPDATE",
+                    now = now
+                )
+                val auditEntry = AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.RECEIPT,
+                    action = AuditActionType.RECEIPT_GENERATED,
+                    recordId = "SLIP_${targetEntity.salarySlipId}",
+                    recordTitle = "$slipNo (${milkType.name})",
+                    previousValue = oldSnapshot,
+                    newValue = newSnapshot,
+                    diffSummary = diffText,
+                    reasonOrRemark = normalizedRemarks ?: "Manual salary slip adjustment",
+                    customerId = customerId,
+                    customerCodeSnapshot = custEntity.customerCode,
+                    performedByOverride = actorName,
+                    createdAtMillis = now
+                )
+                SyncQueueEnqueuer.enqueueAuditHistory(database, auditEntry, now)
+
+                auditDao.insert(
+                    LedgerAuditEntity(
+                        customerId = customerId,
+                        transactionId = null,
+                        advanceId = null,
+                        action = "SALARY_SLIP_EDITED",
+                        actorName = actorName,
+                        oldValue = oldSnapshot,
+                        newValue = newSnapshot,
+                        remarks = normalizedRemarks ?: diffText,
+                        createdAt = now
+                    )
+                )
+                activityDao.insertActivity(
+                    ApplicationActivityEntity(
+                        action = "SALARY_SLIP_EDITED",
+                        description = diffText,
+                        createdAt = now,
+                        customerId = customerId,
+                        previousValue = oldSnapshot,
+                        newValue = newSnapshot
+                    )
+                )
+
+                ReceiptResult.Success(targetEntity.toDomain(custEntity.customerCode, custEntity.customerName))
+            }
+            if (res is ReceiptResult.Success) {
+                SyncScheduler.enqueueImmediateSync(appContext)
+            }
+            res
+        } catch (_: Throwable) {
+            ReceiptResult.Failure(ReceiptError.DATABASE_ERROR)
+        }
+    }
+
+    override suspend fun generateSalarySlipReceipt(
+        customerId: Long,
+        startDate: String,
+        endDate: String,
+        milkType: MilkType,
+        language: AppLanguage
+    ): ReceiptResult<ReceiptRecord> = withContext(Dispatchers.IO) {
+        if (milkType != MilkType.COW && milkType != MilkType.BUFFALO) {
+            return@withContext ReceiptResult.Failure(ReceiptError.INVALID_SALARY_SLIP_DATA)
+        }
+        val salarySlip = getOrBuildSalarySlipsForPeriod(customerId, startDate, endDate)
+            .firstOrNull { it.milkType == milkType }
+            ?: return@withContext ReceiptResult.Failure(ReceiptError.COLLECTION_NOT_FOUND)
+        val custEntity = customerDao.getCustomerById(customerId)
+            ?: return@withContext ReceiptResult.Failure(ReceiptError.CUSTOMER_NOT_FOUND)
+        val customer = custEntity.toLedgerCustomerDomain()
+
+        try {
+            val result = database.withTransaction {
+                val now = System.currentTimeMillis()
+                val dairyProfile = dairyProfileDao.getDairyProfile()?.toDomain()
+                val receiptNumber = allocateNextReceiptNumberLocked(ReceiptType.CUSTOMER_LEDGER_STATEMENT, now)
+                val fileName = PdfGenerator.buildSafeFileName(
+                    prefix = "SalarySlip_${milkType.name}",
+                    customerCode = customer.customerCode,
+                    dateToken = "${startDate}_${endDate}_${receiptNumber}"
+                )
+                val targetFile = PdfGenerator.resolveReceiptFile(appContext, fileName)
+
+                val generated = pdfGenerator.generateCustomerSalarySlipPdf(
+                    file = targetFile,
+                    receiptNumber = receiptNumber,
+                    dairyProfile = dairyProfile,
+                    customer = customer,
+                    salarySlip = salarySlip,
+                    language = language
+                )
+                if (!generated || !targetFile.exists() || targetFile.length() <= 0L) {
+                    runCatching { targetFile.delete() }
+                    return@withTransaction ReceiptResult.Failure(ReceiptError.PDF_GENERATION_FAILED)
+                }
+
+                persistReceiptNumberSequenceLocked(ReceiptType.CUSTOMER_LEDGER_STATEMENT, receiptNumber, now)
+                val newEntity = ReceiptEntity(
+                    receiptNumber = receiptNumber,
+                    receiptType = ReceiptType.CUSTOMER_LEDGER_STATEMENT.name,
+                    customerId = customer.customerId,
+                    sourceTransactionId = salarySlip.salarySlipId.takeIf { it > 0L },
+                    periodStartDate = startDate,
+                    periodEndDate = endDate,
+                    amountText = salarySlip.netPayable.toPlainString(),
+                    rateStatusSnapshot = RateStatus.CALCULATED.name,
+                    generatedAt = now,
+                    fileName = fileName,
+                    fileUri = targetFile.absolutePath,
+                    status = ReceiptStatus.GENERATED.name,
+                    recordVersion = 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = SyncQueueEnqueuer.newSyncUuid("RCPT")
+                )
+                val id = receiptDao.insert(newEntity)
+                val savedEntity = newEntity.copy(receiptId = id)
+                SyncQueueEnqueuer.enqueueReceipt(database, savedEntity, "CREATE", now)
+
+                logAuditLocked(
+                    customerId = customer.customerId,
+                    customerCode = customer.customerCode,
+                    receiptId = savedEntity.receiptId,
+                    receiptNumber = receiptNumber,
+                    action = "PDF_GENERATED",
+                    oldValue = null,
+                    newValue = "$receiptNumber (${milkType.name} Salary Slip $startDate..$endDate) -> $fileName",
+                    remarks = "Net Payable ₹${salarySlip.netPayable.toPlainString()}",
+                    now = now
+                )
+                ReceiptResult.Success(
+                    savedEntity.toDomain(customer.customerCode, customer.customerName, customer.mobileNumber)
+                )
+            }
+            if (result is ReceiptResult.Success) {
+                SyncScheduler.enqueueImmediateSync(appContext)
+            }
+            result
+        } catch (_: Throwable) {
+            ReceiptResult.Failure(ReceiptError.DATABASE_ERROR)
+        }
+    }
+
+    private fun buildSalarySlipNumber(customerCode: String, milkType: MilkType, endDate: String): String {
+        val typeTag = if (milkType == MilkType.COW) "C" else "B"
+        val dateTag = endDate.replace("-", "").takeLast(4)
+        return "SLIP-$customerCode-$typeTag-$dateTag"
+    }
+
+    private fun buildCustomerSalarySlip(
+        custEntity: com.omkar.dairy.data.entity.CustomerEntity,
+        slipData: TenDayMilkSlipData,
+        milkType: MilkType,
+        typeTotals: TenDayTotals?,
+        persisted: SalarySlipEntity?,
+        openingBalance: BigDecimal,
+        deductions: BigDecimal,
+        advancesAdjusted: BigDecimal,
+        closingDue: BigDecimal
+    ): CustomerSalarySlip {
+        if (persisted != null) {
+            return persisted.toDomain(custEntity.customerCode, custEntity.customerName)
+        }
+        val liters = typeTotals?.combinedLiters ?: 0.0
+        val avgFat = typeTotals?.combinedAvgFat ?: 0.0
+        val avgSnf = typeTotals?.combinedAvgSnf ?: 0.0
+        val rate = typeTotals?.combinedAvgRate ?: LedgerValidation.ZERO
+        val milkAmount = typeTotals?.combinedAmount ?: LedgerValidation.ZERO
+        val netPayable = milkAmount.subtract(deductions).setScale(2, RoundingMode.HALF_UP)
+        return CustomerSalarySlip(
+            salarySlipId = 0L,
+            ownerId = custEntity.ownerId,
+            dairyId = custEntity.dairyId,
+            customerId = custEntity.customerId,
+            customerCode = custEntity.customerCode,
+            customerName = custEntity.customerName,
+            slipNumber = buildSalarySlipNumber(custEntity.customerCode, milkType, slipData.endDate),
+            milkType = milkType,
+            periodStartDate = slipData.startDate,
+            periodEndDate = slipData.endDate,
+            totalEntries = typeTotals?.entriesCount ?: 0,
+            totalLiters = liters,
+            avgFat = avgFat,
+            avgSnf = avgSnf,
+            ratePerLiter = rate.setScale(2, RoundingMode.HALF_UP),
+            milkAmount = milkAmount.setScale(2, RoundingMode.HALF_UP),
+            openingBalance = openingBalance.setScale(2, RoundingMode.HALF_UP),
+            deductions = deductions.setScale(2, RoundingMode.HALF_UP),
+            advancesAdjusted = advancesAdjusted.setScale(2, RoundingMode.HALF_UP),
+            netPayable = netPayable,
+            closingDue = closingDue.setScale(2, RoundingMode.HALF_UP),
+            remarks = null,
+            isManuallyEdited = false,
+            modifiedBy = null,
+            modifiedAt = null,
+            recordVersion = 1,
+            syncStatus = SyncRecordStatus.PENDING.name,
+            createdAt = slipData.generatedAtMillis,
+            updatedAt = slipData.generatedAtMillis
+        )
+    }
+
+    private fun SalarySlipEntity.toDomain(customerCode: String, customerName: String): CustomerSalarySlip {
+        return CustomerSalarySlip(
+            salarySlipId = salarySlipId,
+            ownerId = ownerId,
+            dairyId = dairyId,
+            customerId = customerId,
+            customerCode = customerCode,
+            customerName = customerName,
+            slipNumber = slipNumber,
+            milkType = MilkType.fromCode(milkType),
+            periodStartDate = periodStartDate,
+            periodEndDate = periodEndDate,
+            totalEntries = totalEntries,
+            totalLiters = totalLiters,
+            avgFat = avgFat,
+            avgSnf = avgSnf,
+            ratePerLiter = CollectionMoneyCalculator.parseBigDecimalOrNull(ratePerLiterText) ?: LedgerValidation.ZERO,
+            milkAmount = CollectionMoneyCalculator.parseBigDecimalOrNull(milkAmountText) ?: LedgerValidation.ZERO,
+            openingBalance = CollectionMoneyCalculator.parseBigDecimalOrNull(openingBalanceText) ?: LedgerValidation.ZERO,
+            deductions = CollectionMoneyCalculator.parseBigDecimalOrNull(deductionsText) ?: LedgerValidation.ZERO,
+            advancesAdjusted = CollectionMoneyCalculator.parseBigDecimalOrNull(advancesAdjustedText) ?: LedgerValidation.ZERO,
+            netPayable = CollectionMoneyCalculator.parseBigDecimalOrNull(netPayableText) ?: LedgerValidation.ZERO,
+            closingDue = CollectionMoneyCalculator.parseBigDecimalOrNull(closingDueText) ?: LedgerValidation.ZERO,
+            remarks = remarks,
+            isManuallyEdited = isManuallyEdited,
+            modifiedBy = modifiedBy,
+            modifiedAt = modifiedAt,
+            recordVersion = recordVersion,
+            syncStatus = syncStatus,
+            createdAt = createdAt,
+            updatedAt = updatedAt
+        )
+    }
+
+    private fun SalarySlipEntity.toSnapshotJson(): String = JSONObject().apply {
+        put("slipNumber", slipNumber)
+        put("milkType", milkType)
+        put("periodStartDate", periodStartDate)
+        put("periodEndDate", periodEndDate)
+        put("totalLiters", totalLiters)
+        put("avgFat", avgFat)
+        put("avgSnf", avgSnf)
+        put("ratePerLiter", ratePerLiterText)
+        put("milkAmount", milkAmountText)
+        put("deductions", deductionsText)
+        put("advancesAdjusted", advancesAdjustedText)
+        put("netPayable", netPayableText)
+        put("closingDue", closingDueText)
+        put("remarks", remarks ?: "")
+    }.toString()
+
+    private fun CustomerSalarySlip.toSnapshotJson(): String = JSONObject().apply {
+        put("slipNumber", slipNumber)
+        put("milkType", milkType.name)
+        put("periodStartDate", periodStartDate)
+        put("periodEndDate", periodEndDate)
+        put("totalLiters", totalLiters)
+        put("avgFat", avgFat)
+        put("avgSnf", avgSnf)
+        put("ratePerLiter", ratePerLiter.toPlainString())
+        put("milkAmount", milkAmount.toPlainString())
+        put("deductions", deductions.toPlainString())
+        put("advancesAdjusted", advancesAdjusted.toPlainString())
+        put("netPayable", netPayable.toPlainString())
+        put("closingDue", closingDue.toPlainString())
+        put("remarks", remarks ?: "")
+    }.toString()
+
+    private fun buildDailyRowsFor(
+        entries: List<com.omkar.dairy.domain.model.MilkCollection>
+    ): List<TenDayDailyMilkRow> {
+        val groupedByDateAndType = entries.groupBy { it.collectionDate to it.milkType }
+        return groupedByDateAndType.entries.map { (key, list) ->
+            val (dateIso, mType) = key
+            val dayLabel = dateIso.substringAfterLast("-", dateIso).trimStart('0').ifEmpty { "0" }
+            val morningList = list.filter { it.session == CollectionSession.MORNING }
+            val eveningList = list.filter { it.session == CollectionSession.EVENING }
+            TenDayDailyMilkRow(
+                dateIso = dateIso,
+                dayLabel = dayLabel,
+                milkType = mType,
+                morning = summarizeSessionMetrics(morningList),
+                evening = summarizeSessionMetrics(eveningList)
+            )
+        }
+    }
+
+    private fun buildTotalsFor(
+        entries: List<com.omkar.dairy.domain.model.MilkCollection>
+    ): TenDayTotals {
+        val morningAll = entries.filter { it.session == CollectionSession.MORNING }
+        val eveningAll = entries.filter { it.session == CollectionSession.EVENING }
+        val morningSummary = summarizeSessionMetrics(morningAll)
+        val eveningSummary = summarizeSessionMetrics(eveningAll)
+        val combinedSummary = summarizeSessionMetrics(entries)
+
+        return TenDayTotals(
+            morningLiters = morningSummary?.liters ?: 0.0,
+            morningAvgFat = morningSummary?.avgFat ?: 0.0,
+            morningAvgSnf = morningSummary?.avgSnf ?: 0.0,
+            morningAvgRate = morningSummary?.ratePerLiter,
+            morningAmount = morningSummary?.amount ?: LedgerValidation.ZERO,
+            eveningLiters = eveningSummary?.liters ?: 0.0,
+            eveningAvgFat = eveningSummary?.avgFat ?: 0.0,
+            eveningAvgSnf = eveningSummary?.avgSnf ?: 0.0,
+            eveningAvgRate = eveningSummary?.ratePerLiter,
+            eveningAmount = eveningSummary?.amount ?: LedgerValidation.ZERO,
+            combinedLiters = combinedSummary?.liters ?: 0.0,
+            combinedAvgFat = combinedSummary?.avgFat ?: 0.0,
+            combinedAvgSnf = combinedSummary?.avgSnf ?: 0.0,
+            combinedAvgRate = combinedSummary?.ratePerLiter,
+            combinedAmount = combinedSummary?.amount ?: LedgerValidation.ZERO,
+            entriesCount = entries.size
         )
     }
 
@@ -1410,6 +1924,70 @@ class ReceiptRepositoryImpl(
         existing: ReceiptEntity,
         language: AppLanguage
     ): ReceiptResult<ReceiptRecord> {
+        if (existing.fileName.startsWith("SalarySlip_") &&
+            existing.periodStartDate != null &&
+            existing.periodEndDate != null
+        ) {
+            val milkType = if (existing.fileName.contains("BUFFALO")) MilkType.BUFFALO else MilkType.COW
+            val slip = getOrBuildSalarySlipsForPeriod(
+                existing.customerId,
+                existing.periodStartDate,
+                existing.periodEndDate
+            ).firstOrNull { it.milkType == milkType }
+                ?: return ReceiptResult.Failure(ReceiptError.COLLECTION_NOT_FOUND)
+            val customer = customerDao.getCustomerById(existing.customerId)?.toLedgerCustomerDomain()
+                ?: return ReceiptResult.Failure(ReceiptError.CUSTOMER_NOT_FOUND)
+            return try {
+                val result = database.withTransaction {
+                    val now = System.currentTimeMillis()
+                    val dairyProfile = dairyProfileDao.getDairyProfile()?.toDomain()
+                    val targetFile = PdfGenerator.resolveReceiptFile(appContext, existing.fileName)
+                    val generated = pdfGenerator.generateCustomerSalarySlipPdf(
+                        file = targetFile,
+                        receiptNumber = existing.receiptNumber,
+                        dairyProfile = dairyProfile,
+                        customer = customer,
+                        salarySlip = slip,
+                        language = language
+                    )
+                    if (!generated || !targetFile.exists() || targetFile.length() <= 0L) {
+                        return@withTransaction ReceiptResult.Failure(ReceiptError.PDF_GENERATION_FAILED)
+                    }
+                    val updated = existing.copy(
+                        amountText = slip.netPayable.toPlainString(),
+                        rateStatusSnapshot = RateStatus.CALCULATED.name,
+                        generatedAt = now,
+                        fileUri = targetFile.absolutePath,
+                        status = ReceiptStatus.REGENERATED.name,
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = existing.syncUuid.ifBlank { "RCPT_${existing.receiptId}" }
+                    )
+                    receiptDao.update(updated)
+                    SyncQueueEnqueuer.enqueueReceipt(database, updated, "UPDATE", now)
+                    logAuditLocked(
+                        customerId = customer.customerId,
+                        customerCode = customer.customerCode,
+                        receiptId = updated.receiptId,
+                        receiptNumber = updated.receiptNumber,
+                        action = "RECEIPT_REGENERATED",
+                        oldValue = existing.fileName,
+                        newValue = "${updated.receiptNumber} -> ${updated.fileName}",
+                        remarks = "Net Payable ₹${slip.netPayable.toPlainString()}",
+                        now = now
+                    )
+                    ReceiptResult.Success(
+                        updated.toDomain(customer.customerCode, customer.customerName, customer.mobileNumber)
+                    )
+                }
+                if (result is ReceiptResult.Success) {
+                    SyncScheduler.enqueueImmediateSync(appContext)
+                }
+                result
+            } catch (_: Throwable) {
+                ReceiptResult.Failure(ReceiptError.DATABASE_ERROR)
+            }
+        }
         if (existing.fileName.startsWith("TenDaySlip_") &&
             existing.periodStartDate != null &&
             existing.periodEndDate != null

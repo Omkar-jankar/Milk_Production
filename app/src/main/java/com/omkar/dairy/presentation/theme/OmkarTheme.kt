@@ -41,6 +41,8 @@ object OmkarColors {
     val WarningBg = Color(0xFFFEF3C7)
     val ErrorRed = Color(0xFFB91C1C)
     val ErrorBg = Color(0xFFFEE2E2)
+    val VariationNormalBlack = Color(0xFF111827)
+    val VariationNormalBg = Color(0xFFF3F4F6)
 }
 
 private val LightColors = lightColorScheme(

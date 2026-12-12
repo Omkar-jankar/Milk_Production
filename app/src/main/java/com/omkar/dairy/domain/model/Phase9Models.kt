@@ -77,7 +77,8 @@ enum class AuditActionType {
     SESSION_REVOKED,
     ALL_OTHER_SESSIONS_REVOKED,
     SUSPICIOUS_LOGIN_DETECTED,
-    UNAUTHORIZED_ACCESS_BLOCKED;
+    UNAUTHORIZED_ACCESS_BLOCKED,
+    AUTO_LOCK_TRIGGERED;
 
     companion object {
         fun fromCode(code: String?): AuditActionType {
@@ -224,7 +225,8 @@ enum class SyncEntityType {
     FEED_PAYMENT,
     DAIRY_EXPENSE,
     DAIRY_INCOME,
-    SECURITY_EVENT;
+    SECURITY_EVENT,
+    SALARY_SLIP;
 
     companion object {
         fun fromCode(code: String?): SyncEntityType {

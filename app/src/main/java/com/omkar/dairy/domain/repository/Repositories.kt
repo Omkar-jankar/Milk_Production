@@ -11,14 +11,17 @@ import com.omkar.dairy.domain.model.DomainResult
 import com.omkar.dairy.domain.model.OwnerAccount
 import com.omkar.dairy.domain.model.RegistrationSuccessPayload
 import com.omkar.dairy.domain.model.ThemeMode
+import com.omkar.dairy.domain.model.UnifiedLoginOutcome
 import kotlinx.coroutines.flow.Flow
 
 interface OwnerRepository {
     fun observeOwner(): Flow<OwnerAccount?>
+    fun observeIsAdminInitialized(): Flow<Boolean>
     suspend fun hasRegisteredOwner(): Boolean
     suspend fun evaluateStartupRoute(): AuthSessionDecision
 
     suspend fun login(mobileNumber: String, password: String): DomainResult<OwnerAccount>
+    suspend fun loginUnified(userId: String, password: String): DomainResult<UnifiedLoginOutcome>
     suspend fun logout(lockedByInactivity: Boolean = false)
     suspend fun recordUserActivity()
     suspend fun isSessionTimedOut(): Boolean
@@ -83,7 +86,13 @@ interface SettingsRepository {
         minFatLimit: Double?,
         maxFatLimit: Double?,
         minSnfLimit: Double?,
-        maxSnfLimit: Double?
+        maxSnfLimit: Double?,
+        variationAlertsEnabled: Boolean = true,
+        variationLookbackCount: Int = 10,
+        variationMinSamples: Int = 3,
+        qtyVariationPercent: Double = 25.0,
+        fatVariationTolerance: Double = 0.5,
+        snfVariationTolerance: Double = 0.5
     )
     suspend fun markLocalDatabaseRefreshed()
 }

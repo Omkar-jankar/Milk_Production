@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 private fun AuthSessionEntity.toDomain() = SecuritySessionItem(
@@ -134,7 +135,7 @@ class SecurityRepositoryImpl(
                 sessionsFlow,
                 devicesFlow,
                 securityDao.observeActiveLockouts(System.currentTimeMillis()),
-                auditHistoryDao.observeAll(limit * 2),
+                auditHistoryDao.observeAllAudits(limit * 2),
                 backupPreferences.settingsFlow
             ) { sessions, devices, lockouts, allAudits, backupSettings ->
                 val dayAgo = System.currentTimeMillis() - 24L * 60L * 60L * 1000L

@@ -341,6 +341,16 @@ class ReportViewModel(
         _csvExportState.value = ReportCsvUiState()
     }
 
+    fun applyFilterAndExportPdf(
+        category: ReportCategory,
+        filter: ReportDateFilterState,
+        onReady: () -> Unit
+    ) {
+        _filterState.value = filter
+        _dailyPresetState.value = filter.preset to (filter.startDate to filter.endDate)
+        exportReportPdf(category, onReady)
+    }
+
     fun exportReportPdf(category: ReportCategory, onReady: () -> Unit) {
         val lang = activeLanguage.value
         val filter = _filterState.value

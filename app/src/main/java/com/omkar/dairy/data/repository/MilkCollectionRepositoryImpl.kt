@@ -168,6 +168,23 @@ class MilkCollectionRepositoryImpl(
             collectionDao.getById(collectionId)?.toDomain()
         }
 
+    override suspend fun getRecentValidCollectionsForVariation(
+        customerId: Long,
+        milkType: MilkType,
+        excludeCollectionId: Long,
+        limit: Int
+    ): List<MilkCollection> = withContext(Dispatchers.IO) {
+        if (customerId <= 0L || (milkType != MilkType.COW && milkType != MilkType.BUFFALO)) {
+            return@withContext emptyList()
+        }
+        collectionDao.getRecentValidCollectionsForCustomerAndMilkType(
+            customerId = customerId,
+            milkType = milkType.name,
+            excludeCollectionId = excludeCollectionId,
+            limit = limit.coerceIn(1, 100)
+        ).map { it.toDomain() }
+    }
+
     override suspend fun previewRate(
         collectionDate: String,
         session: CollectionSession,
@@ -639,6 +656,114 @@ class MilkCollectionRepositoryImpl(
                     previousValue = snapJson,
                     newValue = "IN_RECYCLE_BIN",
                     diffSummary = "isDeleted: false -> true",
+                    reasonOrRemark = cleanReason,
+                    customerId = existing.customerId,
+                    customerCodeSnapshot = existing.customerCodeSnapshot,
+                    performedByOverride = actor,
+                    createdAtMillis = now
+                )
+                SyncQueueEnqueuer.enqueueMilkCollection(database, updated, "SOFT_DELETE", now)
+                SyncQueueEnqueuer.enqueueRecycleBin(database, savedRec, "CREATE", now)
+                SyncQueueEnqueuer.enqueueAuditHistory(database, audit, now)
+                CollectionResult.Success(Unit)
+            }
+            if (result is CollectionResult.Success) {
+                SyncScheduler.enqueueImmediateSync(context)
+            }
+            result
+        } catch (e: Exception) {
+            CollectionResult.Failure(CollectionError.DATABASE_ERROR)
+        }
+    }
+
+    override suspend fun softDeleteCollection(
+        collectionId: Long,
+        reason: String
+    ): CollectionResult<Unit> = withContext(Dispatchers.IO) {
+        val cleanReason = reason.trim().ifEmpty { "Deleted by owner" }
+        try {
+            val result = database.withTransaction {
+                val existing = collectionDao.getById(collectionId)
+                    ?: return@withTransaction CollectionResult.Failure(CollectionError.RECORD_NOT_FOUND)
+                if (existing.isDeleted) {
+                    return@withTransaction CollectionResult.Failure(CollectionError.RECORD_NOT_FOUND)
+                }
+                if (existing.isReversed) {
+                    return@withTransaction CollectionResult.Failure(CollectionError.ALREADY_REVERSED)
+                }
+
+                val now = System.currentTimeMillis()
+                val actor = AuditRecorder.resolveActorName(database)
+                val snapJson = collectionSnapshotJson(existing)
+                val updated = existing.copy(
+                    isDeleted = true,
+                    deletedAt = now,
+                    deletedBy = actor,
+                    deletionReason = cleanReason,
+                    modifiedAt = now,
+                    recordVersion = existing.recordVersion + 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = existing.syncUuid.ifBlank { "COL_${existing.collectionId}" }
+                )
+                collectionDao.update(updated)
+                // If CALCULATED, cleanly void active MILK_EARNING ledger tx without deleting history.
+                MilkCollectionLedgerSync.syncInTransaction(
+                    database = database,
+                    collection = updated,
+                    actorName = actor,
+                    now = now
+                )
+                markLocalUpdateLocked(now)
+
+                val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
+                val timeStr = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(now))
+                val amountSubtitle = if (existing.rateStatus == RateStatus.CALCULATED.name && !existing.totalAmount.isNullOrBlank()) {
+                    "CALCULATED • ₹${existing.totalAmount}"
+                } else {
+                    existing.rateStatus
+                }
+                val displayDate = DateTimeFormatterUtil.formatIndianDate(existing.collectionDate)
+                val recycleEntity = RecycleBinEntity(
+                    recycleUuid = SyncQueueEnqueuer.newSyncUuid("REC"),
+                    category = RecycleBinCategory.MILK_COLLECTION.name,
+                    entityTable = "milk_collections",
+                    originalRecordId = collectionId,
+                    recordCodeOrKey = "COL-${existing.collectionId}",
+                    displayTitle = "${existing.customerNameSnapshot} • ${formatQty(existing.liters)} L (${existing.milkType})",
+                    displaySubtitle = "$displayDate • ${existing.session} • $amountSubtitle",
+                    snapshotJson = snapJson,
+                    deletedAt = now,
+                    deletedDate = dateStr,
+                    deletedTime = timeStr,
+                    deletedBy = actor,
+                    deletionReason = cleanReason,
+                    status = RecycleBinStatus.IN_BIN.name,
+                    syncStatus = SyncRecordStatus.PENDING.name
+                )
+                val recId = recycleBinDao.insert(recycleEntity)
+                val savedRec = recycleEntity.copy(recycleId = recId)
+
+                activityDao.insertActivity(
+                    ApplicationActivityEntity(
+                        action = "COLLECTION_DELETED",
+                        description = "Milk entry moved to Recycle Bin: ${existing.customerCodeSnapshot} • ${formatQty(existing.liters)} L (${existing.milkType})",
+                        createdAt = now,
+                        customerId = existing.customerId,
+                        collectionId = collectionId,
+                        previousValue = formatAuditSnapshot(existing),
+                        newValue = "Moved to Recycle Bin ($cleanReason)"
+                    )
+                )
+
+                val audit = AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.MILK_COLLECTION,
+                    action = AuditActionType.MILK_COLLECTION_DELETED,
+                    recordId = collectionId.toString(),
+                    recordTitle = "${existing.customerCodeSnapshot} • ${existing.collectionDate}",
+                    previousValue = snapJson,
+                    newValue = "IN_RECYCLE_BIN",
+                    diffSummary = "isDeleted: false -> true (${existing.rateStatus})",
                     reasonOrRemark = cleanReason,
                     customerId = existing.customerId,
                     customerCodeSnapshot = existing.customerCodeSnapshot,

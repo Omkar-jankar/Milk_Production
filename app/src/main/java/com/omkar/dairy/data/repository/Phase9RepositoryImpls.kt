@@ -242,11 +242,14 @@ class RecycleBinRepositoryImpl(
                         "milk_collections" -> {
                             val existing = collectionDao.getById(binItem.originalRecordId)
                                 ?: return@withTransaction RecycleBinResult.Failure(RecycleBinError.ITEM_NOT_FOUND)
-                            if (existing.rateStatus != RateStatus.PENDING.name || existing.isReversed) {
+                            if (existing.isReversed) {
                                 return@withTransaction RecycleBinResult.Failure(
                                     RecycleBinError.FINANCIAL_RECORD_PROTECTED,
-                                    "Confirmed or reversed collection cannot be restored as deleted item"
+                                    "Reversed collection cannot be restored as deleted item"
                                 )
+                            }
+                            if (!existing.isDeleted) {
+                                return@withTransaction RecycleBinResult.Failure(RecycleBinError.ALREADY_RESTORED_OR_REMOVED)
                             }
                             val parentCustomer = customerDao.getCustomerById(existing.customerId)
                             if (parentCustomer == null || parentCustomer.isDeleted) {
@@ -279,6 +282,12 @@ class RecycleBinRepositoryImpl(
                                 modifiedAt = now
                             )
                             collectionDao.update(restored)
+                            MilkCollectionLedgerSync.syncInTransaction(
+                                database = database,
+                                collection = restored,
+                                actorName = actor,
+                                now = now
+                            )
                             SyncQueueEnqueuer.enqueueMilkCollection(database, restored, "RESTORE", now)
                         }
 

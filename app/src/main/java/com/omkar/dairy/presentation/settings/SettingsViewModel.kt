@@ -46,6 +46,12 @@ data class CollectionRulesDialogState(
     val maxFatText: String = "",
     val minSnfText: String = "",
     val maxSnfText: String = "",
+    val variationAlertsEnabled: Boolean = true,
+    val variationLookbackText: String = "10",
+    val variationMinSamplesText: String = "3",
+    val qtyVariationPercentText: String = "20",
+    val fatVariationToleranceText: String = "0.5",
+    val snfVariationToleranceText: String = "0.5",
     @StringRes val errorRes: Int? = null,
     val isSaving: Boolean = false
 )
@@ -105,13 +111,23 @@ class SettingsViewModel(
                         minFatText = currentSettings.minFatLimit?.toString() ?: "",
                         maxFatText = currentSettings.maxFatLimit?.toString() ?: "",
                         minSnfText = currentSettings.minSnfLimit?.toString() ?: "",
-                        maxSnfText = currentSettings.maxSnfLimit?.toString() ?: ""
+                        maxSnfText = currentSettings.maxSnfLimit?.toString() ?: "",
+                        variationAlertsEnabled = currentSettings.variationAlertsEnabled,
+                        variationLookbackText = currentSettings.variationLookbackCount.toString(),
+                        variationMinSamplesText = currentSettings.variationMinSamples.toString(),
+                        qtyVariationPercentText = formatCleanSettingDecimal(currentSettings.qtyVariationPercent),
+                        fatVariationToleranceText = formatCleanSettingDecimal(currentSettings.fatVariationTolerance),
+                        snfVariationToleranceText = formatCleanSettingDecimal(currentSettings.snfVariationTolerance)
                     )
                 } else {
                     it.collectionRules
                 }
             )
         }
+    }
+
+    private fun formatCleanSettingDecimal(value: Double): String {
+        return if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
     }
 
     fun onAllowFutureDatesChange(enabled: Boolean) = _controls.update {
@@ -132,6 +148,30 @@ class SettingsViewModel(
 
     fun onMaxSnfLimitChange(v: String) = _controls.update {
         it.copy(collectionRules = it.collectionRules.copy(maxSnfText = v, errorRes = null))
+    }
+
+    fun onVariationAlertsEnabledChange(enabled: Boolean) = _controls.update {
+        it.copy(collectionRules = it.collectionRules.copy(variationAlertsEnabled = enabled, errorRes = null))
+    }
+
+    fun onVariationLookbackChange(v: String) = _controls.update {
+        it.copy(collectionRules = it.collectionRules.copy(variationLookbackText = v.filter { ch -> ch.isDigit() }, errorRes = null))
+    }
+
+    fun onVariationMinSamplesChange(v: String) = _controls.update {
+        it.copy(collectionRules = it.collectionRules.copy(variationMinSamplesText = v.filter { ch -> ch.isDigit() }, errorRes = null))
+    }
+
+    fun onQtyVariationPercentChange(v: String) = _controls.update {
+        it.copy(collectionRules = it.collectionRules.copy(qtyVariationPercentText = v, errorRes = null))
+    }
+
+    fun onFatVariationToleranceChange(v: String) = _controls.update {
+        it.copy(collectionRules = it.collectionRules.copy(fatVariationToleranceText = v, errorRes = null))
+    }
+
+    fun onSnfVariationToleranceChange(v: String) = _controls.update {
+        it.copy(collectionRules = it.collectionRules.copy(snfVariationToleranceText = v, errorRes = null))
     }
 
     fun saveCollectionRules() {
@@ -156,6 +196,24 @@ class SettingsViewModel(
             return
         }
 
+        val lookback = rules.variationLookbackText.toIntOrNull()
+        val minSamples = rules.variationMinSamplesText.toIntOrNull()
+        val qtyPct = rules.qtyVariationPercentText.trim().replace(',', '.').toDoubleOrNull()
+        val fatTol = rules.fatVariationToleranceText.trim().replace(',', '.').toDoubleOrNull()
+        val snfTol = rules.snfVariationToleranceText.trim().replace(',', '.').toDoubleOrNull()
+
+        if (lookback == null || lookback !in 1..60 ||
+            minSamples == null || minSamples !in 1..lookback ||
+            qtyPct == null || !qtyPct.isFinite() || qtyPct < 1.0 || qtyPct > 500.0 ||
+            fatTol == null || !fatTol.isFinite() || fatTol < 0.05 || fatTol > 10.0 ||
+            snfTol == null || !snfTol.isFinite() || snfTol < 0.05 || snfTol > 10.0
+        ) {
+            _controls.update {
+                it.copy(collectionRules = rules.copy(errorRes = R.string.err_variation_settings_invalid))
+            }
+            return
+        }
+
         viewModelScope.launch {
             _controls.update { it.copy(collectionRules = rules.copy(isSaving = true, errorRes = null)) }
             settingsRepository.updateCollectionRules(
@@ -163,7 +221,13 @@ class SettingsViewModel(
                 minFatLimit = minFat,
                 maxFatLimit = maxFat,
                 minSnfLimit = minSnf,
-                maxSnfLimit = maxSnf
+                maxSnfLimit = maxSnf,
+                variationAlertsEnabled = rules.variationAlertsEnabled,
+                variationLookbackCount = lookback,
+                variationMinSamples = minSamples,
+                qtyVariationPercent = qtyPct,
+                fatVariationTolerance = fatTol,
+                snfVariationTolerance = snfTol
             )
             _controls.update {
                 it.copy(

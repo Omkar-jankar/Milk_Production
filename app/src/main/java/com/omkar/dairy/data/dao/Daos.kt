@@ -40,6 +40,15 @@ interface OwnerDao {
     @Query("SELECT * FROM owners WHERE mobileNumber = :mobileNumber LIMIT 1")
     suspend fun getOwnerByMobile(mobileNumber: String): OwnerEntity?
 
+    @Query(
+        """
+        SELECT * FROM owners
+        WHERE mobileNumber = :normalizedMobile OR ownerCode = :codeIdentifier COLLATE NOCASE
+        LIMIT 1
+        """
+    )
+    suspend fun findByIdentifier(normalizedMobile: String, codeIdentifier: String): OwnerEntity?
+
     @Query("SELECT * FROM owners WHERE mobileNumber = :mobileNumber AND ownerId != :excludeOwnerId LIMIT 1")
     suspend fun getOwnerByMobileExcludingId(mobileNumber: String, excludeOwnerId: Long): OwnerEntity?
 

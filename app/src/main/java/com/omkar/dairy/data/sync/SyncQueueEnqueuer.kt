@@ -13,6 +13,7 @@ import com.omkar.dairy.data.entity.RateChartEntity
 import com.omkar.dairy.data.entity.RateEntryEntity
 import com.omkar.dairy.data.entity.ReceiptEntity
 import com.omkar.dairy.data.entity.RecycleBinEntity
+import com.omkar.dairy.data.entity.SalarySlipEntity
 import com.omkar.dairy.data.entity.SyncQueueEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.domain.model.SyncEntityType
@@ -474,6 +475,12 @@ object SyncQueueEnqueuer {
             put("maxFatLimit", entity.maxFatLimit)
             put("minSnfLimit", entity.minSnfLimit)
             put("maxSnfLimit", entity.maxSnfLimit)
+            put("variationAlertsEnabled", entity.variationAlertsEnabled)
+            put("variationLookbackCount", entity.variationLookbackCount)
+            put("variationMinSamples", entity.variationMinSamples)
+            put("qtyVariationPercent", entity.qtyVariationPercent)
+            put("fatVariationTolerance", entity.fatVariationTolerance)
+            put("snfVariationTolerance", entity.snfVariationTolerance)
             put("recordVersion", entity.recordVersion)
             put("syncUuid", entity.syncUuid)
             put("updatedAt", entity.updatedAt)
@@ -559,6 +566,54 @@ object SyncQueueEnqueuer {
             payloadJson = json,
             recordVersion = 1,
             isFinancialProtected = false,
+            now = now
+        )
+    }
+
+    suspend fun enqueueSalarySlip(
+        database: OmkarDairyDatabase,
+        entity: SalarySlipEntity,
+        operationType: String,
+        now: Long = System.currentTimeMillis()
+    ) {
+        val json = JSONObject().apply {
+            put("salarySlipId", entity.salarySlipId)
+            put("ownerId", entity.ownerId)
+            put("dairyId", entity.dairyId)
+            put("customerId", entity.customerId)
+            put("slipNumber", entity.slipNumber)
+            put("periodStartDate", entity.periodStartDate)
+            put("periodEndDate", entity.periodEndDate)
+            put("milkType", entity.milkType)
+            put("totalEntries", entity.totalEntries)
+            put("totalLiters", entity.totalLiters)
+            put("avgFat", entity.avgFat)
+            put("avgSnf", entity.avgSnf)
+            put("ratePerLiterText", entity.ratePerLiterText)
+            put("milkAmountText", entity.milkAmountText)
+            put("openingBalanceText", entity.openingBalanceText)
+            put("deductionsText", entity.deductionsText)
+            put("advancesAdjustedText", entity.advancesAdjustedText)
+            put("netPayableText", entity.netPayableText)
+            put("closingDueText", entity.closingDueText)
+            put("remarks", entity.remarks)
+            put("isManuallyEdited", entity.isManuallyEdited)
+            put("modifiedBy", entity.modifiedBy)
+            put("modifiedAt", entity.modifiedAt)
+            put("recordVersion", entity.recordVersion)
+            put("syncUuid", entity.syncUuid)
+            put("updatedAt", entity.updatedAt)
+        }.toString()
+
+        enqueueMutationInTransaction(
+            database = database,
+            entityType = SyncEntityType.SALARY_SLIP,
+            localRecordId = entity.salarySlipId,
+            syncUuid = entity.syncUuid.ifBlank { "SLIP_${entity.salarySlipId}" },
+            operationType = operationType,
+            payloadJson = json,
+            recordVersion = entity.recordVersion,
+            isFinancialProtected = true,
             now = now
         )
     }

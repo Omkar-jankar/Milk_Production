@@ -116,7 +116,19 @@ data class AppSettingsEntity(
     @ColumnInfo(defaultValue = "'PENDING'")
     val syncStatus: String = "PENDING",
     @ColumnInfo(defaultValue = "''")
-    val syncUuid: String = ""
+    val syncUuid: String = "",
+    @ColumnInfo(defaultValue = "1")
+    val variationAlertsEnabled: Boolean = true,
+    @ColumnInfo(defaultValue = "10")
+    val variationLookbackCount: Int = 10,
+    @ColumnInfo(defaultValue = "3")
+    val variationMinSamples: Int = 3,
+    @ColumnInfo(defaultValue = "25.0")
+    val qtyVariationPercent: Double = 25.0,
+    @ColumnInfo(defaultValue = "0.5")
+    val fatVariationTolerance: Double = 0.5,
+    @ColumnInfo(defaultValue = "0.5")
+    val snfVariationTolerance: Double = 0.5
 )
 
 @Entity(
@@ -791,4 +803,62 @@ data class DairyExpenseEntity(
     @ColumnInfo(defaultValue = "''")
     val syncUuid: String = ""
 )
+
+@Entity(
+    tableName = "salary_slips",
+    foreignKeys = [
+        ForeignKey(
+            entity = CustomerEntity::class,
+            parentColumns = ["customerId"],
+            childColumns = ["customerId"],
+            onDelete = ForeignKey.RESTRICT
+        )
+    ],
+    indices = [
+        Index(value = ["customerId"]),
+        Index(value = ["ownerId", "dairyId"]),
+        Index(value = ["milkType"]),
+        Index(value = ["periodStartDate", "periodEndDate"]),
+        Index(
+            value = ["ownerId", "dairyId", "customerId", "periodStartDate", "periodEndDate", "milkType"],
+            unique = true
+        )
+    ]
+)
+data class SalarySlipEntity(
+    @PrimaryKey(autoGenerate = true)
+    val salarySlipId: Long = 0L,
+    val ownerId: Long,
+    val dairyId: Long,
+    val customerId: Long,
+    val slipNumber: String,
+    val periodStartDate: String,
+    val periodEndDate: String,
+    val milkType: String, // Strictly "COW" or "BUFFALO"
+    val totalEntries: Int,
+    val totalLiters: Double,
+    val avgFat: Double,
+    val avgSnf: Double,
+    val ratePerLiterText: String,
+    val milkAmountText: String,
+    val openingBalanceText: String,
+    val deductionsText: String,
+    val advancesAdjustedText: String,
+    val netPayableText: String,
+    val closingDueText: String,
+    val remarks: String? = null,
+    @ColumnInfo(defaultValue = "0")
+    val isManuallyEdited: Boolean = false,
+    val modifiedBy: String? = null,
+    val modifiedAt: Long? = null,
+    @ColumnInfo(defaultValue = "1")
+    val recordVersion: Int = 1,
+    @ColumnInfo(defaultValue = "'PENDING'")
+    val syncStatus: String = "PENDING",
+    @ColumnInfo(defaultValue = "''")
+    val syncUuid: String = "",
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
 
