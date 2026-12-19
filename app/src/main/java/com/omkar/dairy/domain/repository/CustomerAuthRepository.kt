@@ -4,6 +4,7 @@ import com.omkar.dairy.domain.model.AdvanceAdjustment
 import com.omkar.dairy.domain.model.CustomerAdvance
 import com.omkar.dairy.domain.model.CustomerAuditLogItem
 import com.omkar.dairy.domain.model.CustomerAuthAccount
+import com.omkar.dairy.domain.model.CustomerCloudSlipMetadata
 import com.omkar.dairy.domain.model.CustomerFinancialSummary
 import com.omkar.dairy.domain.model.CustomerOtpChallengeDispatch
 import com.omkar.dairy.domain.model.CustomerPortalProfile
@@ -19,6 +20,7 @@ import com.omkar.dairy.domain.model.MonthlyCustomerStatementData
 import com.omkar.dairy.domain.model.ReceiptRecord
 import com.omkar.dairy.domain.model.TenDayMilkSlipData
 import kotlinx.coroutines.flow.Flow
+import java.io.File
 
 interface CustomerAuthRepository {
     // --- Owner-only Customer Account Management ---
@@ -96,4 +98,10 @@ interface CustomerAuthRepository {
         startDate: String,
         endDate: String
     ): DomainResult<TenDayMilkSlipData>
+
+    fun observeMyCloudSlips(): Flow<List<CustomerCloudSlipMetadata>>
+
+    suspend fun downloadMyCloudSlipPdf(slipId: String): DomainResult<File>
+
+    suspend fun refreshMyCloudSlips(): DomainResult<Int>
 }

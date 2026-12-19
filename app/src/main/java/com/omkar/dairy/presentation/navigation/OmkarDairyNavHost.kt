@@ -365,7 +365,9 @@ fun OmkarDairyNavHost(
         factory = ReceiptViewModel.Factory(
             receiptRepository = container.receiptRepository,
             customerRepository = container.customerRepository,
-            settingsRepository = container.settingsRepository
+            settingsRepository = container.settingsRepository,
+            milkCollectionRepository = container.milkCollectionRepository,
+            rateProvider = container.rateProvider
         )
     )
 
@@ -796,7 +798,11 @@ fun OmkarDairyNavHost(
 
         composable(OmkarRoutes.CUSTOMER_DASHBOARD) {
             val vm: CustomerDashboardViewModel = viewModel(
-                factory = CustomerDashboardViewModel.Factory(container.customerAuthRepository)
+                factory = CustomerDashboardViewModel.Factory(
+                    customerAuthRepository = container.customerAuthRepository,
+                    syncRepository = container.syncRepository,
+                    connectivityMonitor = container.connectivityMonitor
+                )
             )
             CustomerDashboardScreen(
                 viewModel = vm,
@@ -1182,7 +1188,8 @@ fun OmkarDairyNavHost(
                     navController.navigate(OmkarRoutes.collectionDetailsRoute(newId)) {
                         popUpTo(OmkarRoutes.COLLECTION_ADD) { inclusive = true }
                     }
-                }
+                },
+                onOpenRateChart = { navController.navigate(OmkarRoutes.RATE_DASHBOARD) }
             )
         }
 
@@ -1197,7 +1204,8 @@ fun OmkarDairyNavHost(
                 initialDateIso = null,
                 initialSession = null,
                 onBack = { navController.popBackStack() },
-                onSavedSuccess = { navController.popBackStack() }
+                onSavedSuccess = { navController.popBackStack() },
+                onOpenRateChart = { navController.navigate(OmkarRoutes.RATE_DASHBOARD) }
             )
         }
 
@@ -1689,7 +1697,8 @@ fun OmkarDairyNavHost(
                 viewModel = receiptViewModel,
                 initialCustomerId = rawId.takeIf { it > 0L },
                 dairyName = activeDairyProfile?.dairyName,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenRateChart = { navController.navigate(OmkarRoutes.RATE_DASHBOARD) }
             )
         }
 

@@ -30,11 +30,14 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -63,6 +66,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,10 +87,15 @@ import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.model.ShareChannel
 import com.omkar.dairy.domain.model.TenDayCycle
 import com.omkar.dairy.domain.rate.CollectionMoneyCalculator
+import com.omkar.dairy.domain.rate.RateLookupResult
+import com.omkar.dairy.domain.usecase.MilkVariationSummary
+import com.omkar.dairy.presentation.collection.MilkVariationConfirmDialog
+import com.omkar.dairy.presentation.components.InfoBannerCard
 import com.omkar.dairy.presentation.components.appString
 import com.omkar.dairy.presentation.ledger.CustomerSelectorDialog
 import com.omkar.dairy.presentation.theme.OmkarColors
 import com.omkar.dairy.utils.DateTimeFormatterUtil
+import kotlinx.coroutines.launch
 import java.io.File
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -98,10 +107,12 @@ fun TenDaySalarySlipScreen(
     viewModel: ReceiptViewModel,
     initialCustomerId: Long?,
     dairyName: String? = null,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenRateChart: () -> Unit = {}
 ) {
     val state by viewModel.tenDaySlipState.collectAsStateWithLifecycle()
     val customers by viewModel.allCustomers.collectAsStateWithLifecycle()
+    val tenDayVariationAlert by viewModel.tenDaySaveVariationAlert.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val errorRes by viewModel.errorRes.collectAsStateWithLifecycle()
     val snackbarRes by viewModel.snackbarRes.collectAsStateWithLifecycle()
@@ -222,27 +233,50 @@ fun TenDaySalarySlipScreen(
         bottomBar = {
             if (slip != null) {
                 Surface(
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 6.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
                 ) {
                     Column {
-                        HorizontalDivider(color = Color(0xFFE2E8F0))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
                         if (isBusy) {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        Button(
+                            onClick = { viewModel.saveTenDaySlipToCustomerAccount(bypassVariationAlert = false) },
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag("ten_day_slip_save_to_account_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudDone,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = appString(R.string.action_save_to_account),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             SlipBottomActionItem(
                                 icon = Icons.Rounded.PictureAsPdf,
-                                label = appString(R.string.slip_btn_save_pdf),
+                                label = appString(R.string.action_save_pdf_copy),
                                 tint = MaterialTheme.colorScheme.primary,
                                 enabled = !isBusy,
                                 testTag = "ten_day_slip_save_pdf_button",
@@ -257,7 +291,7 @@ fun TenDaySalarySlipScreen(
                             SlipBottomActionItem(
                                 icon = Icons.AutoMirrored.Rounded.Chat,
                                 label = appString(R.string.slip_btn_whatsapp),
-                                tint = Color(0xFF16A34A),
+                                tint = OmkarColors.SuccessGreen,
                                 enabled = !isBusy,
                                 testTag = "ten_day_slip_whatsapp_button",
                                 modifier = Modifier.weight(1f),
@@ -358,81 +392,82 @@ fun TenDaySalarySlipScreen(
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            // Full-width Customer selector row above Month stepper to avoid "CU..." truncation
+                            OutlinedButton(
+                                onClick = { showCustomerPicker = true },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("ten_day_select_customer_button")
                             ) {
-                                OutlinedButton(
-                                    onClick = { showCustomerPicker = true },
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("ten_day_select_customer_button")
-                                ) {
-                                    Icon(Icons.Rounded.PersonSearch, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = selectedCustomer?.let { "${it.customerCode} • ${it.customerName}" }
-                                            ?: appString(R.string.select_customer_label),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Icon(Icons.Rounded.PersonSearch, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = selectedCustomer?.let { "${it.customerCode} • ${it.customerName}" }
+                                        ?: appString(R.string.select_customer_label),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
 
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            onClick = {
-                                                val prevMonth = if (state.month == 1) 12 else state.month - 1
-                                                val prevYear = if (state.month == 1) state.year - 1 else state.year
-                                                viewModel.selectTenDayCustomerAndPeriod(
-                                                    state.selectedCustomerId,
-                                                    prevMonth,
-                                                    prevYear,
-                                                    state.cycle
-                                                )
-                                            },
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("ten_day_prev_month_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                                                contentDescription = appString(R.string.action_back)
+                                    IconButton(
+                                        onClick = {
+                                            val prevMonth = if (state.month == 1) 12 else state.month - 1
+                                            val prevYear = if (state.month == 1) state.year - 1 else state.year
+                                            viewModel.selectTenDayCustomerAndPeriod(
+                                                state.selectedCustomerId,
+                                                prevMonth,
+                                                prevYear,
+                                                state.cycle
                                             )
-                                        }
-                                        Text(
-                                            text = "${monthDisplayName(state.month, lang.code)} ${state.year}",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("ten_day_prev_month_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                            contentDescription = appString(R.string.action_back)
                                         )
-                                        IconButton(
-                                            onClick = {
-                                                val nextMonth = if (state.month == 12) 1 else state.month + 1
-                                                val nextYear = if (state.month == 12) state.year + 1 else state.year
-                                                viewModel.selectTenDayCustomerAndPeriod(
-                                                    state.selectedCustomerId,
-                                                    nextMonth,
-                                                    nextYear,
-                                                    state.cycle
-                                                )
-                                            },
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("ten_day_next_month_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                                contentDescription = appString(R.string.action_next_day)
+                                    }
+                                    Text(
+                                        text = "${monthDisplayName(state.month, lang.code)} ${state.year}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            val nextMonth = if (state.month == 12) 1 else state.month + 1
+                                            val nextYear = if (state.month == 12) state.year + 1 else state.year
+                                            viewModel.selectTenDayCustomerAndPeriod(
+                                                state.selectedCustomerId,
+                                                nextMonth,
+                                                nextYear,
+                                                state.cycle
                                             )
-                                        }
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("ten_day_next_month_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                            contentDescription = appString(R.string.action_next_day)
+                                        )
                                     }
                                 }
                             }
@@ -591,10 +626,31 @@ fun TenDaySalarySlipScreen(
         )
     }
 
+    tenDayVariationAlert?.let { alertSummary ->
+        MilkVariationConfirmDialog(
+            customer = selectedCustomer,
+            summary = alertSummary,
+            isSaving = isBusy,
+            periodContextText = "${DateTimeFormatterUtil.formatIndianDate(state.startDate)} – ${DateTimeFormatterUtil.formatIndianDate(state.endDate)}",
+            onContinueSave = {
+                viewModel.saveTenDaySlipToCustomerAccount(bypassVariationAlert = true)
+            },
+            onCancelAndCorrect = {
+                viewModel.dismissTenDaySaveVariationAlert()
+            }
+        )
+    }
+
     editingSalarySlip?.let { target ->
         EditSalarySlipDialog(
+            viewModel = viewModel,
+            customer = selectedCustomer,
             salarySlip = target,
             isBusy = isBusy,
+            onOpenRateChart = {
+                editingSalarySlip = null
+                onOpenRateChart()
+            },
             onDismiss = { editingSalarySlip = null },
             onConfirmSave = { liters, avgFat, avgSnf, ratePerLiter, milkAmount, deductions, advancesAdjusted, netPayable, remarks ->
                 viewModel.saveEditedSalarySlip(
@@ -796,8 +852,11 @@ private fun SalarySlipKeyValueRow(
 
 @Composable
 private fun EditSalarySlipDialog(
+    viewModel: ReceiptViewModel,
+    customer: com.omkar.dairy.domain.model.Customer?,
     salarySlip: CustomerSalarySlip,
     isBusy: Boolean,
+    onOpenRateChart: () -> Unit,
     onDismiss: () -> Unit,
     onConfirmSave: (
         liters: Double,
@@ -811,6 +870,7 @@ private fun EditSalarySlipDialog(
         remarks: String?
     ) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     var litersText by remember(salarySlip) { mutableStateOf(String.format(Locale.US, "%.2f", salarySlip.totalLiters)) }
     var fatText by remember(salarySlip) { mutableStateOf(String.format(Locale.US, "%.1f", salarySlip.avgFat)) }
     var snfText by remember(salarySlip) { mutableStateOf(String.format(Locale.US, "%.1f", salarySlip.avgSnf)) }
@@ -820,8 +880,46 @@ private fun EditSalarySlipDialog(
     var advAdjustedText by remember(salarySlip) { mutableStateOf(salarySlip.advancesAdjusted.setScale(2, RoundingMode.HALF_UP).toPlainString()) }
     var netPayableText by remember(salarySlip) { mutableStateOf(salarySlip.netPayable.setScale(2, RoundingMode.HALF_UP).toPlainString()) }
     var remarksText by remember(salarySlip) { mutableStateOf(salarySlip.remarks.orEmpty()) }
+    var qualityEdited by remember(salarySlip) { mutableStateOf(false) }
+    var litersEdited by remember(salarySlip) { mutableStateOf(false) }
+    var rateLookupResult by remember(salarySlip) { mutableStateOf<RateLookupResult?>(null) }
+    var isCheckingRate by remember { mutableStateOf(false) }
+    var pendingVariationSummary by remember { mutableStateOf<MilkVariationSummary?>(null) }
     var validationError by remember { mutableStateOf<Int?>(null) }
     var showConfirmSaveDialog by remember { mutableStateOf(false) }
+
+    fun recalculateTotalsFromRate(resolvedRate: BigDecimal) {
+        val l = litersText.trim().toDoubleOrNull() ?: return
+        val newMilkAmt = CollectionMoneyCalculator.calculateTotal(l, resolvedRate)
+        val ded = CollectionMoneyCalculator.parseBigDecimalOrNull(deductionsText.trim()) ?: BigDecimal.ZERO
+        val adv = CollectionMoneyCalculator.parseBigDecimalOrNull(advAdjustedText.trim()) ?: BigDecimal.ZERO
+        val newNet = newMilkAmt.subtract(ded).subtract(adv).setScale(2, RoundingMode.HALF_UP)
+        milkAmountText = newMilkAmt.setScale(2, RoundingMode.HALF_UP).toPlainString()
+        netPayableText = newNet.toPlainString()
+    }
+
+    LaunchedEffect(fatText, snfText, salarySlip.milkType, salarySlip.periodEndDate) {
+        val f = fatText.trim().toDoubleOrNull()
+        val s = snfText.trim().toDoubleOrNull()
+        if (f != null && f > 0.0 && s != null && s > 0.0) {
+            val res = viewModel.lookupRateForSalarySlipEdit(
+                milkType = salarySlip.milkType,
+                fat = f,
+                snf = s,
+                dateIso = salarySlip.periodEndDate
+            )
+            rateLookupResult = res
+            if (res is RateLookupResult.Calculated && qualityEdited) {
+                val scaledRate = res.ratePerLiter.setScale(2, RoundingMode.HALF_UP)
+                rateText = scaledRate.toPlainString()
+                recalculateTotalsFromRate(scaledRate)
+            }
+        } else {
+            rateLookupResult = null
+        }
+    }
+
+    val isRateMissing = rateLookupResult is RateLookupResult.Pending
 
     val titleRes = if (salarySlip.milkType == MilkType.COW) {
         R.string.salary_slip_edit_cow_title
@@ -830,7 +928,7 @@ private fun EditSalarySlipDialog(
     }
 
     AlertDialog(
-        onDismissRequest = { if (!isBusy) onDismiss() },
+        onDismissRequest = { if (!isBusy && !isCheckingRate) onDismiss() },
         title = { Text(appString(titleRes), fontWeight = FontWeight.Bold) },
         text = {
             Column(
@@ -846,7 +944,20 @@ private fun EditSalarySlipDialog(
                 )
                 OutlinedTextField(
                     value = litersText,
-                    onValueChange = { litersText = it; validationError = null },
+                    onValueChange = { next ->
+                        litersText = next
+                        litersEdited = true
+                        validationError = null
+                        val activeRate = CollectionMoneyCalculator.parseBigDecimalOrNull(rateText.trim())
+                        val l = next.trim().toDoubleOrNull()
+                        if (activeRate != null && l != null && l >= 0.0) {
+                            val newMilk = CollectionMoneyCalculator.calculateTotal(l, activeRate)
+                            val ded = CollectionMoneyCalculator.parseBigDecimalOrNull(deductionsText.trim()) ?: BigDecimal.ZERO
+                            val adv = CollectionMoneyCalculator.parseBigDecimalOrNull(advAdjustedText.trim()) ?: BigDecimal.ZERO
+                            milkAmountText = newMilk.setScale(2, RoundingMode.HALF_UP).toPlainString()
+                            netPayableText = newMilk.subtract(ded).subtract(adv).setScale(2, RoundingMode.HALF_UP).toPlainString()
+                        }
+                    },
                     label = { Text(appString(R.string.slip_col_liters)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -855,7 +966,11 @@ private fun EditSalarySlipDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = fatText,
-                        onValueChange = { fatText = it; validationError = null },
+                        onValueChange = {
+                            fatText = it
+                            qualityEdited = true
+                            validationError = null
+                        },
                         label = { Text(appString(R.string.slip_col_fat)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -863,17 +978,91 @@ private fun EditSalarySlipDialog(
                     )
                     OutlinedTextField(
                         value = snfText,
-                        onValueChange = { snfText = it; validationError = null },
+                        onValueChange = {
+                            snfText = it
+                            qualityEdited = true
+                            validationError = null
+                        },
                         label = { Text(appString(R.string.slip_col_snf)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("salary_edit_snf_input")
                     )
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        onClick = {
+                            val f = fatText.trim().toDoubleOrNull() ?: return@TextButton
+                            val s = snfText.trim().toDoubleOrNull() ?: return@TextButton
+                            scope.launch {
+                                isCheckingRate = true
+                                qualityEdited = true
+                                val res = viewModel.lookupRateForSalarySlipEdit(
+                                    milkType = salarySlip.milkType,
+                                    fat = f,
+                                    snf = s,
+                                    dateIso = salarySlip.periodEndDate
+                                )
+                                rateLookupResult = res
+                                if (res is RateLookupResult.Calculated) {
+                                    val scaled = res.ratePerLiter.setScale(2, RoundingMode.HALF_UP)
+                                    rateText = scaled.toPlainString()
+                                    recalculateTotalsFromRate(scaled)
+                                }
+                                isCheckingRate = false
+                            }
+                        },
+                        enabled = !isBusy && !isCheckingRate,
+                        modifier = Modifier.testTag("salary_edit_recalculate_rate_button")
+                    ) {
+                        Icon(Icons.Rounded.Calculate, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(appString(R.string.action_recalculate_rate))
+                    }
+                }
+
+                if (isRateMissing) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.testTag("salary_edit_rate_missing_banner")
+                    ) {
+                        InfoBannerCard(
+                            text = appString(R.string.salary_slip_rate_missing_error),
+                            icon = Icons.Rounded.WarningAmber,
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        OutlinedButton(
+                            onClick = onOpenRateChart,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("salary_edit_configure_rate_chart_button")
+                        ) {
+                            Text(appString(R.string.action_configure_rate_chart))
+                        }
+                    }
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = rateText,
-                        onValueChange = { rateText = it; validationError = null },
+                        onValueChange = { next ->
+                            rateText = next
+                            validationError = null
+                            val r = CollectionMoneyCalculator.parseBigDecimalOrNull(next.trim())
+                            val l = litersText.trim().toDoubleOrNull()
+                            if (r != null && l != null && l >= 0.0) {
+                                val newMilk = CollectionMoneyCalculator.calculateTotal(l, r)
+                                val ded = CollectionMoneyCalculator.parseBigDecimalOrNull(deductionsText.trim()) ?: BigDecimal.ZERO
+                                val adv = CollectionMoneyCalculator.parseBigDecimalOrNull(advAdjustedText.trim()) ?: BigDecimal.ZERO
+                                milkAmountText = newMilk.setScale(2, RoundingMode.HALF_UP).toPlainString()
+                                netPayableText = newMilk.subtract(ded).subtract(adv).setScale(2, RoundingMode.HALF_UP).toPlainString()
+                            }
+                        },
                         label = { Text(appString(R.string.salary_slip_rate_per_liter)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -951,22 +1140,76 @@ private fun EditSalarySlipDialog(
                         n != null
                     if (!valid) {
                         validationError = R.string.err_salary_slip_invalid_data
-                    } else {
-                        showConfirmSaveDialog = true
+                        return@Button
+                    }
+                    scope.launch {
+                        isCheckingRate = true
+                        val checkedRate = viewModel.lookupRateForSalarySlipEdit(
+                            milkType = salarySlip.milkType,
+                            fat = f,
+                            snf = s,
+                            dateIso = salarySlip.periodEndDate
+                        )
+                        rateLookupResult = checkedRate
+                        if (checkedRate is RateLookupResult.Pending) {
+                            isCheckingRate = false
+                            validationError = R.string.salary_slip_rate_missing_error
+                            return@launch
+                        }
+                        val variation = viewModel.evaluateSalarySlipVariation(
+                            customerId = salarySlip.customerId,
+                            milkType = salarySlip.milkType,
+                            totalEntries = salarySlip.totalEntries,
+                            totalLiters = l,
+                            avgFat = f,
+                            avgSnf = s,
+                            periodStartDate = salarySlip.periodStartDate,
+                            periodEndDate = salarySlip.periodEndDate
+                        )
+                        isCheckingRate = false
+                        if (variation != null && variation.isEvaluated && variation.hasAnyAlert) {
+                            pendingVariationSummary = variation
+                        } else {
+                            showConfirmSaveDialog = true
+                        }
                     }
                 },
-                enabled = !isBusy,
+                enabled = !isBusy && !isCheckingRate && !isRateMissing,
                 modifier = Modifier.testTag("salary_edit_save_button")
             ) {
                 Text(appString(R.string.action_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isBusy) {
+            TextButton(onClick = onDismiss, enabled = !isBusy && !isCheckingRate) {
                 Text(appString(R.string.action_cancel))
             }
         }
     )
+
+    pendingVariationSummary?.let { varSummary ->
+        MilkVariationConfirmDialog(
+            customer = customer,
+            summary = varSummary,
+            isSaving = isBusy,
+            periodContextText = "${DateTimeFormatterUtil.formatIndianDate(salarySlip.periodStartDate)} – ${DateTimeFormatterUtil.formatIndianDate(salarySlip.periodEndDate)}",
+            onContinueSave = {
+                pendingVariationSummary = null
+                val l = litersText.trim().toDoubleOrNull() ?: return@MilkVariationConfirmDialog
+                val f = fatText.trim().toDoubleOrNull() ?: return@MilkVariationConfirmDialog
+                val s = snfText.trim().toDoubleOrNull() ?: return@MilkVariationConfirmDialog
+                val r = CollectionMoneyCalculator.parseBigDecimalOrNull(rateText.trim()) ?: return@MilkVariationConfirmDialog
+                val m = CollectionMoneyCalculator.parseBigDecimalOrNull(milkAmountText.trim()) ?: return@MilkVariationConfirmDialog
+                val d = CollectionMoneyCalculator.parseBigDecimalOrNull(deductionsText.trim()) ?: return@MilkVariationConfirmDialog
+                val a = CollectionMoneyCalculator.parseBigDecimalOrNull(advAdjustedText.trim()) ?: return@MilkVariationConfirmDialog
+                val n = CollectionMoneyCalculator.parseBigDecimalOrNull(netPayableText.trim()) ?: return@MilkVariationConfirmDialog
+                onConfirmSave(l, f, s, r, m, d, a, n, remarksText)
+            },
+            onCancelAndCorrect = {
+                pendingVariationSummary = null
+            }
+        )
+    }
 
     if (showConfirmSaveDialog) {
         AlertDialog(

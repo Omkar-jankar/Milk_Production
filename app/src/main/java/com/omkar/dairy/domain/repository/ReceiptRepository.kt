@@ -1,6 +1,8 @@
 package com.omkar.dairy.domain.repository
 
 import com.omkar.dairy.domain.model.AppLanguage
+import com.omkar.dairy.domain.model.CloudSlipSaveOutcome
+import com.omkar.dairy.domain.model.CustomerCloudSlipMetadata
 import com.omkar.dairy.domain.model.CustomerSalarySlip
 import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.model.MonthlyCustomerStatementData
@@ -10,6 +12,7 @@ import com.omkar.dairy.domain.model.ShareChannel
 import com.omkar.dairy.domain.model.ShareMessageDraft
 import com.omkar.dairy.domain.model.TenDayMilkSlipData
 import kotlinx.coroutines.flow.Flow
+import java.io.File
 import java.math.BigDecimal
 
 interface ReceiptRepository {
@@ -170,4 +173,31 @@ interface ReceiptRepository {
         receiptId: Long,
         channel: ShareChannel
     ): ShareMessageDraft?
+
+    fun observeCloudSlipsForCustomer(customerId: Long): Flow<List<CustomerCloudSlipMetadata>>
+
+    fun observeAllCloudSlipsForDairy(dairyId: Long): Flow<List<CustomerCloudSlipMetadata>>
+
+    suspend fun saveReceiptToCustomerAccount(
+        receiptId: Long
+    ): ReceiptResult<CloudSlipSaveOutcome>
+
+    suspend fun saveTenDaySlipToCustomerAccount(
+        customerId: Long,
+        startDate: String,
+        endDate: String,
+        language: AppLanguage
+    ): ReceiptResult<CloudSlipSaveOutcome>
+
+    suspend fun saveSalarySlipToCustomerAccount(
+        customerId: Long,
+        startDate: String,
+        endDate: String,
+        milkType: MilkType,
+        language: AppLanguage
+    ): ReceiptResult<CloudSlipSaveOutcome>
+
+    suspend fun downloadCloudSlipPdf(slipId: String): ReceiptResult<File>
+
+    suspend fun syncPendingCloudSlips(): Int
 }

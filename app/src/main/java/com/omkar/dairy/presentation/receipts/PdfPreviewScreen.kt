@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
@@ -68,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.omkar.dairy.data.receipt.PdfPrintHelper
 import com.omkar.dairy.data.receipt.WhatsAppShareHelper
+import com.omkar.dairy.domain.model.CloudSlipSyncStatus
 import com.omkar.dairy.domain.model.RateStatus
 import com.omkar.dairy.domain.model.ReceiptStatus
 import com.omkar.dairy.domain.model.ReceiptType
@@ -295,6 +297,16 @@ fun PdfPreviewScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Button(
+                                    onClick = { viewModel.saveReceiptToCustomerAccount(receipt.receiptId) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.testTag("pdf_save_to_account_button")
+                                ) {
+                                    Icon(Icons.Rounded.CloudDone, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(appString(R.string.action_save_to_account))
+                                }
+
+                                OutlinedButton(
                                     onClick = {
                                         if (pdfFile != null) {
                                             val ok = WhatsAppShareHelper.sharePdf(
@@ -381,7 +393,7 @@ fun PdfPreviewScreen(
                                 ) {
                                     Icon(Icons.Rounded.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(appString(R.string.action_save_pdf))
+                                    Text(appString(R.string.action_save_pdf_copy))
                                 }
 
                                 OutlinedButton(

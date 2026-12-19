@@ -20,6 +20,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.omkar.dairy.data.entity.SyncQueueEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
+import com.omkar.dairy.data.receipt.CustomerCloudSlipService
 import com.omkar.dairy.domain.model.SyncEntityType
 import com.omkar.dairy.domain.model.SyncRecordStatus
 import com.omkar.dairy.domain.model.SyncRunResult
@@ -130,20 +131,27 @@ class FirestoreSyncService(
                 )
             }
 
+            val cloudSlipService = CustomerCloudSlipService(
+                context = context.applicationContext,
+                database = database,
+                connectivityMonitor = connectivityMonitor
+            )
+
             val queueDao = database.syncQueueDao()
             val pendingItems = queueDao.getPendingOrFailedItems().filter {
                 includeFailed || it.status == SyncRecordStatus.PENDING.name
             }
 
             if (pendingItems.isEmpty()) {
+                val cloudSynced = runCatching { cloudSlipService.syncPendingCloudSlips() }.getOrDefault(0)
                 val now = System.currentTimeMillis()
                 syncPreferences.recordSyncResult(
-                    state = "IDLE",
+                    state = if (cloudSynced > 0) "SYNCED" else "IDLE",
                     succeededAt = now,
                     attemptAt = now,
                     errorMessage = null
                 )
-                return@withContext SyncRunResult.Completed(0, 0, 0)
+                return@withContext SyncRunResult.Completed(cloudSynced, 0, 0)
             }
 
             syncPreferences.setSyncing()
@@ -168,6 +176,9 @@ class FirestoreSyncService(
                     .firstOrNull { it.status == SyncRecordStatus.FAILED.name }
                     ?.lastError
             }
+
+            val cloudSlipsSynced = runCatching { cloudSlipService.syncPendingCloudSlips() }.getOrDefault(0)
+            synced += cloudSlipsSynced
 
             val finishedAt = System.currentTimeMillis()
             val finalState = when {

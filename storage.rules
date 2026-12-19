@@ -33,5 +33,20 @@ service firebase.storage {
                         request.resource.contentType.matches('^(image/(jpeg|png|webp)|application/pdf)$')
                       ));
     }
+
+    // Private customer PDF slips uploaded by dairy owner and strictly isolated to owner or linked customer UID
+    match /customer_slips/{ownerUid}/{customerKey}/{fileName} {
+      allow read: if request.auth != null &&
+                     (request.auth.uid == ownerUid || request.auth.uid == customerKey) &&
+                     fileName.matches('^[a-zA-Z0-9._-]+\\.pdf$');
+
+      allow write: if request.auth != null &&
+                      request.auth.uid == ownerUid &&
+                      fileName.matches('^[a-zA-Z0-9._-]+\\.pdf$') &&
+                      (request.resource == null || (
+                        request.resource.size <= 10485760 &&
+                        request.resource.contentType == 'application/pdf'
+                      ));
+    }
   }
 }

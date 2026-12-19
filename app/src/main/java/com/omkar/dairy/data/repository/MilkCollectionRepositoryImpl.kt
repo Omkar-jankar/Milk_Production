@@ -13,6 +13,7 @@ import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.ActivityLogItem
+import com.omkar.dairy.domain.model.AppLanguage
 import com.omkar.dairy.domain.model.AuditActionType
 import com.omkar.dairy.domain.model.AuditModule
 import com.omkar.dairy.domain.model.CollectionError
@@ -28,6 +29,7 @@ import com.omkar.dairy.domain.model.LedgerTransactionType
 import com.omkar.dairy.domain.model.MilkCollection
 import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.model.RateStatus
+import com.omkar.dairy.domain.model.ReceiptType
 import com.omkar.dairy.domain.model.RecycleBinCategory
 import com.omkar.dairy.domain.model.RecycleBinStatus
 import com.omkar.dairy.domain.model.SyncRecordStatus
@@ -37,6 +39,7 @@ import com.omkar.dairy.domain.rate.RateLookupResult
 import com.omkar.dairy.domain.rate.RatePendingReason
 import com.omkar.dairy.domain.rate.RateProvider
 import com.omkar.dairy.domain.repository.MilkCollectionRepository
+import com.omkar.dairy.domain.repository.ReceiptRepository
 import com.omkar.dairy.domain.usecase.CollectionValidation
 import com.omkar.dairy.utils.DateTimeFormatterUtil
 import kotlinx.coroutines.Dispatchers
@@ -79,7 +82,8 @@ private fun MilkCollectionEntity.toDomain() = MilkCollection(
 class MilkCollectionRepositoryImpl(
     private val database: OmkarDairyDatabase,
     private val rateProvider: RateProvider,
-    private val context: Context? = null
+    private val context: Context? = null,
+    private val receiptRepositoryProvider: (() -> ReceiptRepository)? = null
 ) : MilkCollectionRepository {
 
     private val collectionDao = database.milkCollectionDao()
@@ -564,6 +568,16 @@ class MilkCollectionRepositoryImpl(
             }
             if (result is CollectionResult.Success) {
                 SyncScheduler.enqueueImmediateSync(context)
+                val existingReceipt = database.receiptDao().findBySource(
+                    receiptType = ReceiptType.MILK_COLLECTION.name,
+                    sourceTransactionId = collectionId
+                )
+                if (existingReceipt != null) {
+                    val lang = AppLanguage.fromCode(settingsDao.getSettings()?.selectedLanguage)
+                    runCatching {
+                        receiptRepositoryProvider?.invoke()?.regenerateReceipt(existingReceipt.receiptId, lang)
+                    }
+                }
             }
             result
         } catch (e: SQLiteConstraintException) {

@@ -14,8 +14,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -39,8 +42,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.omkar.dairy.domain.model.AdvanceAdjustment
+import com.omkar.dairy.domain.model.CloudSlipSyncStatus
+import com.omkar.dairy.domain.model.CloudSlipType
 import com.omkar.dairy.domain.model.CollectionSession
 import com.omkar.dairy.domain.model.CustomerAdvance
+import com.omkar.dairy.domain.model.CustomerCloudSlipMetadata
 import com.omkar.dairy.domain.model.CustomerFinancialSummary
 import com.omkar.dairy.domain.model.CustomerPortalProfile
 import com.omkar.dairy.domain.model.CustomerSalarySlip
@@ -410,7 +416,9 @@ fun CustomerStatementsSection(
     langCode: String,
     onShiftMonth: (Int) -> Unit,
     onSelectCycle: (TenDayCycle) -> Unit,
-    onReload: () -> Unit
+    onReload: () -> Unit,
+    onViewCloudSlipPdf: (CustomerCloudSlipMetadata) -> Unit = {},
+    onSaveCloudSlipCopy: (CustomerCloudSlipMetadata) -> Unit = {}
 ) {
     Column(
         modifier = Modifier.testTag("customer_portal_statements_section"),
@@ -534,6 +542,30 @@ fun CustomerStatementsSection(
             }
         }
 
+        // Read-only Account Cloud PDF Slips (strictly scoped to logged-in customer; no edit/delete)
+        Column(
+            modifier = Modifier.testTag("customer_cloud_slips_section"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = appString(R.string.cloud_slip_section_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            if (state.cloudSlips.isEmpty()) {
+                PortalEmptyCard(appString(R.string.cloud_slip_empty))
+            } else {
+                state.cloudSlips.forEach { slip ->
+                    CustomerCloudSlipReadOnlyCard(
+                        slip = slip,
+                        langCode = langCode,
+                        onViewPdf = { onViewCloudSlipPdf(slip) },
+                        onSaveCopy = { onSaveCloudSlipCopy(slip) }
+                    )
+                }
+            }
+        }
+
         // Read-only receipt history list
         Text(
             text = appString(R.string.p12_cust_stmt_receipts_title),
@@ -545,6 +577,146 @@ fun CustomerStatementsSection(
         } else {
             state.receipts.forEach { r ->
                 ReceiptSummaryRowCard(r, langCode)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomerCloudSlipReadOnlyCard(
+    slip: CustomerCloudSlipMetadata,
+    langCode: String,
+    onViewPdf: () -> Unit,
+    onSaveCopy: () -> Unit
+) {
+    val typeLabelRes = when (slip.slipType) {
+        CloudSlipType.TEN_DAY_SLIP -> R.string.title_ten_day_salary_slip
+        CloudSlipType.COW_SALARY_SLIP -> R.string.salary_slip_cow_title
+        CloudSlipType.BUFFALO_SALARY_SLIP -> R.string.salary_slip_buffalo_title
+        CloudSlipType.MILK_COLLECTION -> R.string.receipt_type_milk
+        CloudSlipType.MONTHLY_STATEMENT -> R.string.receipt_type_monthly_statement
+        CloudSlipType.CUSTOMER_LEDGER_STATEMENT -> R.string.receipt_type_ledger_statement
+        CloudSlipType.PAYMENT -> R.string.receipt_type_payment
+        CloudSlipType.ADVANCE -> R.string.receipt_type_advance
+        CloudSlipType.ANIMAL_FEED_SALE -> R.string.p13_receipt_type_feed_sale
+        CloudSlipType.ANIMAL_FEED_PAYMENT -> R.string.p13_receipt_type_feed_payment
+    }
+    val (statusRes, statusBg, statusFg) = when (slip.syncStatus) {
+        CloudSlipSyncStatus.SYNCED -> Triple(
+            R.string.cloud_slip_status_synced,
+            OmkarColors.SuccessBg,
+            OmkarColors.SuccessGreen
+        )
+        CloudSlipSyncStatus.PENDING_UPLOAD -> Triple(
+            R.string.cloud_slip_status_pending,
+            OmkarColors.WarningBg,
+            OmkarColors.WarningAmber
+        )
+        CloudSlipSyncStatus.AUTH_REQUIRED -> Triple(
+            R.string.cloud_slip_status_auth_needed,
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer
+        )
+        CloudSlipSyncStatus.FAILED -> Triple(
+            R.string.cloud_slip_status_failed,
+            OmkarColors.ErrorBg,
+            OmkarColors.ErrorRed
+        )
+    }
+
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("customer_cloud_slip_card_${slip.slipId}")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = appString(typeLabelRes),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = listOfNotNull(
+                            slip.receiptNumber.takeIf { it.isNotBlank() },
+                            slip.milkTypeCode,
+                            slip.sessionCode.takeIf { it != "ALL" },
+                            slip.collectionDate ?: slip.periodStartDate?.let { start ->
+                                val end = slip.periodEndDate
+                                if (end != null && end != start) "$start → $end" else start
+                            }
+                        ).joinToString(" • "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Surface(shape = RoundedCornerShape(16.dp), color = statusBg) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudDone,
+                            contentDescription = null,
+                            tint = statusFg,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = appString(statusRes),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = statusFg
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = DateTimeFormatterUtil.formatTimestamp(slip.updatedAtMillis, langCode),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onViewPdf,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("customer_cloud_slip_view_${slip.slipId}")
+                ) {
+                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(appString(R.string.action_view_pdf))
+                }
+                OutlinedButton(
+                    onClick = onSaveCopy,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("customer_cloud_slip_download_${slip.slipId}")
+                ) {
+                    Icon(Icons.Rounded.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(appString(R.string.action_save_pdf_copy))
+                }
             }
         }
     }

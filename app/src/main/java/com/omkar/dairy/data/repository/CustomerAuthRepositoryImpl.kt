@@ -10,12 +10,15 @@ import com.omkar.dairy.data.entity.CustomerEntity
 import com.omkar.dairy.data.entity.CustomerOtpChallengeEntity
 import com.omkar.dairy.data.entity.CustomerSequenceEntity
 import com.omkar.dairy.data.entity.DairyProfileEntity
+import com.omkar.dairy.data.entity.MilkCollectionEntity
 import com.omkar.dairy.data.entity.OwnerEntity
 import com.omkar.dairy.data.entity.ReceiptEntity
 import com.omkar.dairy.data.entity.SalarySlipEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.PasswordHasher
 import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.local.SessionState
+import com.omkar.dairy.data.receipt.CustomerCloudSlipService
 import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
@@ -28,6 +31,7 @@ import com.omkar.dairy.domain.model.Customer
 import com.omkar.dairy.domain.model.CustomerAdvance
 import com.omkar.dairy.domain.model.CustomerAuditLogItem
 import com.omkar.dairy.domain.model.CustomerAuthAccount
+import com.omkar.dairy.domain.model.CustomerCloudSlipMetadata
 import com.omkar.dairy.domain.model.CustomerFinancialSummary
 import com.omkar.dairy.domain.model.CustomerOtpChallengeDispatch
 import com.omkar.dairy.domain.model.CustomerPortalProfile
@@ -64,6 +68,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
 
 private const val CUSTOMER_MAX_FAILED_ATTEMPTS = SecurityCoordinator.MAX_FAILED_LOGIN_ATTEMPTS
@@ -144,7 +149,8 @@ class CustomerAuthRepositoryImpl(
     private val database: OmkarDairyDatabase,
     private val sessionPreferences: SessionPreferences,
     private val receiptRepository: ReceiptRepository? = null,
-    private val context: Context? = null
+    private val context: Context? = null,
+    private val cloudSlipService: CustomerCloudSlipService? = null
 ) : CustomerAuthRepository {
 
     private val ownerDao = database.ownerDao()
@@ -164,9 +170,20 @@ class CustomerAuthRepositoryImpl(
     private val animalFeedDao = database.animalFeedDao()
     private val legacyFeedDao = database.animalFeedSaleDao()
     private val securityDao = database.phase15SecurityDao()
+    private val recycleBinDao = database.recycleBinDao()
+
+    private val resolvedCloudSlipService: CustomerCloudSlipService? by lazy {
+        cloudSlipService ?: context?.let { CustomerCloudSlipService(it.applicationContext, database) }
+    }
 
     private val resolvedReceiptRepository: ReceiptRepository? by lazy {
-        receiptRepository ?: context?.let { ReceiptRepositoryImpl(it, database) }
+        receiptRepository ?: context?.let {
+            ReceiptRepositoryImpl(
+                context = it,
+                database = database,
+                cloudSlipService = resolvedCloudSlipService ?: CustomerCloudSlipService(it.applicationContext, database)
+            )
+        }
     }
 
     override suspend fun registerCustomerWithLogin(
@@ -1049,19 +1066,20 @@ class CustomerAuthRepositoryImpl(
 
     override fun observeMyPortalProfile(): Flow<CustomerPortalProfile?> {
         return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
-            val cid = activeCustomerIdFromSession(session) ?: return@flatMapLatest flowOf(null)
+            if (activeCustomerIdFromSession(session) == null) return@flatMapLatest flowOf(null)
             combine(
-                customerDao.observeCustomerById(cid),
-                authMappingDao.observeByCustomerId(cid),
+                observeAuthorizedCustomerContext(session),
                 dairyProfileDao.observeAllDairyProfiles()
-            ) { custEntity, mappingEntity, dairies ->
-                if (custEntity == null || custEntity.isDeleted) return@combine null
-                val matchingDairy = dairies.firstOrNull { it.dairyId == custEntity.dairyId }
-                    ?: dairies.firstOrNull { it.ownerId == custEntity.ownerId }
+            ) { authCtx, dairies ->
+                val ctx = authCtx ?: return@combine null
+                val matchingDairy = dairies.firstOrNull {
+                    it.dairyId == ctx.customer.dairyId &&
+                        (ctx.customer.ownerId <= 0L || it.ownerId == ctx.customer.ownerId)
+                } ?: dairies.firstOrNull { ctx.customer.ownerId > 0L && it.ownerId == ctx.customer.ownerId }
                 CustomerPortalProfile(
-                    customer = custEntity.toLedgerCustomerDomain(),
+                    customer = ctx.customer.toLedgerCustomerDomain(),
                     dairyProfile = matchingDairy?.toPortalDairyDomain(),
-                    authAccount = mappingEntity?.toDomain()
+                    authAccount = ctx.mapping.toDomain()
                 )
             }
         }
@@ -1071,14 +1089,18 @@ class CustomerAuthRepositoryImpl(
         return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
             val cid = activeCustomerIdFromSession(session) ?: return@flatMapLatest flowOf(emptyList())
             combine(
-                customerDao.observeCustomerById(cid),
-                collectionDao.observeCollectionsForCustomer(cid)
-            ) { custEntity, rows ->
-                if (custEntity == null || custEntity.isDeleted) return@combine emptyList()
-                val customerType = MilkType.fromCode(custEntity.milkType)
-                rows
-                    .map { it.toLedgerCollectionDomain() }
-                    .filter { matchesCustomerMilkType(customerType, it.milkType) }
+                observeAuthorizedCustomerContext(session),
+                collectionDao.observeCollectionsForCustomer(cid),
+                recycleBinDao.observeActiveOriginalIdsForTable("milk_collections")
+            ) { authCtx, rows, inBinIds ->
+                val ctx = authCtx ?: return@combine emptyList()
+                val customerType = MilkType.fromCode(ctx.customer.milkType)
+                deduplicateActiveCollections(
+                    rows = rows,
+                    inBinIds = inBinIds.toSet(),
+                    customerType = customerType,
+                    customerId = ctx.customer.customerId
+                )
             }
         }
     }
@@ -1086,8 +1108,12 @@ class CustomerAuthRepositoryImpl(
     override fun observeMyPayments(): Flow<List<LedgerTransaction>> {
         return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
             val cid = activeCustomerIdFromSession(session) ?: return@flatMapLatest flowOf(emptyList())
-            ledgerDao.observePaymentsForCustomer(cid).map { rows ->
-                rows.map { it.toDomain() }
+            combine(
+                observeAuthorizedCustomerContext(session),
+                ledgerDao.observePaymentsForCustomer(cid)
+            ) { authCtx, rows ->
+                if (authCtx == null) return@combine emptyList()
+                rows.filter { it.customerId == cid }.map { it.toDomain() }
             }
         }
     }
@@ -1095,8 +1121,14 @@ class CustomerAuthRepositoryImpl(
     override fun observeMyLedgerTransactions(): Flow<List<LedgerTransactionWithBalance>> {
         return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
             val cid = activeCustomerIdFromSession(session) ?: return@flatMapLatest flowOf(emptyList())
-            ledgerDao.observeTransactionsForCustomer(cid).map { rows ->
-                LedgerValidation.computeRunningBalances(rows.map { it.toDomain() })
+            combine(
+                observeAuthorizedCustomerContext(session),
+                ledgerDao.observeTransactionsForCustomer(cid)
+            ) { authCtx, rows ->
+                if (authCtx == null) return@combine emptyList()
+                LedgerValidation.computeRunningBalances(
+                    rows.filter { it.customerId == cid }.map { it.toDomain() }
+                )
             }
         }
     }
@@ -1105,18 +1137,26 @@ class CustomerAuthRepositoryImpl(
         return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
             val cid = activeCustomerIdFromSession(session) ?: return@flatMapLatest flowOf(null)
             combine(
-                customerDao.observeCustomerById(cid),
+                observeAuthorizedCustomerContext(session),
                 ledgerDao.observeTransactionsForCustomer(cid),
                 advanceDao.observeAdvancesForCustomer(cid),
-                collectionDao.observeCollectionsForCustomer(cid)
-            ) { custEntity, txEntities, advEntities, collEntities ->
-                val customer = custEntity?.takeIf { !it.isDeleted }?.toLedgerCustomerDomain()
-                    ?: return@combine null
+                collectionDao.observeCollectionsForCustomer(cid),
+                recycleBinDao.observeActiveOriginalIdsForTable("milk_collections")
+            ) { authCtx, txEntities, advEntities, collEntities, inBinIds ->
+                val ctx = authCtx ?: return@combine null
+                val customer = ctx.customer.toLedgerCustomerDomain()
+                val activeCollections = deduplicateActiveCollections(
+                    rows = collEntities,
+                    inBinIds = inBinIds.toSet(),
+                    customerType = customer.milkType,
+                    customerId = customer.customerId
+                )
                 LedgerValidation.computeFinancialSummary(
                     customer = customer,
-                    transactions = txEntities.map { it.toDomain() },
-                    advances = advEntities.map { it.toDomain(customer.customerName, customer.customerCode) },
-                    collections = collEntities.map { it.toLedgerCollectionDomain() }
+                    transactions = txEntities.filter { it.customerId == cid }.map { it.toDomain() },
+                    advances = advEntities.filter { it.customerId == cid }
+                        .map { it.toDomain(customer.customerName, customer.customerCode) },
+                    collections = activeCollections
                 )
             }
         }
@@ -1126,11 +1166,12 @@ class CustomerAuthRepositoryImpl(
         return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
             val cid = activeCustomerIdFromSession(session) ?: return@flatMapLatest flowOf(emptyList())
             combine(
-                customerDao.observeCustomerById(cid),
+                observeAuthorizedCustomerContext(session),
                 advanceDao.observeAdvancesForCustomer(cid)
-            ) { custEntity, rows ->
-                val customer = custEntity?.takeIf { !it.isDeleted } ?: return@combine emptyList()
-                rows.map { it.toDomain(customer.customerName, customer.customerCode) }
+            ) { authCtx, rows ->
+                val customer = authCtx?.customer ?: return@combine emptyList()
+                rows.filter { it.customerId == cid }
+                    .map { it.toDomain(customer.customerName, customer.customerCode) }
             }
         }
     }
@@ -1138,8 +1179,12 @@ class CustomerAuthRepositoryImpl(
     override fun observeMyAdvanceAdjustments(): Flow<List<AdvanceAdjustment>> {
         return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
             val cid = activeCustomerIdFromSession(session) ?: return@flatMapLatest flowOf(emptyList())
-            adjustmentDao.observeAdjustmentsForCustomer(cid).map { rows ->
-                rows.map { it.toDomain() }
+            combine(
+                observeAuthorizedCustomerContext(session),
+                adjustmentDao.observeAdjustmentsForCustomer(cid)
+            ) { authCtx, rows ->
+                if (authCtx == null) return@combine emptyList()
+                rows.filter { it.customerId == cid }.map { it.toDomain() }
             }
         }
     }
@@ -1148,12 +1193,11 @@ class CustomerAuthRepositoryImpl(
         return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
             val cid = activeCustomerIdFromSession(session) ?: return@flatMapLatest flowOf(emptyList())
             combine(
-                customerDao.observeCustomerById(cid),
+                observeAuthorizedCustomerContext(session),
                 receiptDao.observeReceiptsForCustomer(cid)
-            ) { custEntity, rows ->
-                val customer = custEntity?.takeIf { !it.isDeleted }?.toLedgerCustomerDomain()
-                    ?: return@combine emptyList()
-                rows.map { it.toPortalReceiptDomain(customer) }
+            ) { authCtx, rows ->
+                val customer = authCtx?.customer?.toLedgerCustomerDomain() ?: return@combine emptyList()
+                rows.filter { it.customerId == cid }.map { it.toPortalReceiptDomain(customer) }
             }
         }
     }
@@ -1162,13 +1206,15 @@ class CustomerAuthRepositoryImpl(
         return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
             val cid = activeCustomerIdFromSession(session) ?: return@flatMapLatest flowOf(emptyList())
             combine(
-                customerDao.observeCustomerById(cid),
+                observeAuthorizedCustomerContext(session),
                 salarySlipDao.observeForCustomer(cid)
-            ) { custEntity, rows ->
-                val customer = custEntity?.takeIf { !it.isDeleted }?.toLedgerCustomerDomain()
-                    ?: return@combine emptyList()
+            ) { authCtx, rows ->
+                val ctx = authCtx ?: return@combine emptyList()
+                val customer = ctx.customer.toLedgerCustomerDomain()
                 rows.filter { row ->
-                    matchesCustomerMilkType(customer.milkType, MilkType.fromCode(row.milkType))
+                    row.customerId == cid &&
+                        (ctx.customer.dairyId <= 0L || row.dairyId <= 0L || row.dairyId == ctx.customer.dairyId) &&
+                        matchesCustomerMilkType(customer.milkType, MilkType.fromCode(row.milkType))
                 }.map { it.toPortalSalarySlipDomain(customer) }
             }
         }
@@ -1178,19 +1224,32 @@ class CustomerAuthRepositoryImpl(
         return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
             val cid = activeCustomerIdFromSession(session) ?: return@flatMapLatest flowOf(null)
             combine(
-                customerDao.observeCustomerById(cid),
+                observeAuthorizedCustomerContext(session),
                 animalFeedDao.observeOrdersForCustomer(cid),
                 animalFeedDao.observeOrderItemsForCustomer(cid),
                 animalFeedDao.observePaymentsForCustomer(cid),
                 legacyFeedDao.observeAllActive()
-            ) { custEntity, orderEntities, orderItems, paymentEntities, legacyEntities ->
-                val customer = custEntity?.takeIf { !it.isDeleted }?.toLedgerCustomerDomain()
-                    ?: return@combine null
-                val itemsByOrder = orderItems.groupBy { it.orderId }
-                val orders = orderEntities.map { o ->
+            ) { authCtx, orderEntities, orderItems, paymentEntities, legacyEntities ->
+                val ctx = authCtx ?: return@combine null
+                val customer = ctx.customer.toLedgerCustomerDomain()
+                val scopedOrders = orderEntities.filter {
+                    !it.isDeleted &&
+                        it.customerId == cid &&
+                        (ctx.customer.dairyId <= 0L || it.dairyId <= 0L || it.dairyId == ctx.customer.dairyId)
+                }
+                val scopedOrderIds = scopedOrders.map { it.orderId }.toSet()
+                val itemsByOrder = orderItems
+                    .filter { it.orderId in scopedOrderIds }
+                    .groupBy { it.orderId }
+                val orders = scopedOrders.map { o ->
                     o.toDomain(itemsByOrder[o.orderId].orEmpty().map { it.toDomain() })
                 }
-                val payments = paymentEntities.map { it.toDomain() }
+                val payments = paymentEntities
+                    .filter {
+                        it.customerId == cid &&
+                            (ctx.customer.dairyId <= 0L || it.dairyId <= 0L || it.dairyId == ctx.customer.dairyId)
+                    }
+                    .map { it.toDomain() }
                 val legacy = legacyEntities
                     .filter { it.customerId == cid && it.isDeleted == 0 }
                     .map { it.toLegacyFeedDomain() }
@@ -1260,6 +1319,66 @@ class CustomerAuthRepositoryImpl(
         )
     }
 
+    override fun observeMyCloudSlips(): Flow<List<CustomerCloudSlipMetadata>> {
+        val service = resolvedCloudSlipService ?: return flowOf(emptyList())
+        return sessionPreferences.sessionStateFlow.flatMapLatest { session ->
+            val cid = activeCustomerIdFromSession(session) ?: return@flatMapLatest flowOf(emptyList())
+            val dairyId = session.dairyId ?: 1L
+            combine(
+                observeAuthorizedCustomerContext(session),
+                service.observeCustomerSlips(dairyId, cid)
+            ) { authCtx, slips ->
+                val customer = authCtx?.customer ?: return@combine emptyList()
+                val allowedType = MilkType.fromCode(customer.milkType)
+                slips.filter { slip ->
+                    slip.customerId == customer.customerId &&
+                        (customer.dairyId <= 0L || slip.dairyId == customer.dairyId) &&
+                        (slip.milkTypeCode == "BOTH" || matchesCustomerMilkType(allowedType, MilkType.fromCode(slip.milkTypeCode)))
+                }
+            }
+        }
+    }
+
+    override suspend fun downloadMyCloudSlipPdf(slipId: String): DomainResult<File> =
+        withContext(Dispatchers.IO) {
+            val customer = requireActiveCustomerSession()
+                ?: return@withContext DomainResult.Failure(AuthError.UNAUTHORIZED_ACCESS)
+            val service = resolvedCloudSlipService
+                ?: return@withContext DomainResult.Failure(AuthError.DATABASE_ERROR)
+            val meta = service.store.getBySlipId(slipId)
+                ?: return@withContext DomainResult.Failure(AuthError.CUSTOMER_NOT_FOUND)
+            if (meta.customerId != customer.customerId ||
+                (customer.dairyId > 0L && meta.dairyId != customer.dairyId)
+            ) {
+                return@withContext DomainResult.Failure(AuthError.UNAUTHORIZED_ACCESS)
+            }
+            val file = service.downloadSlipPdf(slipId)
+                ?: return@withContext DomainResult.Failure(AuthError.DATABASE_ERROR)
+            DomainResult.Success(file)
+        }
+
+    override suspend fun refreshMyCloudSlips(): DomainResult<Int> = withContext(Dispatchers.IO) {
+        val customer = requireActiveCustomerSession()
+            ?: return@withContext DomainResult.Failure(AuthError.UNAUTHORIZED_ACCESS)
+        val service = resolvedCloudSlipService
+            ?: return@withContext DomainResult.Failure(AuthError.DATABASE_ERROR)
+        val dairyProfile = dairyProfileDao.getDairyProfileByOwnerId(customer.ownerId)
+            ?: dairyProfileDao.getDairyProfile()
+        val dairyCode = dairyProfile?.tenantDairyCode?.takeIf { it.isNotBlank() }
+            ?: dairyProfile?.dairyCode?.takeIf { it.isNotBlank() }
+            ?: "DRY_${customer.dairyId.toString().padStart(5, '0')}"
+        val linkedCustomerUid = runCatching {
+            authMappingDao.getByCustomerId(customer.customerId)?.authUid
+        }.getOrNull()
+        val pulled = service.pullCustomerSlipsIfSignedIn(
+            dairyId = customer.dairyId.coerceAtLeast(1L),
+            dairyCode = dairyCode,
+            customerId = customer.customerId,
+            customerUid = linkedCustomerUid
+        )
+        DomainResult.Success(pulled)
+    }
+
     private fun SalarySlipEntity.toPortalSalarySlipDomain(customer: Customer): CustomerSalarySlip = CustomerSalarySlip(
         salarySlipId = salarySlipId,
         ownerId = ownerId,
@@ -1292,7 +1411,105 @@ class CustomerAuthRepositoryImpl(
         updatedAt = updatedAt
     )
 
-    private fun activeCustomerIdFromSession(session: com.omkar.dairy.data.local.SessionState): Long? {
+    private data class AuthorizedCustomerContext(
+        val customer: CustomerEntity,
+        val mapping: CustomerAuthMappingEntity
+    )
+
+    private fun observeAuthorizedCustomerContext(session: SessionState): Flow<AuthorizedCustomerContext?> {
+        val cid = activeCustomerIdFromSession(session) ?: return flowOf(null)
+        return combine(
+            customerDao.observeCustomerById(cid),
+            authMappingDao.observeByCustomerId(cid),
+            ownerDao.observeOwnerById(session.ownerId ?: 0L)
+        ) { custEntity, mappingEntity, ownerEntity ->
+            if (isAuthorizedCustomerRecord(session, custEntity, mappingEntity, ownerEntity)) {
+                AuthorizedCustomerContext(custEntity!!, mappingEntity!!)
+            } else {
+                null
+            }
+        }
+    }
+
+    private fun isAuthorizedCustomerRecord(
+        session: SessionState,
+        custEntity: CustomerEntity?,
+        mapping: CustomerAuthMappingEntity?,
+        owner: OwnerEntity?
+    ): Boolean {
+        if (!session.isLoggedIn || session.role != SessionRole.CUSTOMER || session.customerId == null) {
+            return false
+        }
+        if (custEntity == null || custEntity.isDeleted || custEntity.status != CustomerStatus.ACTIVE.name) {
+            return false
+        }
+        if (custEntity.customerId != session.customerId) {
+            return false
+        }
+        if (session.ownerId != null && custEntity.ownerId > 0L && custEntity.ownerId != session.ownerId) {
+            return false
+        }
+        if (session.dairyId != null && custEntity.dairyId > 0L && custEntity.dairyId != session.dairyId) {
+            return false
+        }
+        if (mapping == null || !mapping.loginEnabled || mapping.accountStatus != CustomerStatus.ACTIVE.name) {
+            return false
+        }
+        if (mapping.sessionVersion != session.sessionVersion) {
+            return false
+        }
+        if (mapping.ownerId > 0L && custEntity.ownerId > 0L && mapping.ownerId != custEntity.ownerId) {
+            return false
+        }
+        if (mapping.dairyId > 0L && custEntity.dairyId > 0L && mapping.dairyId != custEntity.dairyId) {
+            return false
+        }
+        if (owner != null && owner.accountStatus != AccountStatus.ACTIVE.name) {
+            return false
+        }
+        return true
+    }
+
+    private fun deduplicateActiveCollections(
+        rows: List<MilkCollectionEntity>,
+        inBinIds: Set<Long>,
+        customerType: MilkType,
+        customerId: Long
+    ): List<MilkCollection> {
+        val activeRows = rows.filter { row ->
+            !row.isDeleted &&
+                !row.isReversed &&
+                row.collectionId !in inBinIds &&
+                row.customerId == customerId &&
+                matchesCustomerMilkType(customerType, MilkType.fromCode(row.milkType))
+        }.sortedWith(
+            compareByDescending<MilkCollectionEntity> { it.recordVersion }
+                .thenByDescending { it.modifiedAt }
+                .thenByDescending { it.collectionId }
+        )
+
+        val seenSyncUuids = HashSet<String>()
+        val seenSlotKeys = HashSet<String>()
+        val deduplicated = ArrayList<MilkCollection>(activeRows.size)
+        for (row in activeRows) {
+            val syncKey = row.syncUuid.trim()
+            if (syncKey.isNotEmpty() && !seenSyncUuids.add(syncKey)) {
+                continue
+            }
+            val slotKey = "${row.customerId}|${row.collectionDate}|${row.session}|${row.milkType}"
+            if (!seenSlotKeys.add(slotKey)) {
+                continue
+            }
+            deduplicated.add(row.toLedgerCollectionDomain())
+        }
+        return deduplicated.sortedWith(
+            compareByDescending<MilkCollection> { it.collectionDate }
+                .thenByDescending { it.createdAt }
+                .thenByDescending { it.collectionId }
+        )
+    }
+
+    private fun activeCustomerIdFromSession(session: SessionState): Long? {
         return if (session.isLoggedIn && session.role == SessionRole.CUSTOMER) session.customerId else null
     }
 
@@ -1311,17 +1528,9 @@ class CustomerAuthRepositoryImpl(
             return null
         }
         val customer = customerDao.getCustomerById(session.customerId) ?: return null
-        if (customer.isDeleted || customer.status != CustomerStatus.ACTIVE.name) return null
-        val mapping = authMappingDao.getByCustomerId(customer.customerId) ?: return null
-        if (!mapping.loginEnabled ||
-            mapping.accountStatus != CustomerStatus.ACTIVE.name ||
-            mapping.sessionVersion != session.sessionVersion
-        ) {
-            return null
-        }
-        val owner = ownerDao.getOwnerById(customer.ownerId)
-        if (owner != null && owner.accountStatus != AccountStatus.ACTIVE.name) return null
-        return customer
+        val mapping = authMappingDao.getByCustomerId(customer.customerId)
+        val owner = (session.ownerId ?: customer.ownerId.takeIf { it > 0L })?.let { ownerDao.getOwnerById(it) }
+        return if (isAuthorizedCustomerRecord(session, customer, mapping, owner)) customer else null
     }
 
     private fun matchesCustomerMilkType(customerType: MilkType, collectionType: MilkType): Boolean {

@@ -125,7 +125,12 @@ fun OwnerLoginScreen(
                 .testTag("owner_login_screen"),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            OmkarDairyLogo(emblemSize = 52.dp)
+            OmkarDairyLogo(
+                emblemSize = 52.dp,
+                titleOverride = appString(R.string.login_brand_name),
+                showSubtitle = false,
+                modifier = Modifier.testTag("login_brand_logo")
+            )
 
             Spacer(modifier = Modifier.height(6.dp))
 
@@ -167,8 +172,7 @@ fun OwnerLoginScreen(
                         keyboardType = KeyboardType.Text,
                         enabled = !state.isLoading,
                         testTag = "login_user_id_input",
-                        errorText = state.userIdError?.let { appString(it) },
-                        supportingHint = appString(R.string.hint_user_id)
+                        errorText = state.userIdError?.let { appString(it) }
                     )
 
                     DairyPasswordField(

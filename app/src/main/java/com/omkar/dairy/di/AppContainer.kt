@@ -9,6 +9,7 @@ import com.omkar.dairy.data.local.KeystoreCryptoManager
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.SessionPreferences
 import com.omkar.dairy.data.rate.RoomRateProvider
+import com.omkar.dairy.data.receipt.CustomerCloudSlipService
 import com.omkar.dairy.data.repository.AdminRepositoryImpl
 import com.omkar.dairy.data.repository.AdvanceRepositoryImpl
 import com.omkar.dairy.data.repository.AnimalFeedRepositoryImpl
@@ -107,7 +108,12 @@ class AppContainer(context: Context) {
     }
 
     val milkCollectionRepository: MilkCollectionRepository by lazy {
-        MilkCollectionRepositoryImpl(database, rateProvider, appContext)
+        MilkCollectionRepositoryImpl(
+            database = database,
+            rateProvider = rateProvider,
+            context = appContext,
+            receiptRepositoryProvider = { receiptRepository }
+        )
     }
 
     val customerLedgerRepository: CustomerLedgerRepository by lazy {
@@ -122,8 +128,21 @@ class AppContainer(context: Context) {
         AdvanceRepositoryImpl(database, appContext)
     }
 
+    val customerCloudSlipService: CustomerCloudSlipService by lazy {
+        CustomerCloudSlipService(
+            context = appContext,
+            database = database,
+            connectivityMonitor = connectivityMonitor
+        )
+    }
+
     val receiptRepository: ReceiptRepository by lazy {
-        ReceiptRepositoryImpl(appContext, database)
+        ReceiptRepositoryImpl(
+            context = appContext,
+            database = database,
+            connectivityMonitor = connectivityMonitor,
+            cloudSlipService = customerCloudSlipService
+        )
     }
 
     val customerAuthRepository: CustomerAuthRepository by lazy {
@@ -131,7 +150,8 @@ class AppContainer(context: Context) {
             database = database,
             sessionPreferences = sessionPreferences,
             receiptRepository = receiptRepository,
-            context = appContext
+            context = appContext,
+            cloudSlipService = customerCloudSlipService
         )
     }
 

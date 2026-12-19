@@ -406,3 +406,71 @@ test("Phase 15 enforces customer_portal and admins multi-role isolation", async 
   await assertFails(bobDb.doc("admins/admin_uid_1").get());
 });
 
+test("Customer cloud PDF slips enforce owner write, customer read-only, and tenant isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const cust1Db = testEnv.authenticatedContext("cust_uid_1").firestore();
+  const cust2Db = testEnv.authenticatedContext("cust_uid_2").firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const created = new Date(Date.now() - 5000);
+  const updated = new Date(Date.now() - 1000);
+
+  const slipRef = aliceDb.doc("dairies/DRY_00001/customer_slips/SLIP_101");
+  await assertSucceeds(
+    slipRef.set({
+      slipId: "SLIP_101",
+      dairyId: "DRY_00001",
+      ownerId: 1,
+      ownerUid: ALICE_UID,
+      customerId: 101,
+      customerCode: "C001",
+      customerName: "Ramesh Patil",
+      customerUid: "cust_uid_1",
+      milkType: "COW",
+      slipType: "TEN_DAY_SLIP",
+      session: "ALL",
+      periodStartDate: "2026-12-01",
+      periodEndDate: "2026-12-10",
+      storagePath: `customer_slips/${ALICE_UID}/cust_uid_1/SLIP_101.pdf`,
+      fileName: "SLIP_101.pdf",
+      checksumSha256: VALID_SHA256,
+      fileSizeBytes: 12345,
+      recordVersion: 1,
+      syncStatus: "SYNCED",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Owning customer can read, cannot edit/delete
+  await assertSucceeds(cust1Db.doc("dairies/DRY_00001/customer_slips/SLIP_101").get());
+  await assertFails(
+    cust1Db.doc("dairies/DRY_00001/customer_slips/SLIP_101").update({
+      fileSizeBytes: 999,
+      updatedAt: updated,
+    })
+  );
+  await assertFails(cust1Db.doc("dairies/DRY_00001/customer_slips/SLIP_101").delete());
+
+  // Other customer, other owner, and unauthenticated user strictly denied
+  await assertFails(cust2Db.doc("dairies/DRY_00001/customer_slips/SLIP_101").get());
+  await assertFails(bobDb.doc("dairies/DRY_00001/customer_slips/SLIP_101").get());
+  await assertFails(unauthDb.doc("dairies/DRY_00001/customer_slips/SLIP_101").get());
+
+  // Owner monotonic version update succeeds; version downgrade fails
+  await assertSucceeds(
+    slipRef.update({
+      recordVersion: 2,
+      fileSizeBytes: 15000,
+      updatedAt: updated,
+    })
+  );
+  await assertFails(
+    slipRef.update({
+      recordVersion: 1,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+

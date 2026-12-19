@@ -2052,7 +2052,8 @@
     <string name="p15_err_invalid_attachment">Invalid or unsupported file. Only JPEG, PNG, WEBP, or PDF within size limits allowed.</string>
 
     <!-- Phase 16: Unified Login, Variation Alerts, Delete Confirmation & Separated Salary Slips -->
-    <string name="unified_login_title">Omkar Dairy Sign In</string>
+    <string name="unified_login_title">Sign In</string>
+    <string name="login_brand_name">DairySphere Management</string>
     <string name="unified_login_subtitle">Sign in with your Admin, Dairy Owner, or Customer User ID</string>
     <string name="unified_login_footer_note">Role-based access is determined by your registered User ID. Self-registration is disabled.</string>
     <string name="label_user_id">User ID</string>
@@ -2113,4 +2114,77 @@
     <string name="msg_salary_slip_saved">Salary slip updated and queued for customer sync</string>
     <string name="customer_salary_slips_readonly_note">Saved and owner-edited salary slips appear here separately for Cow and Buffalo milk (read-only).</string>
     <string name="customer_salary_slips_empty">No salary slips found for this period yet.</string>
+
+    <!-- Customer Dashboard Redesign & Today's Milk Collection -->
+    <string name="cust_menu_grid_title">Customer Menu</string>
+    <string name="cust_menu_milk_collection">Milk Collection</string>
+    <string name="cust_menu_payment">Payment</string>
+    <string name="cust_menu_self_expense">Self Expense</string>
+    <string name="cust_menu_self_advance">Self Advance</string>
+    <string name="cust_menu_statement_slip">Statement Slip</string>
+    <string name="cust_menu_self_info">Self Info</string>
+    <string name="cust_menu_milk_collection_desc">Collection history</string>
+    <string name="cust_menu_payment_desc">Payment history</string>
+    <string name="cust_menu_self_expense_desc">Feed &amp; deductions</string>
+    <string name="cust_menu_self_advance_desc">Advance &amp; dues</string>
+    <string name="cust_menu_statement_slip_desc">Bills &amp; salary slips</string>
+    <string name="cust_menu_self_info_desc">Profile details</string>
+
+    <string name="cust_date_picker_title">Milk Collection Date</string>
+    <string name="cust_date_select_btn">Select Date</string>
+    <string name="cust_date_today_btn">Today</string>
+    <string name="cust_date_today_badge">Today</string>
+
+    <string name="cust_cow_summary_title">Cow Milk Summary</string>
+    <string name="cust_buffalo_summary_title">Buffalo Milk Summary</string>
+    <string name="cust_overall_summary_title">Total Milk Collection</string>
+    <string name="cust_summary_morning">Morning</string>
+    <string name="cust_summary_evening">Evening</string>
+    <string name="cust_summary_total">Total</string>
+    <string name="cust_summary_cow_total">Total Cow Milk</string>
+    <string name="cust_summary_buffalo_total">Total Buffalo Milk</string>
+    <string name="cust_summary_total_qty">Total Milk Quantity</string>
+
+    <string name="cust_today_entries_title">Milk Entry Details</string>
+    <string name="cust_today_empty_milk">No milk collection recorded today.</string>
+    <string name="cust_selected_date_empty_milk">No milk collection recorded for this date.</string>
+    <string name="cust_cow_entries_header">Cow Milk Entries</string>
+    <string name="cust_buffalo_entries_header">Buffalo Milk Entries</string>
+
+    <string name="cust_self_expense_feed_tab">Feed &amp; Expenses</string>
+    <string name="cust_self_expense_ledger_tab">Full Ledger</string>
+    <string name="cust_self_expense_balance_tab">Balance</string>
+    <string name="cust_self_expense_summary_title">Self Expense &amp; Deduction Summary</string>
+    <string name="cust_self_expense_debits_title">Deduction &amp; Debit Entries</string>
+    <string name="cust_self_expense_empty">No expense or deduction records available.</string>
+    <string name="cust_sync_refresh">Refresh</string>
+    <string name="cust_active_badge">Active</string>
+
+    <!-- Milk Variation Pre-Save Confirmation -->
+    <string name="variation_confirm_subtitle">Review the milk variation values below before saving:</string>
+    <string name="variation_varied_metrics_prefix">Varied Metrics: %1$s</string>
+    <string name="variation_entered_vs_avg">Entered: %1$s  •  Avg: %2$s</string>
+    <string name="action_continue_saving">Continue Saving</string>
+    <string name="action_cancel_and_correct">Cancel &amp; Correct</string>
+
+    <!-- Cloud Customer Account PDF Slips & Save-Time Rate Validation -->
+    <string name="action_save_to_account">Save to Account</string>
+    <string name="action_save_pdf_copy">Save PDF Copy</string>
+    <string name="action_view_pdf">View PDF</string>
+    <string name="cloud_slip_section_title">Customer Account PDF Slips</string>
+    <string name="cloud_slip_empty">No PDF slips saved to your account yet.</string>
+    <string name="cloud_slip_status_synced">Saved in Account</string>
+    <string name="cloud_slip_status_pending">Queued Offline</string>
+    <string name="cloud_slip_status_auth_needed">Saved Locally (Sign in for Cloud)</string>
+    <string name="cloud_slip_status_failed">Sync Failed • Retry</string>
+    <string name="msg_cloud_slip_saved">PDF slip saved to customer account.</string>
+    <string name="msg_cloud_slip_queued">PDF slip saved locally and queued for cloud sync.</string>
+    <string name="msg_cloud_slip_auth_queued">PDF slip saved locally. Sign in with Google to upload to Firebase Cloud.</string>
+    <string name="msg_cloud_slip_download_failed">Could not download PDF slip.</string>
+    <string name="rate_chart_save_check_hint">Rate will be validated against active rate chart on Save.</string>
+    <string name="rate_chart_missing_dialog_title">Rate Chart Unavailable</string>
+    <string name="rate_chart_missing_dialog_body">No active rate chart matches the selected date, milk type, Fat, or SNF. Please correct the values or configure the rate chart before saving.</string>
+    <string name="action_configure_rate_chart">Configure Rate Chart</string>
+    <string name="action_recalculate_rate">Recalculate Rate</string>
+    <string name="salary_slip_rate_missing_error">Rate chart unavailable for entered Fat/SNF.</string>
 </resources>

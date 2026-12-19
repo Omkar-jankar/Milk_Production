@@ -105,7 +105,12 @@ fun CustomerLoginScreen(
                 .testTag("customer_login_screen"),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            OmkarDairyLogo(emblemSize = 52.dp)
+            OmkarDairyLogo(
+                emblemSize = 52.dp,
+                titleOverride = appString(R.string.login_brand_name),
+                showSubtitle = false,
+                modifier = Modifier.testTag("customer_login_brand_logo")
+            )
 
             Spacer(modifier = Modifier.height(6.dp))
 

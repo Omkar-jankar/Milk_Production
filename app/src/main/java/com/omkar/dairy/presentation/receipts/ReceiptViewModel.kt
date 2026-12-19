@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.omkar.dairy.data.receipt.PdfGenerator
 import com.omkar.dairy.domain.model.AppLanguage
+import com.omkar.dairy.domain.model.CloudSlipSyncStatus
+import com.omkar.dairy.domain.model.CollectionSession
 import com.omkar.dairy.domain.model.Customer
 import com.omkar.dairy.domain.model.CustomerFilterQuery
 import com.omkar.dairy.domain.model.CustomerSalarySlip
@@ -21,9 +23,16 @@ import com.omkar.dairy.domain.model.ShareChannel
 import com.omkar.dairy.domain.model.ShareMessageDraft
 import com.omkar.dairy.domain.model.TenDayCycle
 import com.omkar.dairy.domain.model.TenDayMilkSlipData
+import com.omkar.dairy.domain.rate.RateLookupRequest
+import com.omkar.dairy.domain.rate.RateLookupResult
+import com.omkar.dairy.domain.rate.RatePendingReason
+import com.omkar.dairy.domain.rate.RateProvider
 import com.omkar.dairy.domain.repository.CustomerRepository
+import com.omkar.dairy.domain.repository.MilkCollectionRepository
 import com.omkar.dairy.domain.repository.ReceiptRepository
 import com.omkar.dairy.domain.repository.SettingsRepository
+import com.omkar.dairy.domain.usecase.MilkVariationEvaluator
+import com.omkar.dairy.domain.usecase.MilkVariationSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -139,7 +148,9 @@ fun computeCycleDates(year: Int, month: Int, cycle: TenDayCycle): Pair<String, S
 class ReceiptViewModel(
     private val receiptRepository: ReceiptRepository,
     private val customerRepository: CustomerRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val milkCollectionRepository: MilkCollectionRepository? = null,
+    private val rateProvider: RateProvider? = null
 ) : ViewModel() {
 
     val activeLanguage: StateFlow<AppLanguage> = settingsRepository.observeSettings()
@@ -193,6 +204,9 @@ class ReceiptViewModel(
 
     private val _tenDaySlipState = MutableStateFlow(TenDaySlipUiState())
     val tenDaySlipState: StateFlow<TenDaySlipUiState> = _tenDaySlipState.asStateFlow()
+
+    private val _tenDaySaveVariationAlert = MutableStateFlow<MilkVariationSummary?>(null)
+    val tenDaySaveVariationAlert: StateFlow<MilkVariationSummary?> = _tenDaySaveVariationAlert.asStateFlow()
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
@@ -364,6 +378,35 @@ class ReceiptViewModel(
                 }
             }
         }
+    }
+
+    fun saveReceiptToCustomerAccount(receiptId: Long) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            when (val res = receiptRepository.saveReceiptToCustomerAccount(receiptId)) {
+                is ReceiptResult.Success -> {
+                    val refreshed = receiptRepository.observeReceiptById(receiptId).first()
+                    if (refreshed != null) {
+                        _previewState.update { it.copy(receipt = refreshed) }
+                    }
+                    _isBusy.value = false
+                    _snackbarRes.value = cloudSyncSnackbarRes(res.data.metadata.syncStatus)
+                }
+
+                is ReceiptResult.Failure -> {
+                    _isBusy.value = false
+                    _errorRes.value = res.error.toStringRes()
+                }
+            }
+        }
+    }
+
+    @StringRes
+    private fun cloudSyncSnackbarRes(status: CloudSlipSyncStatus): Int = when (status) {
+        CloudSlipSyncStatus.SYNCED -> R.string.msg_cloud_slip_saved
+        CloudSlipSyncStatus.PENDING_UPLOAD,
+        CloudSlipSyncStatus.FAILED -> R.string.msg_cloud_slip_queued
+        CloudSlipSyncStatus.AUTH_REQUIRED -> R.string.msg_cloud_slip_auth_queued
     }
 
     fun prepareCollectionShareDraft(
@@ -667,6 +710,201 @@ class ReceiptViewModel(
         }
     }
 
+    fun dismissTenDaySaveVariationAlert() {
+        _tenDaySaveVariationAlert.value = null
+    }
+
+    fun saveTenDaySlipToCustomerAccount(
+        bypassVariationAlert: Boolean = false,
+        onComplete: (ReceiptRecord?) -> Unit = {}
+    ) {
+        val current = _tenDaySlipState.value
+        val custId = current.selectedCustomerId ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            if (!bypassVariationAlert) {
+                val slipData = current.data
+                val alert = evaluateTenDaySlipVariation(
+                    customerId = custId,
+                    slipData = slipData,
+                    startDate = current.startDate,
+                    endDate = current.endDate
+                )
+                if (alert != null && alert.isEvaluated && alert.hasAnyAlert) {
+                    _isBusy.value = false
+                    _tenDaySaveVariationAlert.value = alert
+                    return@launch
+                }
+            }
+            _tenDaySaveVariationAlert.value = null
+            val lang = settingsRepository.observeSettings().first().language
+            when (
+                val res = receiptRepository.saveTenDaySlipToCustomerAccount(
+                    customerId = custId,
+                    startDate = current.startDate,
+                    endDate = current.endDate,
+                    language = lang
+                )
+            ) {
+                is ReceiptResult.Success -> {
+                    val receipt = res.data.receipt ?: receiptRepository.observeReceiptsForCustomer(custId).first()
+                        .firstOrNull {
+                            it.receiptNumber == res.data.metadata.receiptNumber &&
+                                it.periodStartDate == current.startDate &&
+                                it.periodEndDate == current.endDate
+                        }
+                    if (receipt != null) {
+                        _tenDaySlipState.update { it.copy(generatedReceipt = receipt) }
+                    }
+                    _isBusy.value = false
+                    _snackbarRes.value = cloudSyncSnackbarRes(res.data.metadata.syncStatus)
+                    onComplete(receipt)
+                }
+
+                is ReceiptResult.Failure -> {
+                    _isBusy.value = false
+                    _errorRes.value = res.error.toStringRes()
+                    onComplete(null)
+                }
+            }
+        }
+    }
+
+    suspend fun lookupRateForSalarySlipEdit(
+        milkType: MilkType,
+        fat: Double,
+        snf: Double,
+        dateIso: String
+    ): RateLookupResult? {
+        val provider = rateProvider ?: return null
+        if (!fat.isFinite() || fat <= 0.0 || !snf.isFinite() || snf <= 0.0) {
+            return RateLookupResult.Pending(RatePendingReason.NO_ACTIVE_CHART_FOR_DATE)
+        }
+        val primary = provider.lookupRate(
+            RateLookupRequest(
+                collectionDate = dateIso,
+                session = CollectionSession.MORNING,
+                milkType = milkType,
+                fat = fat,
+                snf = snf
+            )
+        )
+        return if (primary is RateLookupResult.Calculated) {
+            primary
+        } else {
+            provider.lookupRate(
+                RateLookupRequest(
+                    collectionDate = dateIso,
+                    session = CollectionSession.EVENING,
+                    milkType = milkType,
+                    fat = fat,
+                    snf = snf
+                )
+            )
+        }
+    }
+
+    suspend fun evaluateSalarySlipVariation(
+        customerId: Long,
+        milkType: MilkType,
+        totalEntries: Int,
+        totalLiters: Double,
+        avgFat: Double,
+        avgSnf: Double,
+        periodStartDate: String,
+        periodEndDate: String
+    ): MilkVariationSummary? {
+        val perEntryLiters = if (totalEntries > 1) totalLiters / totalEntries.toDouble() else totalLiters
+        return evaluatePeriodMetricsVariation(
+            customerId = customerId,
+            milkType = milkType,
+            perEntryLiters = perEntryLiters,
+            fat = avgFat,
+            snf = avgSnf,
+            startDate = periodStartDate,
+            endDate = periodEndDate
+        )
+    }
+
+    private suspend fun evaluateTenDaySlipVariation(
+        customerId: Long,
+        slipData: TenDayMilkSlipData?,
+        startDate: String,
+        endDate: String
+    ): MilkVariationSummary? {
+        if (slipData == null) return null
+        val cowCount = slipData.cowDailyRows.sumOf {
+            (if (it.morning != null) 1 else 0) + (if (it.evening != null) 1 else 0)
+        }
+        slipData.cowTotals?.takeIf { cowCount > 0 && it.combinedLiters > 0.0 }?.let { t ->
+            val summary = evaluatePeriodMetricsVariation(
+                customerId = customerId,
+                milkType = MilkType.COW,
+                perEntryLiters = t.combinedLiters / cowCount.coerceAtLeast(1),
+                fat = t.combinedAvgFat,
+                snf = t.combinedAvgSnf,
+                startDate = startDate,
+                endDate = endDate
+            )
+            if (summary != null && summary.isEvaluated && summary.hasAnyAlert) return summary
+        }
+        val buffaloCount = slipData.buffaloDailyRows.sumOf {
+            (if (it.morning != null) 1 else 0) + (if (it.evening != null) 1 else 0)
+        }
+        slipData.buffaloTotals?.takeIf { buffaloCount > 0 && it.combinedLiters > 0.0 }?.let { t ->
+            val summary = evaluatePeriodMetricsVariation(
+                customerId = customerId,
+                milkType = MilkType.BUFFALO,
+                perEntryLiters = t.combinedLiters / buffaloCount.coerceAtLeast(1),
+                fat = t.combinedAvgFat,
+                snf = t.combinedAvgSnf,
+                startDate = startDate,
+                endDate = endDate
+            )
+            if (summary != null && summary.isEvaluated && summary.hasAnyAlert) return summary
+        }
+        return null
+    }
+
+    private suspend fun evaluatePeriodMetricsVariation(
+        customerId: Long,
+        milkType: MilkType,
+        perEntryLiters: Double,
+        fat: Double,
+        snf: Double,
+        startDate: String,
+        endDate: String
+    ): MilkVariationSummary? {
+        val repo = milkCollectionRepository ?: return null
+        val settings = settingsRepository.observeSettings().first()
+        if (!settings.variationAlertsEnabled || (milkType != MilkType.COW && milkType != MilkType.BUFFALO)) {
+            return null
+        }
+        val lookback = settings.variationLookbackCount.coerceIn(1, 100)
+        val minSamples = settings.variationMinSamples.coerceIn(1, 30)
+        val recent = repo.getRecentValidCollectionsForVariation(
+            customerId = customerId,
+            milkType = milkType,
+            excludeCollectionId = 0L,
+            limit = lookback + 30
+        )
+        val outsidePeriod = recent.filter { it.collectionDate < startDate || it.collectionDate > endDate }
+        val baseline = when {
+            outsidePeriod.size >= minSamples -> outsidePeriod.take(lookback)
+            recent.size >= minSamples -> recent.take(lookback)
+            else -> emptyList()
+        }
+        if (baseline.size < minSamples) return null
+        return MilkVariationEvaluator.evaluate(
+            recentCollections = baseline,
+            milkType = milkType,
+            liters = perEntryLiters,
+            fat = fat,
+            snf = snf,
+            settings = settings
+        )
+    }
+
     fun ensureTenDaySlipPdf(onReady: (ReceiptRecord) -> Unit) {
         val current = _tenDaySlipState.value
         val custId = current.selectedCustomerId ?: return
@@ -721,14 +959,18 @@ class ReceiptViewModel(
     class Factory(
         private val receiptRepository: ReceiptRepository,
         private val customerRepository: CustomerRepository,
-        private val settingsRepository: SettingsRepository
+        private val settingsRepository: SettingsRepository,
+        private val milkCollectionRepository: MilkCollectionRepository? = null,
+        private val rateProvider: RateProvider? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return ReceiptViewModel(
                 receiptRepository = receiptRepository,
                 customerRepository = customerRepository,
-                settingsRepository = settingsRepository
+                settingsRepository = settingsRepository,
+                milkCollectionRepository = milkCollectionRepository,
+                rateProvider = rateProvider
             ) as T
         }
     }

@@ -11,6 +11,7 @@ import com.omkar.dairy.data.entity.ReceiptEntity
 import com.omkar.dairy.data.entity.ReceiptSequenceEntity
 import com.omkar.dairy.data.entity.SalarySlipEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
+import com.omkar.dairy.data.receipt.CustomerCloudSlipService
 import com.omkar.dairy.data.receipt.FeedPdfGenerator
 import com.omkar.dairy.data.receipt.PdfGenerator
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
@@ -18,6 +19,9 @@ import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.AppLanguage
 import com.omkar.dairy.domain.model.AuditActionType
 import com.omkar.dairy.domain.model.AuditModule
+import com.omkar.dairy.domain.model.CloudSlipSaveOutcome
+import com.omkar.dairy.domain.model.CloudSlipType
+import com.omkar.dairy.domain.model.CustomerCloudSlipMetadata
 import com.omkar.dairy.domain.model.SyncRecordStatus
 import com.omkar.dairy.domain.model.CollectionSession
 import com.omkar.dairy.domain.model.CustomerSalarySlip
@@ -44,11 +48,14 @@ import com.omkar.dairy.domain.rate.CollectionMoneyCalculator
 import com.omkar.dairy.domain.repository.ReceiptRepository
 import com.omkar.dairy.domain.usecase.LedgerValidation
 import com.omkar.dairy.domain.usecase.MessageTemplateProvider
+import com.omkar.dairy.utils.ConnectivityMonitor
 import com.omkar.dairy.utils.DateTimeFormatterUtil
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -60,7 +67,13 @@ import java.util.Locale
 
 class ReceiptRepositoryImpl(
     private val context: Context,
-    private val database: OmkarDairyDatabase
+    private val database: OmkarDairyDatabase,
+    private val connectivityMonitor: ConnectivityMonitor? = null,
+    private val cloudSlipService: CustomerCloudSlipService = CustomerCloudSlipService(
+        context = context.applicationContext,
+        database = database,
+        connectivityMonitor = connectivityMonitor
+    )
 ) : ReceiptRepository {
 
     private val appContext = context.applicationContext
@@ -770,6 +783,14 @@ class ReceiptRepositoryImpl(
             }
             if (res is ReceiptResult.Success) {
                 SyncScheduler.enqueueImmediateSync(appContext)
+                val lang = AppLanguage.fromCode(database.appSettingsDao().getSettings()?.selectedLanguage)
+                generateSalarySlipReceipt(
+                    customerId = customerId,
+                    startDate = startDate,
+                    endDate = endDate,
+                    milkType = milkType,
+                    language = lang
+                )
             }
             res
         } catch (_: Throwable) {
@@ -857,6 +878,12 @@ class ReceiptRepositoryImpl(
                 )
             }
             if (result is ReceiptResult.Success) {
+                syncReceiptToCustomerAccountInternal(
+                    record = result.data,
+                    slipTypeOverride = if (milkType == MilkType.BUFFALO) CloudSlipType.BUFFALO_SALARY_SLIP else CloudSlipType.COW_SALARY_SLIP,
+                    milkTypeOverride = milkType.name,
+                    sessionOverride = "ALL"
+                )
                 SyncScheduler.enqueueImmediateSync(appContext)
             }
             result
@@ -1178,6 +1205,14 @@ class ReceiptRepositoryImpl(
                 )
             }
             if (result is ReceiptResult.Success) {
+                val coll = collectionDao.getById(collectionId)
+                syncReceiptToCustomerAccountInternal(
+                    record = result.data,
+                    slipTypeOverride = CloudSlipType.MILK_COLLECTION,
+                    milkTypeOverride = coll?.milkType,
+                    sessionOverride = coll?.session,
+                    collectionDateOverride = coll?.collectionDate
+                )
                 SyncScheduler.enqueueImmediateSync(appContext)
             }
             result
@@ -1293,6 +1328,10 @@ class ReceiptRepositoryImpl(
                 )
             }
             if (result is ReceiptResult.Success) {
+                syncReceiptToCustomerAccountInternal(
+                    record = result.data,
+                    slipTypeOverride = CloudSlipType.PAYMENT
+                )
                 SyncScheduler.enqueueImmediateSync(appContext)
             }
             result
@@ -1394,6 +1433,10 @@ class ReceiptRepositoryImpl(
                 )
             }
             if (result is ReceiptResult.Success) {
+                syncReceiptToCustomerAccountInternal(
+                    record = result.data,
+                    slipTypeOverride = CloudSlipType.ADVANCE
+                )
                 SyncScheduler.enqueueImmediateSync(appContext)
             }
             result
@@ -1473,6 +1516,10 @@ class ReceiptRepositoryImpl(
                 )
             }
             if (result is ReceiptResult.Success) {
+                syncReceiptToCustomerAccountInternal(
+                    record = result.data,
+                    slipTypeOverride = CloudSlipType.CUSTOMER_LEDGER_STATEMENT
+                )
                 SyncScheduler.enqueueImmediateSync(appContext)
             }
             result
@@ -1561,6 +1608,10 @@ class ReceiptRepositoryImpl(
                 )
             }
             if (result is ReceiptResult.Success) {
+                syncReceiptToCustomerAccountInternal(
+                    record = result.data,
+                    slipTypeOverride = CloudSlipType.MONTHLY_STATEMENT
+                )
                 SyncScheduler.enqueueImmediateSync(appContext)
             }
             result
@@ -1641,6 +1692,12 @@ class ReceiptRepositoryImpl(
                 )
             }
             if (result is ReceiptResult.Success) {
+                syncReceiptToCustomerAccountInternal(
+                    record = result.data,
+                    slipTypeOverride = CloudSlipType.TEN_DAY_SLIP,
+                    milkTypeOverride = customer.milkType.name,
+                    sessionOverride = "ALL"
+                )
                 SyncScheduler.enqueueImmediateSync(appContext)
             }
             result
@@ -1793,6 +1850,10 @@ class ReceiptRepositoryImpl(
                 )
             }
             if (result is ReceiptResult.Success) {
+                syncReceiptToCustomerAccountInternal(
+                    record = result.data,
+                    slipTypeOverride = CloudSlipType.ANIMAL_FEED_SALE
+                )
                 SyncScheduler.enqueueImmediateSync(appContext)
             }
             result
@@ -1912,6 +1973,10 @@ class ReceiptRepositoryImpl(
                 )
             }
             if (result is ReceiptResult.Success) {
+                syncReceiptToCustomerAccountInternal(
+                    record = result.data,
+                    slipTypeOverride = CloudSlipType.ANIMAL_FEED_PAYMENT
+                )
                 SyncScheduler.enqueueImmediateSync(appContext)
             }
             result
@@ -1981,6 +2046,12 @@ class ReceiptRepositoryImpl(
                     )
                 }
                 if (result is ReceiptResult.Success) {
+                    syncReceiptToCustomerAccountInternal(
+                        record = result.data,
+                        slipTypeOverride = if (milkType == MilkType.BUFFALO) CloudSlipType.BUFFALO_SALARY_SLIP else CloudSlipType.COW_SALARY_SLIP,
+                        milkTypeOverride = milkType.name,
+                        sessionOverride = "ALL"
+                    )
                     SyncScheduler.enqueueImmediateSync(appContext)
                 }
                 result
@@ -2039,6 +2110,12 @@ class ReceiptRepositoryImpl(
                     )
                 }
                 if (result is ReceiptResult.Success) {
+                    syncReceiptToCustomerAccountInternal(
+                        record = result.data,
+                        slipTypeOverride = CloudSlipType.TEN_DAY_SLIP,
+                        milkTypeOverride = customer.milkType.name,
+                        sessionOverride = "ALL"
+                    )
                     SyncScheduler.enqueueImmediateSync(appContext)
                 }
                 result
@@ -2094,6 +2171,10 @@ class ReceiptRepositoryImpl(
                 )
             }
             if (result is ReceiptResult.Success) {
+                syncReceiptToCustomerAccountInternal(
+                    record = result.data,
+                    slipTypeOverride = CloudSlipType.CUSTOMER_LEDGER_STATEMENT
+                )
                 SyncScheduler.enqueueImmediateSync(appContext)
             }
             result
@@ -2157,6 +2238,10 @@ class ReceiptRepositoryImpl(
                 )
             }
             if (result is ReceiptResult.Success) {
+                syncReceiptToCustomerAccountInternal(
+                    record = result.data,
+                    slipTypeOverride = CloudSlipType.MONTHLY_STATEMENT
+                )
                 SyncScheduler.enqueueImmediateSync(appContext)
             }
             result
@@ -2647,4 +2732,179 @@ class ReceiptRepositoryImpl(
         createdAt = createdAt,
         updatedAt = updatedAt
     )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeCloudSlipsForCustomer(customerId: Long): Flow<List<CustomerCloudSlipMetadata>> {
+        return customerDao.observeCustomerById(customerId).flatMapLatest { cust ->
+            cloudSlipService.observeCustomerSlips((cust?.dairyId ?: 1L).coerceAtLeast(1L), customerId)
+        }
+    }
+
+    override fun observeAllCloudSlipsForDairy(dairyId: Long): Flow<List<CustomerCloudSlipMetadata>> {
+        return cloudSlipService.observeDairySlips(dairyId.coerceAtLeast(1L))
+    }
+
+    override suspend fun saveReceiptToCustomerAccount(
+        receiptId: Long
+    ): ReceiptResult<CloudSlipSaveOutcome> = withContext(Dispatchers.IO) {
+        val entity = receiptDao.getById(receiptId)
+            ?: return@withContext ReceiptResult.Failure(ReceiptError.RECEIPT_NOT_FOUND)
+        val custEntity = customerDao.getCustomerById(entity.customerId)
+            ?: return@withContext ReceiptResult.Failure(ReceiptError.CUSTOMER_NOT_FOUND)
+        val record = entity.toDomain(
+            customerCode = custEntity.customerCode,
+            customerName = custEntity.customerName,
+            customerMobile = custEntity.mobileNumber
+        )
+        val outcome = syncReceiptToCustomerAccountInternal(record = record)
+            ?: return@withContext ReceiptResult.Failure(ReceiptError.FILE_NOT_AVAILABLE)
+        ReceiptResult.Success(outcome)
+    }
+
+    override suspend fun saveTenDaySlipToCustomerAccount(
+        customerId: Long,
+        startDate: String,
+        endDate: String,
+        language: AppLanguage
+    ): ReceiptResult<CloudSlipSaveOutcome> = withContext(Dispatchers.IO) {
+        val genRes = generateTenDayMilkSlipReceipt(customerId, startDate, endDate, language)
+        if (genRes is ReceiptResult.Failure) return@withContext genRes
+        val record = (genRes as ReceiptResult.Success).data
+        val custEntity = customerDao.getCustomerById(customerId)
+            ?: return@withContext ReceiptResult.Failure(ReceiptError.CUSTOMER_NOT_FOUND)
+        val outcome = syncReceiptToCustomerAccountInternal(
+            record = record,
+            slipTypeOverride = CloudSlipType.TEN_DAY_SLIP,
+            milkTypeOverride = custEntity.milkType,
+            sessionOverride = "ALL"
+        ) ?: return@withContext ReceiptResult.Failure(ReceiptError.FILE_NOT_AVAILABLE)
+        ReceiptResult.Success(outcome)
+    }
+
+    override suspend fun saveSalarySlipToCustomerAccount(
+        customerId: Long,
+        startDate: String,
+        endDate: String,
+        milkType: MilkType,
+        language: AppLanguage
+    ): ReceiptResult<CloudSlipSaveOutcome> = withContext(Dispatchers.IO) {
+        val genRes = generateSalarySlipReceipt(customerId, startDate, endDate, milkType, language)
+        if (genRes is ReceiptResult.Failure) return@withContext genRes
+        val record = (genRes as ReceiptResult.Success).data
+        val outcome = syncReceiptToCustomerAccountInternal(
+            record = record,
+            slipTypeOverride = if (milkType == MilkType.BUFFALO) CloudSlipType.BUFFALO_SALARY_SLIP else CloudSlipType.COW_SALARY_SLIP,
+            milkTypeOverride = milkType.name,
+            sessionOverride = "ALL"
+        ) ?: return@withContext ReceiptResult.Failure(ReceiptError.FILE_NOT_AVAILABLE)
+        ReceiptResult.Success(outcome)
+    }
+
+    override suspend fun downloadCloudSlipPdf(slipId: String): ReceiptResult<File> =
+        withContext(Dispatchers.IO) {
+            val file = cloudSlipService.downloadSlipPdf(slipId)
+                ?: return@withContext ReceiptResult.Failure(ReceiptError.FILE_NOT_AVAILABLE)
+            ReceiptResult.Success(file)
+        }
+
+    override suspend fun syncPendingCloudSlips(): Int {
+        return cloudSlipService.syncPendingCloudSlips()
+    }
+
+    private suspend fun syncReceiptToCustomerAccountInternal(
+        record: ReceiptRecord,
+        slipTypeOverride: CloudSlipType? = null,
+        milkTypeOverride: String? = null,
+        sessionOverride: String? = null,
+        collectionDateOverride: String? = null
+    ): CloudSlipSaveOutcome? {
+        val custEntity = customerDao.getCustomerById(record.customerId) ?: return null
+        val pdfFile = record.fileUri?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
+            ?: PdfGenerator.resolveReceiptFile(appContext, record.fileName).takeIf { it.exists() && it.length() > 0L }
+            ?: return null
+
+        val inferredType = slipTypeOverride ?: when {
+            record.fileName.startsWith("TenDaySlip_") -> CloudSlipType.TEN_DAY_SLIP
+            record.fileName.startsWith("SalarySlip_COW") -> CloudSlipType.COW_SALARY_SLIP
+            record.fileName.startsWith("SalarySlip_BUFFALO") -> CloudSlipType.BUFFALO_SALARY_SLIP
+            record.receiptType == ReceiptType.MILK_COLLECTION -> CloudSlipType.MILK_COLLECTION
+            record.receiptType == ReceiptType.MONTHLY_STATEMENT -> CloudSlipType.MONTHLY_STATEMENT
+            record.receiptType == ReceiptType.PAYMENT -> CloudSlipType.PAYMENT
+            record.receiptType == ReceiptType.ADVANCE -> CloudSlipType.ADVANCE
+            record.receiptType == ReceiptType.ANIMAL_FEED_SALE -> CloudSlipType.ANIMAL_FEED_SALE
+            record.receiptType == ReceiptType.ANIMAL_FEED_PAYMENT -> CloudSlipType.ANIMAL_FEED_PAYMENT
+            else -> CloudSlipType.CUSTOMER_LEDGER_STATEMENT
+        }
+
+        val collEntity = if (inferredType == CloudSlipType.MILK_COLLECTION && record.sourceTransactionId != null) {
+            collectionDao.getById(record.sourceTransactionId)
+        } else {
+            null
+        }
+
+        val resolvedMilkType = milkTypeOverride ?: when (inferredType) {
+            CloudSlipType.COW_SALARY_SLIP -> MilkType.COW.name
+            CloudSlipType.BUFFALO_SALARY_SLIP -> MilkType.BUFFALO.name
+            CloudSlipType.MILK_COLLECTION -> collEntity?.milkType ?: custEntity.milkType
+            else -> custEntity.milkType
+        }
+        val resolvedSession = sessionOverride ?: collEntity?.session ?: "ALL"
+        val resolvedCollDate = collectionDateOverride ?: collEntity?.collectionDate ?: if (inferredType == CloudSlipType.MILK_COLLECTION) {
+            record.periodStartDate
+        } else {
+            null
+        }
+
+        val deterministicSlipId = when (inferredType) {
+            CloudSlipType.TEN_DAY_SLIP ->
+                "TEN_DAY_${custEntity.customerId}_${record.periodStartDate ?: "NA"}_${record.periodEndDate ?: "NA"}"
+            CloudSlipType.COW_SALARY_SLIP ->
+                "SAL_${custEntity.customerId}_COW_${record.periodStartDate ?: "NA"}_${record.periodEndDate ?: "NA"}"
+            CloudSlipType.BUFFALO_SALARY_SLIP ->
+                "SAL_${custEntity.customerId}_BUFFALO_${record.periodStartDate ?: "NA"}_${record.periodEndDate ?: "NA"}"
+            CloudSlipType.MILK_COLLECTION ->
+                "COLL_${record.sourceTransactionId ?: record.receiptId}"
+            CloudSlipType.MONTHLY_STATEMENT ->
+                "MTH_${custEntity.customerId}_${record.periodStartDate ?: "NA"}"
+            CloudSlipType.PAYMENT ->
+                "PAY_${record.sourceTransactionId ?: record.receiptId}"
+            CloudSlipType.ADVANCE ->
+                "ADV_${record.sourceTransactionId ?: record.receiptId}"
+            CloudSlipType.ANIMAL_FEED_SALE ->
+                "FEED_${record.sourceTransactionId ?: record.receiptId}"
+            CloudSlipType.ANIMAL_FEED_PAYMENT ->
+                "FPAY_${record.sourceTransactionId ?: record.receiptId}"
+            CloudSlipType.CUSTOMER_LEDGER_STATEMENT ->
+                "STMT_${record.receiptId}"
+        }
+
+        val dairyProfile = dairyProfileDao.getDairyProfileByOwnerId(custEntity.ownerId)
+            ?: dairyProfileDao.getDairyProfile()
+        val dairyCode = dairyProfile?.tenantDairyCode?.takeIf { it.isNotBlank() }
+            ?: dairyProfile?.dairyCode?.takeIf { it.isNotBlank() }
+            ?: "DRY_${custEntity.dairyId.coerceAtLeast(1L).toString().padStart(5, '0')}"
+
+        val linkedCustomerUid = runCatching {
+            database.customerAuthMappingDao().getByCustomerId(custEntity.customerId)?.authUid
+        }.getOrNull()
+
+        return cloudSlipService.saveOrSyncSlip(
+            slipId = deterministicSlipId,
+            dairyId = custEntity.dairyId.coerceAtLeast(1L),
+            dairyCode = dairyCode,
+            ownerId = custEntity.ownerId.coerceAtLeast(1L),
+            customerId = custEntity.customerId,
+            customerCode = custEntity.customerCode,
+            customerName = custEntity.customerName,
+            customerUid = linkedCustomerUid,
+            receipt = record,
+            slipType = inferredType,
+            milkTypeCode = resolvedMilkType,
+            sessionCode = resolvedSession,
+            collectionDate = resolvedCollDate,
+            periodStartDate = record.periodStartDate,
+            periodEndDate = record.periodEndDate,
+            sourcePdfFile = pdfFile
+        )
+    }
 }

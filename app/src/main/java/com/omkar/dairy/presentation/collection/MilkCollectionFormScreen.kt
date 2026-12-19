@@ -110,7 +110,8 @@ fun MilkCollectionFormScreen(
     initialDateIso: String?,
     initialSession: CollectionSession?,
     onBack: () -> Unit,
-    onSavedSuccess: (Long) -> Unit
+    onSavedSuccess: (Long) -> Unit,
+    onOpenRateChart: () -> Unit = {}
 ) {
     val state by viewModel.formState.collectAsStateWithLifecycle()
     val activeCustomers by viewModel.activeCustomers.collectAsStateWithLifecycle()
@@ -196,7 +197,7 @@ fun MilkCollectionFormScreen(
                 ) {
                     OutlinedButton(
                         onClick = viewModel::requestReset,
-                        enabled = !state.isSaving,
+                        enabled = !state.isSaving && !state.isEvaluatingVariation,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
@@ -216,7 +217,7 @@ fun MilkCollectionFormScreen(
                     }
                     Button(
                         onClick = viewModel::submitForm,
-                        enabled = !state.isSaving && !state.isLoadingRecord,
+                        enabled = !state.isSaving && !state.isEvaluatingVariation && !state.isLoadingRecord,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
@@ -227,7 +228,7 @@ fun MilkCollectionFormScreen(
                             .height(52.dp)
                             .testTag("collection_save_button")
                     ) {
-                        if (state.isSaving) {
+                        if (state.isSaving || state.isEvaluatingVariation) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(22.dp),
                                 strokeWidth = 2.5.dp,
@@ -567,7 +568,7 @@ fun MilkCollectionFormScreen(
                                     keyboardType = KeyboardType.Decimal,
                                     testTag = "collection_fat_input",
                                     errorText = state.fatError?.let { appString(it) },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1.18f)
                                 )
                                 DairyFormTextField(
                                     value = state.snfText,
@@ -577,15 +578,10 @@ fun MilkCollectionFormScreen(
                                     keyboardType = KeyboardType.Decimal,
                                     testTag = "collection_snf_input",
                                     errorText = state.snfError?.let { appString(it) },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(0.82f)
                                 )
                             }
                         }
-                    }
-
-                    // E2. Live Milk Quantity, Fat & SNF Variation Alert Card (Non-blocking)
-                    if (state.variationSummary.isEvaluated && state.variationSummary.hasAnyMetric) {
-                        MilkVariationAlertCard(summary = state.variationSummary)
                     }
 
                     // F. Rate & Total Amount Card (Phase 4 Ready Abstraction)
@@ -603,8 +599,6 @@ fun MilkCollectionFormScreen(
                         ) {
                             when (val rate = state.ratePreview) {
                                 is RateLookupResult.Pending -> {
-                                    val hasQualityInputs = state.fatText.isNotBlank() && state.snfText.isNotBlank()
-                                    val isAmbiguous = hasQualityInputs && rate.reason == RatePendingReason.AMBIGUOUS_CONFIGURATION
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -616,10 +610,10 @@ fun MilkCollectionFormScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
-                                            text = appString(R.string.rate_chart_unavailable),
+                                            text = "--",
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (isAmbiguous) MaterialTheme.colorScheme.error else OmkarColors.WarningAmber
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     Row(
@@ -633,20 +627,16 @@ fun MilkCollectionFormScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
-                                            text = appString(R.string.rate_status_pending),
+                                            text = "--",
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (isAmbiguous) MaterialTheme.colorScheme.error else OmkarColors.WarningAmber
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     Text(
-                                        text = if (hasQualityInputs) {
-                                            pendingReasonLabel(rate.reason)
-                                        } else {
-                                            appString(R.string.rate_pending_info_note)
-                                        },
+                                        text = appString(R.string.rate_chart_save_check_hint),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (isAmbiguous) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
 
@@ -852,6 +842,74 @@ fun MilkCollectionFormScreen(
         )
     }
 
+    // Save-Time Rate Chart Unavailable Alert Dialog
+    if (state.showRateChartMissingDialog) {
+        val reasonText = state.missingRateReason?.let { pendingReasonLabel(it) }
+        AlertDialog(
+            onDismissRequest = viewModel::dismissRateChartMissingDialog,
+            modifier = Modifier.testTag("collection_rate_chart_missing_dialog"),
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = OmkarColors.WarningAmber
+                )
+            },
+            title = {
+                Text(
+                    text = appString(R.string.rate_chart_missing_dialog_title),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = appString(R.string.rate_chart_missing_dialog_body),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (!reasonText.isNullOrBlank()) {
+                        Text(
+                            text = reasonText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.dismissRateChartMissingDialog()
+                        onOpenRateChart()
+                    },
+                    modifier = Modifier.testTag("rate_missing_configure_button")
+                ) {
+                    Text(appString(R.string.action_configure_rate_chart))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = viewModel::dismissRateChartMissingDialog,
+                    modifier = Modifier.testTag("rate_missing_cancel_button")
+                ) {
+                    Text(appString(R.string.action_cancel_and_correct))
+                }
+            }
+        )
+    }
+
+    // Milk Variation Confirmation Dialog (Shown on Save click BEFORE saving)
+    if (state.showVariationConfirmDialog) {
+        MilkVariationConfirmDialog(
+            customer = state.selectedCustomer,
+            summary = state.variationSummary,
+            isSaving = state.isSaving,
+            onContinueSave = viewModel::confirmVariationAndSave,
+            onCancelAndCorrect = viewModel::dismissVariationConfirmDialog
+        )
+    }
+
     // Discard Confirmation Dialog
     if (state.showDiscardDialog) {
         AlertDialog(
@@ -983,85 +1041,182 @@ private fun CustomerPickerRow(
 }
 
 @Composable
-private fun MilkVariationAlertCard(summary: MilkVariationSummary) {
-    val cardBorderColor = if (summary.hasAnyAlert) {
-        OmkarColors.WarningAmber.copy(alpha = 0.7f)
-    } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
-    }
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, cardBorderColor),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("collection_variation_alert_card")
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.WarningAmber,
-                        contentDescription = null,
-                        tint = if (summary.hasAnyAlert) OmkarColors.WarningAmber else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = appString(R.string.variation_card_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Text(
-                    text = appString(
-                        R.string.variation_sample_basis,
-                        milkTypeLabel(summary.milkType),
-                        summary.sampleCount
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+internal fun MilkVariationConfirmDialog(
+    customer: Customer?,
+    summary: MilkVariationSummary,
+    isSaving: Boolean,
+    periodContextText: String? = null,
+    onContinueSave: () -> Unit,
+    onCancelAndCorrect: () -> Unit
+) {
+    val qtyLabel = appString(R.string.variation_metric_qty)
+    val fatLabel = appString(R.string.variation_metric_fat)
+    val snfLabel = appString(R.string.variation_metric_snf)
+    val highText = appString(R.string.variation_status_high)
+    val lowText = appString(R.string.variation_status_low)
 
-            summary.quantity?.let { detail ->
-                VariationMetricRow(
-                    label = appString(R.string.variation_metric_qty),
-                    detail = detail,
-                    isPercentage = true,
-                    unitSuffix = " L",
-                    testTag = "variation_metric_qty"
-                )
-            }
-            summary.fat?.let { detail ->
-                VariationMetricRow(
-                    label = appString(R.string.variation_metric_fat),
-                    detail = detail,
-                    isPercentage = false,
-                    unitSuffix = "",
-                    testTag = "variation_metric_fat"
-                )
-            }
-            summary.snf?.let { detail ->
-                VariationMetricRow(
-                    label = appString(R.string.variation_metric_snf),
-                    detail = detail,
-                    isPercentage = false,
-                    unitSuffix = "",
-                    testTag = "variation_metric_snf"
-                )
-            }
+    val variedLabels = buildList {
+        summary.quantity?.takeIf { it.status != VariationStatus.NORMAL }?.let {
+            val s = if (it.status == VariationStatus.HIGH) highText else lowText
+            add("$qtyLabel ($s)")
+        }
+        summary.fat?.takeIf { it.status != VariationStatus.NORMAL }?.let {
+            val s = if (it.status == VariationStatus.HIGH) highText else lowText
+            add("$fatLabel ($s)")
+        }
+        summary.snf?.takeIf { it.status != VariationStatus.NORMAL }?.let {
+            val s = if (it.status == VariationStatus.HIGH) highText else lowText
+            add("$snfLabel ($s)")
         }
     }
+
+    val hasHigh = listOfNotNull(summary.quantity, summary.fat, summary.snf)
+        .any { it.status == VariationStatus.HIGH }
+    val headerTint = if (hasHigh) OmkarColors.ErrorRed else OmkarColors.SuccessGreen
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onCancelAndCorrect() },
+        modifier = Modifier.testTag("collection_variation_confirm_dialog"),
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = headerTint
+            )
+        },
+        title = {
+            Text(
+                text = appString(R.string.variation_card_title),
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = appString(R.string.variation_confirm_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            if (customer != null) {
+                                Text(
+                                    text = "${customer.customerCode} • ${customer.customerName}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("variation_dialog_customer")
+                                )
+                            }
+                            if (!periodContextText.isNullOrBlank()) {
+                                Text(
+                                    text = periodContextText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                text = appString(
+                                    R.string.variation_sample_basis,
+                                    milkTypeLabel(summary.milkType),
+                                    summary.sampleCount
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        MilkTypeBadge(
+                            milkType = summary.milkType,
+                            modifier = Modifier.testTag("variation_dialog_milk_type")
+                        )
+                    }
+                }
+
+                if (variedLabels.isNotEmpty()) {
+                    Text(
+                        text = appString(
+                            R.string.variation_varied_metrics_prefix,
+                            variedLabels.joinToString(", ")
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = headerTint,
+                        modifier = Modifier.testTag("variation_varied_summary")
+                    )
+                }
+
+                summary.quantity?.let { detail ->
+                    VariationMetricRow(
+                        label = qtyLabel,
+                        detail = detail,
+                        isPercentage = true,
+                        unitSuffix = " L",
+                        testTag = "variation_metric_qty"
+                    )
+                }
+                summary.fat?.let { detail ->
+                    VariationMetricRow(
+                        label = fatLabel,
+                        detail = detail,
+                        isPercentage = false,
+                        unitSuffix = "",
+                        testTag = "variation_metric_fat"
+                    )
+                }
+                summary.snf?.let { detail ->
+                    VariationMetricRow(
+                        label = snfLabel,
+                        detail = detail,
+                        isPercentage = false,
+                        unitSuffix = "",
+                        testTag = "variation_metric_snf"
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onContinueSave,
+                enabled = !isSaving,
+                modifier = Modifier.testTag("confirm_variation_continue_save_button")
+            ) {
+                Text(
+                    text = appString(R.string.action_continue_saving),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onCancelAndCorrect,
+                enabled = !isSaving,
+                modifier = Modifier.testTag("confirm_variation_cancel_button")
+            ) {
+                Text(appString(R.string.action_cancel_and_correct))
+            }
+        }
+    )
 }
 
 @Composable
@@ -1091,6 +1246,7 @@ private fun VariationMetricRow(
     }
 
     val signPrefix = if (detail.delta > 0) "+" else ""
+    val currentFormatted = String.format(java.util.Locale.US, "%.2f", detail.currentValue) + unitSuffix
     val avgFormatted = String.format(java.util.Locale.US, "%.2f", detail.averageValue) + unitSuffix
     val deltaText = if (isPercentage) {
         val pctFormatted = String.format(java.util.Locale.US, "%.1f", detail.percentDelta)
@@ -1102,6 +1258,7 @@ private fun VariationMetricRow(
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = bgColor,
+        border = BorderStroke(1.dp, textColor.copy(alpha = 0.25f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag)
@@ -1121,9 +1278,9 @@ private fun VariationMetricRow(
                     color = textColor
                 )
                 Text(
-                    text = appString(R.string.variation_avg_label, avgFormatted),
+                    text = appString(R.string.variation_entered_vs_avg, currentFormatted, avgFormatted),
                     style = MaterialTheme.typography.labelSmall,
-                    color = textColor.copy(alpha = 0.85f)
+                    color = textColor.copy(alpha = 0.88f)
                 )
             }
             Text(

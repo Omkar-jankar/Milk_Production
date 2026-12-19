@@ -116,6 +116,15 @@ interface RecycleBinDao {
     )
     suspend fun findActiveBySource(entityTable: String, originalRecordId: Long): RecycleBinEntity?
 
+    @Query(
+        """
+        SELECT originalRecordId FROM recycle_bin
+        WHERE entityTable = :entityTable
+          AND status = 'IN_BIN'
+        """
+    )
+    fun observeActiveOriginalIdsForTable(entityTable: String): Flow<List<Long>>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: RecycleBinEntity): Long
 

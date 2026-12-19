@@ -169,6 +169,35 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidCustomerSlipDoc(data, dairyId, slipId) {
+      return data.slipId is string && data.slipId == slipId &&
+             data.dairyId is string && data.dairyId == dairyId &&
+             data.ownerId is int && data.ownerId >= 1 &&
+             data.ownerUid is string && isValidId(data.ownerUid) &&
+             data.customerId is int && data.customerId >= 1 &&
+             data.customerCode is string && data.customerCode.size() >= 1 && data.customerCode.size() <= 40 &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+             (!('customerUid' in data) || data.customerUid == null || (data.customerUid is string && isValidId(data.customerUid))) &&
+             data.milkType in ['COW', 'BUFFALO', 'BOTH'] &&
+             data.slipType in [
+               'TEN_DAY_SLIP', 'COW_SALARY_SLIP', 'BUFFALO_SALARY_SLIP',
+               'MILK_COLLECTION', 'MONTHLY_STATEMENT', 'CUSTOMER_LEDGER_STATEMENT',
+               'PAYMENT', 'ADVANCE', 'ANIMAL_FEED_SALE', 'ANIMAL_FEED_PAYMENT'
+             ] &&
+             data.session in ['MORNING', 'EVENING', 'ALL'] &&
+             (!('collectionDate' in data) || data.collectionDate == null || (data.collectionDate is string && data.collectionDate.size() <= 20)) &&
+             (!('periodStartDate' in data) || data.periodStartDate == null || (data.periodStartDate is string && data.periodStartDate.size() <= 20)) &&
+             (!('periodEndDate' in data) || data.periodEndDate == null || (data.periodEndDate is string && data.periodEndDate.size() <= 20)) &&
+             data.storagePath is string && data.storagePath.size() >= 1 && data.storagePath.size() <= 300 &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 180 &&
+             data.checksumSha256 is string && data.checksumSha256.size() == 64 &&
+             data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 10485760 &&
+             data.recordVersion is int && data.recordVersion >= 1 && data.recordVersion <= 100000000 &&
+             data.syncStatus in ['SYNCED', 'PENDING_UPLOAD'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     match /users/{userId}/backups/{backupId} {
       allow get: if isOwner(userId) && isValidId(backupId);
       allow list: if isOwner(userId);
@@ -425,6 +454,69 @@ service cloud.firestore {
                                incoming().role == 'ADMIN' &&
                                incoming().keys().hasOnly(['adminUid', 'role', 'updatedAt']);
       allow delete: if false;
+    }
+
+    // Tenant- and customer-isolated cloud PDF slip metadata
+    match /dairies/{dairyId}/customer_slips/{slipId} {
+      allow get: if isSignedIn() &&
+                    isValidId(dairyId) &&
+                    isValidId(slipId) &&
+                    (existing().ownerUid == request.auth.uid ||
+                     (existing().customerUid != null && existing().customerUid == request.auth.uid));
+
+      allow list: if isSignedIn() &&
+                     isValidId(dairyId) &&
+                     (resource.data.ownerUid == request.auth.uid ||
+                      (resource.data.customerUid != null && resource.data.customerUid == request.auth.uid));
+
+      allow create: if isSignedIn() &&
+                       isValidId(dairyId) &&
+                       isValidId(slipId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'slipId', 'dairyId', 'ownerId', 'ownerUid', 'customerId',
+                         'customerCode', 'customerName', 'milkType', 'slipType', 'session',
+                         'storagePath', 'fileName', 'checksumSha256', 'fileSizeBytes',
+                         'recordVersion', 'syncStatus', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'slipId', 'dairyId', 'ownerId', 'ownerUid', 'customerId',
+                         'customerCode', 'customerName', 'customerUid', 'milkType', 'slipType',
+                         'session', 'collectionDate', 'periodStartDate', 'periodEndDate',
+                         'storagePath', 'fileName', 'checksumSha256', 'fileSizeBytes',
+                         'recordVersion', 'syncStatus', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCustomerSlipDoc(incoming(), dairyId, slipId);
+
+      allow update: if isSignedIn() &&
+                       isValidId(dairyId) &&
+                       isValidId(slipId) &&
+                       existing().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().dairyId == existing().dairyId &&
+                       incoming().slipId == existing().slipId &&
+                       incoming().customerId == existing().customerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().recordVersion >= existing().recordVersion &&
+                       incoming().keys().hasAll([
+                         'slipId', 'dairyId', 'ownerId', 'ownerUid', 'customerId',
+                         'customerCode', 'customerName', 'milkType', 'slipType', 'session',
+                         'storagePath', 'fileName', 'checksumSha256', 'fileSizeBytes',
+                         'recordVersion', 'syncStatus', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'slipId', 'dairyId', 'ownerId', 'ownerUid', 'customerId',
+                         'customerCode', 'customerName', 'customerUid', 'milkType', 'slipType',
+                         'session', 'collectionDate', 'periodStartDate', 'periodEndDate',
+                         'storagePath', 'fileName', 'checksumSha256', 'fileSizeBytes',
+                         'recordVersion', 'syncStatus', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCustomerSlipDoc(incoming(), dairyId, slipId);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(dairyId) &&
+                       isValidId(slipId) &&
+                       existing().ownerUid == request.auth.uid;
     }
   }
 }

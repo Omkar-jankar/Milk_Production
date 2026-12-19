@@ -434,6 +434,48 @@
         "occurredAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "eventId", "role", "eventType", "severity", "dairyId", "summary", "occurredAt"]
+    },
+    "CustomerCloudSlipMetadata": {
+      "title": "CustomerCloudSlipMetadata",
+      "description": "Metadata for a private customer PDF slip stored in Firebase Cloud Storage and linked to the customer account.",
+      "type": "object",
+      "properties": {
+        "slipId": { "type": "string" },
+        "dairyId": { "type": "string" },
+        "ownerId": { "type": "integer" },
+        "ownerUid": { "type": "string" },
+        "customerId": { "type": "integer" },
+        "customerCode": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerUid": { "type": "string" },
+        "milkType": { "type": "string", "enum": ["COW", "BUFFALO", "BOTH"] },
+        "slipType": {
+          "type": "string",
+          "enum": [
+            "TEN_DAY_SLIP", "COW_SALARY_SLIP", "BUFFALO_SALARY_SLIP",
+            "MILK_COLLECTION", "MONTHLY_STATEMENT", "CUSTOMER_LEDGER_STATEMENT",
+            "PAYMENT", "ADVANCE", "ANIMAL_FEED_SALE", "ANIMAL_FEED_PAYMENT"
+          ]
+        },
+        "session": { "type": "string", "enum": ["MORNING", "EVENING", "ALL"] },
+        "collectionDate": { "type": "string" },
+        "periodStartDate": { "type": "string" },
+        "periodEndDate": { "type": "string" },
+        "storagePath": { "type": "string" },
+        "fileName": { "type": "string" },
+        "checksumSha256": { "type": "string" },
+        "fileSizeBytes": { "type": "integer" },
+        "recordVersion": { "type": "integer" },
+        "syncStatus": { "type": "string", "enum": ["SYNCED", "PENDING_UPLOAD"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "slipId", "dairyId", "ownerId", "ownerUid", "customerId",
+        "customerCode", "customerName", "milkType", "slipType", "session",
+        "storagePath", "fileName", "checksumSha256", "fileSizeBytes",
+        "recordVersion", "syncStatus", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -478,6 +520,12 @@
         "$ref": "#/entities/SecurityEventSyncDoc"
       },
       "description": "Per-owner append-only security event log mirrored from local Room database."
+    },
+    "/dairies/{dairyId}/customer_slips/{slipId}": {
+      "schema": {
+        "$ref": "#/entities/CustomerCloudSlipMetadata"
+      },
+      "description": "Tenant- and customer-isolated PDF slip metadata linked to private Firebase Storage objects."
     }
   }
 }

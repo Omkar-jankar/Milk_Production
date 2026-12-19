@@ -23,6 +23,7 @@ import com.omkar.dairy.domain.model.MilkCollection
 import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.rate.CollectionMoneyCalculator
 import com.omkar.dairy.domain.rate.RateLookupResult
+import com.omkar.dairy.domain.rate.RatePendingReason
 import com.omkar.dairy.domain.repository.CustomerRepository
 import com.omkar.dairy.domain.repository.MilkCollectionRepository
 import com.omkar.dairy.domain.repository.SettingsRepository
@@ -113,7 +114,11 @@ data class CollectionFormUiState(
     @StringRes val snfError: Int? = null,
     @StringRes val formError: Int? = null,
     val isLoadingRecord: Boolean = false,
+    val isEvaluatingVariation: Boolean = false,
     val isSaving: Boolean = false,
+    val showVariationConfirmDialog: Boolean = false,
+    val showRateChartMissingDialog: Boolean = false,
+    val missingRateReason: RatePendingReason? = null,
     val showResetConfirmDialog: Boolean = false,
     val showDiscardDialog: Boolean = false,
     val savedCollectionId: Long? = null,
@@ -261,7 +266,7 @@ class MilkCollectionViewModel(
     init {
         viewModelScope.launch {
             settings.collect {
-                refreshVariationAlerts(forceFetch = true)
+                variationSamplesKey = null
             }
         }
     }
@@ -442,20 +447,30 @@ class MilkCollectionViewModel(
                 initialSnapshot = snapshot
             )
             refreshRatePreview()
-            refreshVariationAlerts(forceFetch = true)
         }
     }
 
     fun onDateSelected(dateIso: String) {
         _formState.update {
-            it.copy(collectionDateIso = dateIso, dateError = null, formError = null)
+            it.copy(
+                collectionDateIso = dateIso,
+                dateError = null,
+                formError = null,
+                showVariationConfirmDialog = false,
+                showRateChartMissingDialog = false
+            )
         }
         refreshRatePreview()
     }
 
     fun onSessionSelected(session: CollectionSession) {
         _formState.update {
-            it.copy(session = session, formError = null)
+            it.copy(
+                session = session,
+                formError = null,
+                showVariationConfirmDialog = false,
+                showRateChartMissingDialog = false
+            )
         }
         refreshRatePreview()
     }
@@ -468,17 +483,20 @@ class MilkCollectionViewModel(
         } else {
             allowedTypes.first()
         }
+        variationSamples = emptyList()
+        variationSamplesKey = null
         _formState.update {
             it.copy(
                 selectedCustomer = customer,
                 milkType = resolvedMilkType,
                 customerError = null,
                 milkTypeError = null,
-                formError = null
+                formError = null,
+                showVariationConfirmDialog = false,
+                showRateChartMissingDialog = false
             )
         }
         refreshRatePreview()
-        refreshVariationAlerts(forceFetch = true)
     }
 
     fun onMilkTypeSelected(milkType: MilkType) {
@@ -490,96 +508,60 @@ class MilkCollectionViewModel(
             }
             return
         }
+        variationSamples = emptyList()
+        variationSamplesKey = null
         _formState.update {
-            it.copy(milkType = milkType, milkTypeError = null, formError = null)
+            it.copy(
+                milkType = milkType,
+                milkTypeError = null,
+                formError = null,
+                showVariationConfirmDialog = false,
+                showRateChartMissingDialog = false
+            )
         }
         refreshRatePreview()
-        refreshVariationAlerts(forceFetch = true)
     }
 
     fun onLitersChanged(value: String) {
         val sanitized = sanitizeDecimalInput(value)
         _formState.update {
-            it.copy(litersText = sanitized, litersError = null, formError = null)
+            it.copy(
+                litersText = sanitized,
+                litersError = null,
+                formError = null,
+                showVariationConfirmDialog = false,
+                showRateChartMissingDialog = false
+            )
         }
         refreshRatePreview()
-        refreshVariationAlerts(forceFetch = false)
     }
 
     fun onFatChanged(value: String) {
         val sanitized = sanitizeDecimalInput(value)
         _formState.update {
-            it.copy(fatText = sanitized, fatError = null, formError = null)
+            it.copy(
+                fatText = sanitized,
+                fatError = null,
+                formError = null,
+                showVariationConfirmDialog = false,
+                showRateChartMissingDialog = false
+            )
         }
         refreshRatePreview()
-        refreshVariationAlerts(forceFetch = false)
     }
 
     fun onSnfChanged(value: String) {
         val sanitized = sanitizeDecimalInput(value)
         _formState.update {
-            it.copy(snfText = sanitized, snfError = null, formError = null)
+            it.copy(
+                snfText = sanitized,
+                snfError = null,
+                formError = null,
+                showVariationConfirmDialog = false,
+                showRateChartMissingDialog = false
+            )
         }
         refreshRatePreview()
-        refreshVariationAlerts(forceFetch = false)
-    }
-
-    private fun refreshVariationAlerts(forceFetch: Boolean) {
-        val current = _formState.value
-        val currentSettings = settings.value
-        val customerId = current.selectedCustomer?.customerId
-        if (customerId == null || !currentSettings.variationAlertsEnabled) {
-            _formState.update {
-                it.copy(
-                    variationSummary = MilkVariationSummary(
-                        alertsEnabled = currentSettings.variationAlertsEnabled,
-                        milkType = current.milkType,
-                        minSamplesRequired = currentSettings.variationMinSamples
-                    )
-                )
-            }
-            return
-        }
-
-        val lookbackLimit = currentSettings.variationLookbackCount.coerceIn(1, 100)
-        val cacheKey = Triple(customerId, current.milkType, lookbackLimit)
-        if (!forceFetch && variationSamplesKey == cacheKey) {
-            val summary = MilkVariationEvaluator.evaluate(
-                recentCollections = variationSamples,
-                milkType = current.milkType,
-                liters = CollectionValidation.parsePositiveDecimal(current.litersText),
-                fat = CollectionValidation.parsePositiveDecimal(current.fatText),
-                snf = CollectionValidation.parsePositiveDecimal(current.snfText),
-                settings = currentSettings
-            )
-            _formState.update { it.copy(variationSummary = summary) }
-            return
-        }
-
-        variationFetchJob?.cancel()
-        variationFetchJob = viewModelScope.launch {
-            val samples = collectionRepository.getRecentValidCollectionsForVariation(
-                customerId = customerId,
-                milkType = current.milkType,
-                excludeCollectionId = current.editingCollectionId ?: 0L,
-                limit = lookbackLimit
-            )
-            variationSamples = samples
-            variationSamplesKey = cacheKey
-            val latestForm = _formState.value
-            val latestSettings = settings.value
-            if (latestForm.selectedCustomer?.customerId == customerId && latestForm.milkType == current.milkType) {
-                val summary = MilkVariationEvaluator.evaluate(
-                    recentCollections = samples,
-                    milkType = latestForm.milkType,
-                    liters = CollectionValidation.parsePositiveDecimal(latestForm.litersText),
-                    fat = CollectionValidation.parsePositiveDecimal(latestForm.fatText),
-                    snf = CollectionValidation.parsePositiveDecimal(latestForm.snfText),
-                    settings = latestSettings
-                )
-                _formState.update { it.copy(variationSummary = summary) }
-            }
-        }
     }
 
     private fun refreshRatePreview() {
@@ -649,14 +631,14 @@ class MilkCollectionViewModel(
                     fatError = null,
                     snfError = null,
                     formError = null,
-                    showResetConfirmDialog = false
+                    showResetConfirmDialog = false,
+                    showVariationConfirmDialog = false
                 )
             }
         } else {
             prepareAddForm(initialDateIso = current.collectionDateIso, initialSession = current.session)
         }
         refreshRatePreview()
-        refreshVariationAlerts(forceFetch = true)
     }
 
     fun requestDiscard(onConfirmDiscard: () -> Unit) {
@@ -673,7 +655,7 @@ class MilkCollectionViewModel(
 
     fun submitForm() {
         val current = _formState.value
-        if (current.isSaving) return
+        if (current.isSaving || current.isEvaluatingVariation || current.showVariationConfirmDialog) return
 
         val currentSettings = settings.value
         val config = CollectionValidationConfig(
@@ -706,50 +688,181 @@ class MilkCollectionViewModel(
         val fat = CollectionValidation.parsePositiveDecimal(current.fatText) ?: return
         val snf = CollectionValidation.parsePositiveDecimal(current.snfText) ?: return
 
+        _formState.update {
+            it.copy(
+                isEvaluatingVariation = true,
+                formError = null,
+                showRateChartMissingDialog = false
+            )
+        }
         viewModelScope.launch {
-            _formState.update { it.copy(isSaving = true, formError = null) }
-            val result = if (current.editingCollectionId == null) {
-                collectionRepository.saveCollection(
-                    customerId = customer.customerId,
-                    collectionDate = current.collectionDateIso,
-                    session = current.session,
+            val rateResult = collectionRepository.previewRate(
+                collectionDate = current.collectionDateIso,
+                session = current.session,
+                milkType = current.milkType,
+                fat = fat,
+                snf = snf
+            )
+            if (rateResult is RateLookupResult.Pending) {
+                _formState.update {
+                    it.copy(
+                        isEvaluatingVariation = false,
+                        ratePreview = rateResult,
+                        previewTotalAmount = null,
+                        showRateChartMissingDialog = true,
+                        missingRateReason = rateResult.reason
+                    )
+                }
+                return@launch
+            }
+
+            val summary = if (currentSettings.variationAlertsEnabled &&
+                (current.milkType == MilkType.COW || current.milkType == MilkType.BUFFALO)
+            ) {
+                val lookbackLimit = currentSettings.variationLookbackCount.coerceIn(1, 100)
+                val cacheKey = Triple(customer.customerId, current.milkType, lookbackLimit)
+                val samples = if (variationSamplesKey == cacheKey) {
+                    variationSamples
+                } else {
+                    collectionRepository.getRecentValidCollectionsForVariation(
+                        customerId = customer.customerId,
+                        milkType = current.milkType,
+                        excludeCollectionId = current.editingCollectionId ?: 0L,
+                        limit = lookbackLimit
+                    ).also {
+                        variationSamples = it
+                        variationSamplesKey = cacheKey
+                    }
+                }
+                MilkVariationEvaluator.evaluate(
+                    recentCollections = samples,
                     milkType = current.milkType,
                     liters = liters,
                     fat = fat,
-                    snf = snf
+                    snf = snf,
+                    settings = currentSettings
                 )
             } else {
-                collectionRepository.updateCollection(
-                    collectionId = current.editingCollectionId,
-                    customerId = customer.customerId,
-                    collectionDate = current.collectionDateIso,
-                    session = current.session,
+                MilkVariationSummary(
+                    alertsEnabled = currentSettings.variationAlertsEnabled,
                     milkType = current.milkType,
-                    liters = liters,
-                    fat = fat,
-                    snf = snf
+                    minSamplesRequired = currentSettings.variationMinSamples.coerceAtLeast(1)
                 )
             }
 
-            when (result) {
-                is CollectionResult.Success -> {
-                    _todayFilter.update { it.copy(dateIso = result.data.collectionDate) }
-                    _formState.update {
-                        it.copy(
-                            isSaving = false,
-                            savedCollectionId = result.data.collectionId,
-                            snackbarMessageRes = if (current.isEditMode) {
-                                R.string.msg_collection_updated
-                            } else {
-                                R.string.msg_collection_saved
-                            }
-                        )
-                    }
+            if (summary.isEvaluated && summary.hasAnyAlert) {
+                _formState.update {
+                    it.copy(
+                        isEvaluatingVariation = false,
+                        variationSummary = summary,
+                        showVariationConfirmDialog = true
+                    )
                 }
-                is CollectionResult.Failure -> {
-                    _formState.update { it.copy(isSaving = false) }
-                    applyCollectionError(result.error)
+                return@launch
+            }
+
+            _formState.update {
+                it.copy(
+                    isEvaluatingVariation = false,
+                    variationSummary = summary,
+                    showVariationConfirmDialog = false,
+                    isSaving = true
+                )
+            }
+            persistCollectionInternal(current, customer, liters, fat, snf)
+        }
+    }
+
+    fun confirmVariationAndSave() {
+        val current = _formState.value
+        if (current.isSaving || current.isEvaluatingVariation || !current.showVariationConfirmDialog) return
+        val customer = current.selectedCustomer ?: return
+        val liters = CollectionValidation.parsePositiveDecimal(current.litersText) ?: return
+        val fat = CollectionValidation.parsePositiveDecimal(current.fatText) ?: return
+        val snf = CollectionValidation.parsePositiveDecimal(current.snfText) ?: return
+
+        _formState.update {
+            it.copy(
+                showVariationConfirmDialog = false,
+                isSaving = true,
+                formError = null
+            )
+        }
+        viewModelScope.launch {
+            persistCollectionInternal(current, customer, liters, fat, snf)
+        }
+    }
+
+    fun dismissVariationConfirmDialog() {
+        _formState.update { it.copy(showVariationConfirmDialog = false) }
+    }
+
+    fun dismissRateChartMissingDialog() {
+        _formState.update {
+            it.copy(
+                showRateChartMissingDialog = false,
+                missingRateReason = null
+            )
+        }
+    }
+
+    private suspend fun persistCollectionInternal(
+        current: CollectionFormUiState,
+        customer: Customer,
+        liters: Double,
+        fat: Double,
+        snf: Double
+    ) {
+        val result = if (current.editingCollectionId == null) {
+            collectionRepository.saveCollection(
+                customerId = customer.customerId,
+                collectionDate = current.collectionDateIso,
+                session = current.session,
+                milkType = current.milkType,
+                liters = liters,
+                fat = fat,
+                snf = snf
+            )
+        } else {
+            collectionRepository.updateCollection(
+                collectionId = current.editingCollectionId,
+                customerId = customer.customerId,
+                collectionDate = current.collectionDateIso,
+                session = current.session,
+                milkType = current.milkType,
+                liters = liters,
+                fat = fat,
+                snf = snf
+            )
+        }
+
+        when (result) {
+            is CollectionResult.Success -> {
+                variationSamples = emptyList()
+                variationSamplesKey = null
+                _todayFilter.update { it.copy(dateIso = result.data.collectionDate) }
+                _formState.update {
+                    it.copy(
+                        isSaving = false,
+                        isEvaluatingVariation = false,
+                        showVariationConfirmDialog = false,
+                        savedCollectionId = result.data.collectionId,
+                        snackbarMessageRes = if (current.isEditMode) {
+                            R.string.msg_collection_updated
+                        } else {
+                            R.string.msg_collection_saved
+                        }
+                    )
                 }
+            }
+            is CollectionResult.Failure -> {
+                _formState.update {
+                    it.copy(
+                        isSaving = false,
+                        isEvaluatingVariation = false
+                    )
+                }
+                applyCollectionError(result.error)
             }
         }
     }

@@ -1321,7 +1321,7 @@
     <string name="slip_session_evening">संध्याकाळ</string>
     <string name="slip_col_liters">लिटर</string>
     <string name="slip_col_fat">फॅट</string>
-    <string name="slip_col_snf">एसएनएफ</string>
+    <string name="slip_col_snf">SNF</string>
     <string name="slip_col_rate">दर</string>
     <string name="slip_col_amount">रक्कम</string>
     <string name="slip_row_total">एकूण</string>
@@ -2052,7 +2052,8 @@
     <string name="p15_err_invalid_attachment">अवैध फाइल. फक्त मर्यादेतील JPEG, PNG, WEBP किंवा PDF फाइल निवडा.</string>
 
     <!-- Phase 16: Unified Login, Variation Alerts, Delete Confirmation & Separated Salary Slips -->
-    <string name="unified_login_title">ओंकार डेअरी लॉगिन</string>
+    <string name="unified_login_title">लॉगिन</string>
+    <string name="login_brand_name">DairySphere Management</string>
     <string name="unified_login_subtitle">तुमचा अ‍ॅडमिन, डेअरी मालक किंवा ग्राहक युजर आयडी वापरून लॉगिन करा</string>
     <string name="unified_login_footer_note">तुमच्या नोंदणीकृत युजर आयडीच्या आधारे भूमिका-निहाय प्रवेश दिला जातो. स्वयं-नोंदणी बंद आहे.</string>
     <string name="label_user_id">युजर आयडी</string>
@@ -2113,4 +2114,77 @@
     <string name="msg_salary_slip_saved">पगार स्लिप जतन झाली व ग्राहक सिंकसाठी पाठवली</string>
     <string name="customer_salary_slips_readonly_note">मालकाने जतन केलेल्या गाय व म्हैस दुधाच्या स्वतंत्र पगार स्लिप येथे फक्त पाहण्यासाठी दिसतात.</string>
     <string name="customer_salary_slips_empty">या कालावधीसाठी अद्याप कोणतीही पगार स्लिप उपलब्ध नाही.</string>
+
+    <!-- Customer Dashboard Redesign & Today's Milk Collection -->
+    <string name="cust_menu_grid_title">सेवा मेनू</string>
+    <string name="cust_menu_milk_collection">दूध संकलन</string>
+    <string name="cust_menu_payment">पेमेंट</string>
+    <string name="cust_menu_self_expense">स्वतःचा खर्च</string>
+    <string name="cust_menu_self_advance">उचल / Advance</string>
+    <string name="cust_menu_statement_slip">स्टेटमेंट स्लिप</string>
+    <string name="cust_menu_self_info">माझी माहिती</string>
+    <string name="cust_menu_milk_collection_desc">संकलन इतिहास</string>
+    <string name="cust_menu_payment_desc">पेमेंट तपशील</string>
+    <string name="cust_menu_self_expense_desc">खर्च व वजावट</string>
+    <string name="cust_menu_self_advance_desc">उचल व बाकी</string>
+    <string name="cust_menu_statement_slip_desc">बिल व पगार स्लिप</string>
+    <string name="cust_menu_self_info_desc">खाते तपशील</string>
+
+    <string name="cust_date_picker_title">दूध संकलन तारीख</string>
+    <string name="cust_date_select_btn">तारीख निवडा</string>
+    <string name="cust_date_today_btn">आज</string>
+    <string name="cust_date_today_badge">आजचा दिवस</string>
+
+    <string name="cust_cow_summary_title">गाय दूध संकलन</string>
+    <string name="cust_buffalo_summary_title">म्हैस दूध संकलन</string>
+    <string name="cust_overall_summary_title">एकूण दूध संकलन</string>
+    <string name="cust_summary_morning">सकाळ</string>
+    <string name="cust_summary_evening">संध्याकाळ</string>
+    <string name="cust_summary_total">एकूण</string>
+    <string name="cust_summary_cow_total">एकूण गाय दूध</string>
+    <string name="cust_summary_buffalo_total">एकूण म्हैस दूध</string>
+    <string name="cust_summary_total_qty">एकूण दूध प्रमाण</string>
+
+    <string name="cust_today_entries_title">दुधाचा सविस्तर तपशील</string>
+    <string name="cust_today_empty_milk">आजची दूध नोंद उपलब्ध नाही.</string>
+    <string name="cust_selected_date_empty_milk">निवडलेल्या तारखेची दूध नोंद उपलब्ध नाही.</string>
+    <string name="cust_cow_entries_header">गाय दूध नोंदी</string>
+    <string name="cust_buffalo_entries_header">म्हैस दूध नोंदी</string>
+
+    <string name="cust_self_expense_feed_tab">पशुखाद्य व खर्च</string>
+    <string name="cust_self_expense_ledger_tab">संपूर्ण खातेवही</string>
+    <string name="cust_self_expense_balance_tab">ताळेबंद</string>
+    <string name="cust_self_expense_summary_title">स्वतःचा खर्च व वजावट सारांश</string>
+    <string name="cust_self_expense_debits_title">खर्च व वजावट नोंदी</string>
+    <string name="cust_self_expense_empty">कोणतीही खर्च किंवा वजावट नोंद उपलब्ध नाही.</string>
+    <string name="cust_sync_refresh">रिफ्रेश</string>
+    <string name="cust_active_badge">सक्रिय</string>
+
+    <!-- Milk Variation Pre-Save Confirmation -->
+    <string name="variation_confirm_subtitle">अंतिम नोंद जतन करण्यापूर्वी कृपया तफावत तपासा:</string>
+    <string name="variation_varied_metrics_prefix">तफावत आढळलेली मापे: %1$s</string>
+    <string name="variation_entered_vs_avg">नोंदवलेले: %1$s  •  सरासरी: %2$s</string>
+    <string name="action_continue_saving">जतन सुरू ठेवा</string>
+    <string name="action_cancel_and_correct">रद्द करा आणि दुरुस्त करा</string>
+
+    <!-- Cloud Customer Account PDF Slips & Save-Time Rate Validation -->
+    <string name="action_save_to_account">खात्यावर जतन करा</string>
+    <string name="action_save_pdf_copy">मोबाईलवर प्रत जतन करा</string>
+    <string name="action_view_pdf">PDF पहा</string>
+    <string name="cloud_slip_section_title">ग्राहक खात्यातील PDF स्लिप्स</string>
+    <string name="cloud_slip_empty">ग्राहक खात्यात अद्याप कोणतीही PDF स्लिप जतन केलेली नाही.</string>
+    <string name="cloud_slip_status_synced">खात्यावर जतन (Cloud)</string>
+    <string name="cloud_slip_status_pending">जतन प्रतीक्षेत (ऑफलाईन)</string>
+    <string name="cloud_slip_status_auth_needed">स्थानिक खात्यात जतन</string>
+    <string name="cloud_slip_status_failed">सिंक अयशस्वी • पुन्हा प्रयत्न करा</string>
+    <string name="msg_cloud_slip_saved">PDF स्लिप ग्राहक खात्यावर यशस्वीरित्या जतन केली.</string>
+    <string name="msg_cloud_slip_queued">PDF स्लिप ग्राहक खात्यात जतन केली आहे (ऑनलाइन झाल्यावर क्लाउडवर अपलोड होईल).</string>
+    <string name="msg_cloud_slip_auth_queued">PDF स्लिप स्थानिक खात्यात जतन केली. क्लाउड अपलोडसाठी Google साइन-इन आवश्यक आहे.</string>
+    <string name="msg_cloud_slip_download_failed">PDF स्लिप डाउनलोड करता आली नाही.</string>
+    <string name="rate_chart_save_check_hint">दर जतन करताना सक्रिय दर पत्रकानुसार तपासला जाईल.</string>
+    <string name="rate_chart_missing_dialog_title">दरपत्रक उपलब्ध नाही</string>
+    <string name="rate_chart_missing_dialog_body">निवडलेल्या तारीख, दुधाचा प्रकार, फॅट किंवा SNF साठी सक्रिय दरपत्रक उपलब्ध नाही. नोंद जतन करण्यापूर्वी कृपया दर तपासा किंवा दरपत्रक सेट करा.</string>
+    <string name="action_configure_rate_chart">दरपत्रक सेट करा</string>
+    <string name="action_recalculate_rate">दर तपासा</string>
+    <string name="salary_slip_rate_missing_error">दरपत्रक उपलब्ध नाही. कृपया वैध फॅट/SNF किंवा दरपत्रक निवडा.</string>
 </resources>

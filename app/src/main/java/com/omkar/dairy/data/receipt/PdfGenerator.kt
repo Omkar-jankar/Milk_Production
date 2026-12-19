@@ -739,19 +739,32 @@ class PdfGenerator(private val context: Context) {
             // Compact Non-Overlapping Top Header: Dairy Left | Bill & Owner Right
             c.drawRect(MARGIN, y, PAGE_WIDTH - MARGIN, y + 3f, fillPaint(COLOR_TEAL))
             y += 16f
-            drawMixedText(c, dairyName.take(34), MARGIN, y, newPaint(13f, COLOR_BLACK, bold = true))
-            val billLabel = if (isMr) "बिल क्र. $receiptNumber" else "Bill No. $receiptNumber"
-            drawMixedText(c, billLabel, PAGE_WIDTH - MARGIN, y, newPaint(9.5f, COLOR_TEAL, bold = true, align = Paint.Align.RIGHT))
+            val dairyTitlePaint = newPaint(13f, COLOR_BLACK, bold = true)
+            val billPaint = newPaint(9.5f, COLOR_TEAL, bold = true, align = Paint.Align.RIGHT)
+            val billLabel = fitTextToWidth(
+                if (isMr) "बिल क्र. $receiptNumber" else "Bill No. $receiptNumber",
+                CONTENT_WIDTH * 0.45f,
+                billPaint
+            )
+            val maxDairyWidth = (CONTENT_WIDTH - measureMixedTextWidth(billLabel, billPaint) - 12f).coerceAtLeast(120f)
+            drawMixedText(c, fitTextToWidth(dairyName, maxDairyWidth, dairyTitlePaint), MARGIN, y, dairyTitlePaint)
+            drawMixedText(c, billLabel, PAGE_WIDTH - MARGIN, y, billPaint)
             y += 12f
-            if (dairyAddr.isNotBlank()) {
-                drawMixedText(c, dairyAddr.take(50), MARGIN, y, newPaint(8.5f, COLOR_MUTED))
-            }
             val ownerLine = listOfNotNull(
                 dp?.ownerName?.takeIf { it.isNotBlank() },
                 dp?.mobileNumber?.takeIf { it.isNotBlank() }
             ).joinToString(" • ")
-            if (ownerLine.isNotBlank()) {
-                drawMixedText(c, ownerLine.take(36), PAGE_WIDTH - MARGIN, y, newPaint(8.5f, COLOR_MUTED, align = Paint.Align.RIGHT))
+            val dairyAddrPaint = newPaint(8.5f, COLOR_MUTED)
+            val ownerPaint = newPaint(8.5f, COLOR_MUTED, align = Paint.Align.RIGHT)
+            val fittedOwner = if (ownerLine.isNotBlank()) fitTextToWidth(ownerLine, CONTENT_WIDTH * 0.45f, ownerPaint) else ""
+            if (dairyAddr.isNotBlank()) {
+                val addrMaxW = if (fittedOwner.isNotBlank()) {
+                    (CONTENT_WIDTH - measureMixedTextWidth(fittedOwner, ownerPaint) - 12f).coerceAtLeast(120f)
+                } else CONTENT_WIDTH
+                drawMixedText(c, fitTextToWidth(dairyAddr, addrMaxW, dairyAddrPaint), MARGIN, y, dairyAddrPaint)
+            }
+            if (fittedOwner.isNotBlank()) {
+                drawMixedText(c, fittedOwner, PAGE_WIDTH - MARGIN, y, ownerPaint)
             }
             y += 8f
             c.drawLine(MARGIN, y, PAGE_WIDTH - MARGIN, y, linePaint(COLOR_BORDER, 0.9f))
@@ -764,16 +777,23 @@ class PdfGenerator(private val context: Context) {
             } else {
                 "Period: ${DateTimeFormatterUtil.formatIndianDate(slip.startDate)} to ${DateTimeFormatterUtil.formatIndianDate(slip.endDate)}"
             }
-            drawMixedText(c, custNameLine.take(40), MARGIN, y, newPaint(10.5f, COLOR_BLACK, bold = true))
-            drawMixedText(c, periodLabel, PAGE_WIDTH - MARGIN, y, newPaint(9.5f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT))
+            val custPaint = newPaint(10.5f, COLOR_BLACK, bold = true)
+            val periodPaint = newPaint(9.5f, COLOR_BLACK, bold = true, align = Paint.Align.RIGHT)
+            val fittedPeriod = fitTextToWidth(periodLabel, CONTENT_WIDTH * 0.50f, periodPaint)
+            val custMaxW = (CONTENT_WIDTH - measureMixedTextWidth(fittedPeriod, periodPaint) - 12f).coerceAtLeast(120f)
+            drawMixedText(c, fitTextToWidth(custNameLine, custMaxW, custPaint), MARGIN, y, custPaint)
+            drawMixedText(c, fittedPeriod, PAGE_WIDTH - MARGIN, y, periodPaint)
             y += 13f
 
             val custAddress = buildCompactCustomerAddress(slip.customer)
             val addrText = if (isMr) "पत्ता: $custAddress" else "Address: $custAddress"
             val custPhone = slip.customer.mobileNumber.takeIf { it.isNotBlank() }?.let { "Ph: $it" } ?: ""
-            drawMixedText(c, addrText.take(62), MARGIN, y, newPaint(8.5f, COLOR_MUTED))
+            val addrPaint = newPaint(8.5f, COLOR_MUTED)
+            val phonePaint = newPaint(8.5f, COLOR_MUTED, align = Paint.Align.RIGHT)
+            val phoneW = if (custPhone.isNotBlank()) measureMixedTextWidth(custPhone, phonePaint) + 12f else 0f
+            drawMixedText(c, fitTextToWidth(addrText, (CONTENT_WIDTH - phoneW).coerceAtLeast(120f), addrPaint), MARGIN, y, addrPaint)
             if (custPhone.isNotBlank()) {
-                drawMixedText(c, custPhone, PAGE_WIDTH - MARGIN, y, newPaint(8.5f, COLOR_MUTED, align = Paint.Align.RIGHT))
+                drawMixedText(c, custPhone, PAGE_WIDTH - MARGIN, y, phonePaint)
             }
             y += 10f
 
@@ -823,11 +843,21 @@ class PdfGenerator(private val context: Context) {
                 }
                 val base = rowY + 11.5f
                 cells.forEachIndexed { idx, txt ->
+                    val maxCellW = (colWidths[idx] - 6f).coerceAtLeast(16f)
+                    val align = if (idx <= 1) Paint.Align.CENTER else Paint.Align.RIGHT
+                    val cellPaint = newPaint(8f, COLOR_BLACK, bold = bold, align = align)
+                    var fitted = txt
+                    if (measureMixedTextWidth(fitted, cellPaint) > maxCellW) {
+                        cellPaint.textSize = 6.8f
+                    }
+                    if (measureMixedTextWidth(fitted, cellPaint) > maxCellW) {
+                        fitted = fitTextToWidth(fitted, maxCellW, cellPaint)
+                    }
                     if (idx <= 1) {
                         val cx = (colX[idx] + colX[idx + 1]) / 2f
-                        drawMixedText(c, txt, cx, base, newPaint(8f, COLOR_BLACK, bold = bold, align = Paint.Align.CENTER))
+                        drawMixedText(c, fitted, cx, base, cellPaint)
                     } else {
-                        drawMixedText(c, txt, colX[idx + 1] - 4f, base, newPaint(8f, COLOR_BLACK, bold = bold, align = Paint.Align.RIGHT))
+                        drawMixedText(c, fitted, colX[idx + 1] - 4f, base, cellPaint)
                     }
                 }
             }
@@ -1408,6 +1438,30 @@ class PdfGenerator(private val context: Context) {
         }
         if (sb.isNotEmpty()) out.add(sb.toString())
         return out
+    }
+
+    private fun measureMixedTextWidth(text: String, paint: Paint): Float {
+        if (!text.contains('₹') || runCatching { paint.hasGlyph("₹") }.getOrDefault(true)) {
+            return paint.measureText(text)
+        }
+        val fallbackPaint = Paint(paint).apply { typeface = symbolFallbackTypeface }
+        return splitAroundRupee(text).sumOf { part ->
+            val p = if (part == "₹") fallbackPaint else paint
+            p.measureText(part).toDouble()
+        }.toFloat()
+    }
+
+    private fun fitTextToWidth(text: String, maxWidth: Float, paint: Paint): String {
+        if (text.isEmpty() || maxWidth <= 0f) return text
+        if (measureMixedTextWidth(text, paint) <= maxWidth) return text
+        val ellipsis = "…"
+        var end = text.length
+        while (end > 1) {
+            val candidate = text.substring(0, end).trimEnd() + ellipsis
+            if (measureMixedTextWidth(candidate, paint) <= maxWidth) return candidate
+            end--
+        }
+        return text.take(1)
     }
 
     private fun writePdfDocument(doc: PdfDocument, targetFile: File): Boolean {

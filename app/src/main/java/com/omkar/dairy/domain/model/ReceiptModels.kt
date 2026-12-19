@@ -240,3 +240,72 @@ sealed interface ReceiptResult<out T> {
     data class Success<T>(val data: T) : ReceiptResult<T>
     data class Failure(val error: ReceiptError) : ReceiptResult<Nothing>
 }
+
+enum class CloudSlipSyncStatus {
+    SYNCED,
+    PENDING_UPLOAD,
+    AUTH_REQUIRED,
+    FAILED;
+
+    companion object {
+        fun fromCode(code: String?): CloudSlipSyncStatus {
+            return entries.firstOrNull { it.name == code } ?: PENDING_UPLOAD
+        }
+    }
+}
+
+enum class CloudSlipType {
+    TEN_DAY_SLIP,
+    COW_SALARY_SLIP,
+    BUFFALO_SALARY_SLIP,
+    MILK_COLLECTION,
+    MONTHLY_STATEMENT,
+    CUSTOMER_LEDGER_STATEMENT,
+    PAYMENT,
+    ADVANCE,
+    ANIMAL_FEED_SALE,
+    ANIMAL_FEED_PAYMENT;
+
+    companion object {
+        fun fromCode(code: String?): CloudSlipType {
+            return entries.firstOrNull { it.name == code } ?: MILK_COLLECTION
+        }
+    }
+}
+
+data class CustomerCloudSlipMetadata(
+    val slipId: String,
+    val dairyId: Long,
+    val dairyCode: String,
+    val ownerId: Long,
+    val ownerUid: String = "",
+    val customerId: Long,
+    val customerCode: String,
+    val customerName: String,
+    val customerUid: String? = null,
+    val receiptId: Long? = null,
+    val receiptNumber: String = "",
+    val slipType: CloudSlipType,
+    val milkTypeCode: String = "BOTH",
+    val sessionCode: String = "ALL",
+    val collectionDate: String? = null,
+    val periodStartDate: String? = null,
+    val periodEndDate: String? = null,
+    val localFilePath: String? = null,
+    val storagePath: String = "",
+    val fileName: String,
+    val checksumSha256: String,
+    val fileSizeBytes: Long,
+    val recordVersion: Int = 1,
+    val syncStatus: CloudSlipSyncStatus = CloudSlipSyncStatus.PENDING_UPLOAD,
+    val lastError: String? = null,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long
+)
+
+data class CloudSlipSaveOutcome(
+    val metadata: CustomerCloudSlipMetadata,
+    val receipt: ReceiptRecord? = null,
+    val uploadedToCloudNow: Boolean = false
+)
+
