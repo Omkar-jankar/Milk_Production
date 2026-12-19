@@ -13,9 +13,12 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Configures non-duplicating WorkManager periodic backup schedules with battery and network constraints.
+ * Always cancels the legacy duplicate 24-hour maintenance work name so the user's selected
+ * backup frequency (DAILY, WEEKLY, EVERY_10_DAYS, MONTHLY, YEARLY, MANUAL_ONLY) is strictly respected.
  */
 object BackupScheduler {
     const val AUTO_BACKUP_WORK_NAME = "omkar_dairy_auto_backup"
+    const val LEGACY_MAINTENANCE_WORK_NAME = "omkar_dairy_local_maintenance"
     private const val DAY_MS = 24L * 60L * 60L * 1000L
 
     fun computeNextRunMillis(
@@ -28,6 +31,11 @@ object BackupScheduler {
         return fromMillis + frequency.intervalDays.toLong() * DAY_MS
     }
 
+    fun cancelLegacyDuplicateWork(context: Context) {
+        WorkManager.getInstance(context.applicationContext)
+            .cancelUniqueWork(LEGACY_MAINTENANCE_WORK_NAME)
+    }
+
     fun applySchedule(
         context: Context,
         autoBackupEnabled: Boolean,
@@ -36,6 +44,9 @@ object BackupScheduler {
         requiresCloudNetwork: Boolean
     ) {
         val workManager = WorkManager.getInstance(context.applicationContext)
+        // Always cancel legacy 24-hour competing work so selected frequency is never overridden.
+        workManager.cancelUniqueWork(LEGACY_MAINTENANCE_WORK_NAME)
+
         if (!autoBackupEnabled || frequency == BackupFrequency.MANUAL_ONLY || frequency.intervalDays <= 0) {
             workManager.cancelUniqueWork(AUTO_BACKUP_WORK_NAME)
             return

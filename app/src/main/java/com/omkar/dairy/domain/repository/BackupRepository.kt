@@ -87,6 +87,19 @@ interface BackupRepository {
         onProgress: (Float) -> Unit = {}
     ): BackupResult<RestoreExecutionSummary>
 
+    suspend fun retryBackupUpload(
+        backupId: String,
+        driveAccessToken: String? = null,
+        onProgress: (Float) -> Unit = {}
+    ): BackupResult<BackupRecord>
+
+    suspend fun retryEligiblePendingCloudBackups(
+        driveAccessToken: String? = null
+    ): BackupResult<Int>
+
+    suspend fun getValidStoredDriveToken(): String?
+    suspend fun clearStoredDriveToken()
+
     suspend fun updateBackupSettings(
         autoBackupEnabled: Boolean,
         frequency: BackupFrequency,

@@ -10,22 +10,42 @@ import java.io.File
 
 /**
  * Handles encrypted local backup archive storage inside app-private filesDir (`backups/`)
+ * with optional tenant-scoped subdirectories and canonical path confinement,
  * as well as Storage Access Framework (SAF) user-chosen export and import URIs without
  * requesting broad storage permissions.
  */
 class LocalBackupService(private val context: Context) {
 
-    fun getInternalBackupDir(): File {
-        return File(context.filesDir, "backups").apply {
+    fun getInternalBackupDir(scopeDirName: String? = null): File {
+        val baseDir = File(context.filesDir, "backups").apply {
             if (!exists()) mkdirs()
         }
+        if (scopeDirName.isNullOrBlank()) return baseDir
+        val safeScope = scopeDirName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val scopedDir = File(baseDir, safeScope)
+        val baseCanonical = baseDir.canonicalPath
+        val scopedCanonical = scopedDir.canonicalPath
+        if (!scopedCanonical.startsWith(baseCanonical + File.separator)) {
+            throw SecurityException("Invalid backup scope directory")
+        }
+        if (!scopedDir.exists()) scopedDir.mkdirs()
+        return scopedDir
     }
 
-    suspend fun writeInternalBackup(fileName: String, encryptedBytes: ByteArray): BackupResult<File> =
+    suspend fun writeInternalBackup(
+        fileName: String,
+        encryptedBytes: ByteArray,
+        scopeDirName: String? = null
+    ): BackupResult<File> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                val target = File(getInternalBackupDir(), safeName)
+                val dir = getInternalBackupDir(scopeDirName)
+                val target = File(dir, safeName)
+                val dirCanonical = dir.canonicalPath
+                if (!target.canonicalPath.startsWith(dirCanonical + File.separator)) {
+                    return@withContext BackupResult.Error(BackupError.ACCESS_DENIED, "Invalid backup file path")
+                }
                 target.writeBytes(encryptedBytes)
                 BackupResult.Success(target)
             }.getOrElse { err ->
@@ -33,15 +53,27 @@ class LocalBackupService(private val context: Context) {
             }
         }
 
-    suspend fun readInternalBackup(pathOrName: String): BackupResult<ByteArray> =
+    suspend fun readInternalBackup(
+        pathOrName: String,
+        scopeDirName: String? = null
+    ): BackupResult<ByteArray> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val file = File(pathOrName).takeIf { it.isAbsolute && it.exists() }
-                    ?: File(getInternalBackupDir(), File(pathOrName).name)
-                if (!file.exists()) {
+                val allowedBase = getInternalBackupDir(scopeDirName)
+                val allowedCanonical = allowedBase.canonicalPath
+                val candidate = File(pathOrName).takeIf { it.isAbsolute }
+                    ?: File(allowedBase, File(pathOrName).name)
+                val candidateCanonical = candidate.canonicalPath
+                if (!candidateCanonical.startsWith(allowedCanonical + File.separator)) {
+                    return@withContext BackupResult.Error(
+                        BackupError.ACCESS_DENIED,
+                        "Backup file is outside the authorized backup directory"
+                    )
+                }
+                if (!candidate.exists()) {
                     return@withContext BackupResult.Error(BackupError.IO_ERROR, "Local backup file not found")
                 }
-                BackupResult.Success(file.readBytes())
+                BackupResult.Success(candidate.readBytes())
             }.getOrElse { err ->
                 BackupResult.Error(BackupError.IO_ERROR, err.message)
             }

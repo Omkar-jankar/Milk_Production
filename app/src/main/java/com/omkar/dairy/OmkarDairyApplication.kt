@@ -25,7 +25,7 @@ class OmkarDairyApplication : Application(), Configuration.Provider {
         initializeFirebaseAndAppCheck()
         container = AppContainer(this)
         runCatching {
-            BackupSyncWorker.schedulePeriodicMaintenance(this)
+            com.omkar.dairy.data.backup.BackupScheduler.cancelLegacyDuplicateWork(this)
         }
         runCatching {
             SyncScheduler.schedulePeriodicSync(this)

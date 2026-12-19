@@ -88,6 +88,52 @@ data class BackupSettingsState(
     val lastBackupStatus: BackupStatus? = null
 )
 
+enum class BackupScopeMode {
+    OWNER_TENANT,
+    ADMIN_FULL;
+
+    companion object {
+        fun fromName(name: String?): BackupScopeMode? =
+            entries.firstOrNull { it.name == name }
+    }
+}
+
+data class TenantBackupScope(
+    val mode: BackupScopeMode,
+    val ownerId: Long? = null,
+    val dairyId: Long? = null,
+    val adminId: Long? = null
+) {
+    val scopeKey: String
+        get() = when (mode) {
+            BackupScopeMode.OWNER_TENANT -> "O${ownerId ?: 0L}_D${dairyId ?: 0L}"
+            BackupScopeMode.ADMIN_FULL -> "A${adminId ?: 0L}"
+        }
+
+    val folderName: String
+        get() = when (mode) {
+            BackupScopeMode.OWNER_TENANT -> "DairySphereBackups_O${ownerId ?: 0L}_D${dairyId ?: 0L}"
+            BackupScopeMode.ADMIN_FULL -> "DairySphereBackups_ADMIN_${adminId ?: 0L}"
+        }
+
+    val localDirName: String
+        get() = when (mode) {
+            BackupScopeMode.OWNER_TENANT -> "owner_${ownerId ?: 0L}_dairy_${dairyId ?: 0L}"
+            BackupScopeMode.ADMIN_FULL -> "admin_${adminId ?: 0L}"
+        }
+
+    val filePrefix: String
+        get() = when (mode) {
+            BackupScopeMode.OWNER_TENANT -> "ds_o${ownerId ?: 0L}_d${dairyId ?: 0L}_"
+            BackupScopeMode.ADMIN_FULL -> "ds_a${adminId ?: 0L}_"
+        }
+
+    fun isValid(): Boolean = when (mode) {
+        BackupScopeMode.OWNER_TENANT -> (ownerId ?: 0L) > 0L && (dairyId ?: 0L) > 0L
+        BackupScopeMode.ADMIN_FULL -> (adminId ?: 0L) > 0L
+    }
+}
+
 data class BackupHeaderPreview(
     val backupId: String,
     val createdAtMillis: Long,
@@ -99,7 +145,10 @@ data class BackupHeaderPreview(
     val plaintextSha256: String,
     val recordCountSummary: String,
     val isCompatible: Boolean,
-    val isAlreadyRestored: Boolean
+    val isAlreadyRestored: Boolean,
+    val backupScope: String = "LEGACY_FULL",
+    val ownerId: Long? = null,
+    val dairyId: Long? = null
 )
 
 data class RemoteBackupItem(
@@ -112,7 +161,11 @@ data class RemoteBackupItem(
     val sha256Checksum: String?,
     val formatVersion: Int?,
     val schemaVersion: Int?,
-    val recordCountSummary: String?
+    val recordCountSummary: String?,
+    val backupScope: String? = null,
+    val ownerId: Long? = null,
+    val dairyId: Long? = null,
+    val tenantScope: String? = null
 )
 
 data class RestoreExecutionSummary(
@@ -133,6 +186,7 @@ enum class BackupError {
     INTEGRITY_FAILED,
     AUTH_REQUIRED,
     AUTH_EXPIRED,
+    ACCESS_DENIED,
     NETWORK_UNAVAILABLE,
     CLOUD_NOT_CONFIGURED,
     FILE_TOO_LARGE,

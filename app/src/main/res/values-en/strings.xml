@@ -993,6 +993,11 @@
     <string name="p8_err_file_too_large">Backup file exceeds maximum supported size</string>
     <string name="p8_err_file_missing">Backup file not found</string>
     <string name="p8_err_io_generic">Backup or restore operation failed</string>
+    <string name="p8_err_access_denied">Access denied: cannot export or restore another dairy\'s backup or unauthorized scope</string>
+    <string name="p8_action_retry_upload">Retry Upload</string>
+    <string name="p8_action_retry_pending">Retry Pending Uploads</string>
+    <string name="p8_msg_retry_succeeded">Pending upload completed</string>
+    <string name="p8_err_drive_auth_needed_for_toggle">Please authorize Google Drive before enabling cloud backup</string>
 
     <!-- Phase 9: Audit History, Recycle Bin & Offline Sync -->
     <string name="p9_governance_section_title">Audit, Recycle Bin &amp; Offline Sync</string>

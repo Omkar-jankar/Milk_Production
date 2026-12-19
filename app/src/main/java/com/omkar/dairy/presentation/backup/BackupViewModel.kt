@@ -38,7 +38,9 @@ enum class PendingDriveAction {
     CONNECT_ONLY,
     UPLOAD_BACKUP,
     BACKUP_NOW,
-    LIST_BACKUPS
+    LIST_BACKUPS,
+    DOWNLOAD_AND_RESTORE,
+    RETRY_UPLOAD
 }
 
 enum class HistoryFilter {
@@ -84,6 +86,9 @@ data class BackupUiControlsState(
     val showKeyRecoveryGuide: Boolean = false,
     val pendingDriveConsentIntent: PendingIntent? = null,
     val pendingDriveAction: PendingDriveAction = PendingDriveAction.NONE,
+    val pendingDriveRestoreFileId: String? = null,
+    val pendingDriveRestoreFileName: String? = null,
+    val pendingDriveRetryBackupId: String? = null,
     val safExportPendingRecordNeeded: Boolean = false,
     @StringRes val statusMessageRes: Int? = null,
     val statusDetailText: String? = null,
@@ -125,6 +130,48 @@ class BackupViewModel(
 
     private var cachedDriveToken: String? = null
 
+    init {
+        viewModelScope.launch {
+            var wasOnline: Boolean? = null
+            connectivityMonitor.observeIsOnline().collect { isOnline ->
+                val reconnected = wasOnline == false && isOnline
+                wasOnline = isOnline
+                if (reconnected && dataState.value.settings.googleDriveEnabled) {
+                    val token = resolveCachedOrStoredDriveToken()
+                    if (!token.isNullOrBlank()) {
+                        when (val retryRes = backupRepository.retryEligiblePendingCloudBackups(token)) {
+                            is BackupResult.Success -> if (retryRes.data > 0) {
+                                setFeedback(
+                                    R.string.p8_msg_retry_succeeded,
+                                    detail = "${retryRes.data}",
+                                    isError = false
+                                )
+                            }
+                            is BackupResult.Error -> if (retryRes.error == BackupError.AUTH_EXPIRED) {
+                                invalidateDriveToken()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun resolveCachedOrStoredDriveToken(): String? {
+        val current = cachedDriveToken
+        if (!current.isNullOrBlank()) return current
+        val stored = backupRepository.getValidStoredDriveToken()
+        if (!stored.isNullOrBlank()) {
+            cachedDriveToken = stored
+        }
+        return stored
+    }
+
+    private suspend fun invalidateDriveToken() {
+        cachedDriveToken = null
+        backupRepository.clearStoredDriveToken()
+    }
+
     fun triggerBackupNow() {
         viewModelScope.launch {
             if (!dataState.value.settings.passphraseConfigured) {
@@ -133,7 +180,7 @@ class BackupViewModel(
                 return@launch
             }
             val driveEnabled = dataState.value.settings.googleDriveEnabled
-            var token = cachedDriveToken
+            var token = if (driveEnabled) resolveCachedOrStoredDriveToken() else null
             if (driveEnabled && token.isNullOrBlank()) {
                 when (val auth = backupRepository.authorizeGoogleDrive()) {
                     is DriveAuthResolution.Authorized -> {
@@ -150,7 +197,9 @@ class BackupViewModel(
                         return@launch
                     }
                     is DriveAuthResolution.Error -> {
-                        // Still continue local + Firebase backup cleanly
+                        invalidateDriveToken()
+                        handleBackupError(auth.backupError, auth.detail)
+                        return@launch
                     }
                 }
             }
@@ -162,6 +211,7 @@ class BackupViewModel(
                     setFeedback(R.string.p8_msg_backup_completed, detail = "${res.data.size} target(s)", isError = false)
                 }
                 is BackupResult.Error -> {
+                    if (res.error == BackupError.AUTH_EXPIRED) invalidateDriveToken()
                     setBusy(false)
                     handleBackupError(res.error, res.detail)
                 }
@@ -281,21 +331,64 @@ class BackupViewModel(
     }
 
     fun onGoogleDriveConsentIntentResult(resultIntent: Intent?) {
-        val action = _controls.value.pendingDriveAction
-        _controls.update { it.copy(pendingDriveConsentIntent = null, pendingDriveAction = PendingDriveAction.NONE) }
+        val currentControls = _controls.value
+        val action = currentControls.pendingDriveAction
+        val savedRestoreFileId = currentControls.pendingDriveRestoreFileId
+        val savedRestoreFileName = currentControls.pendingDriveRestoreFileName
+        val savedRetryBackupId = currentControls.pendingDriveRetryBackupId
+        _controls.update {
+            it.copy(
+                pendingDriveConsentIntent = null,
+                pendingDriveAction = PendingDriveAction.NONE,
+                pendingDriveRestoreFileId = null,
+                pendingDriveRestoreFileName = null,
+                pendingDriveRetryBackupId = null
+            )
+        }
         viewModelScope.launch {
             when (val res = backupRepository.completeGoogleDriveConsent(resultIntent)) {
                 is BackupResult.Success -> {
                     cachedDriveToken = res.data
                     when (action) {
-                        PendingDriveAction.CONNECT_ONLY -> setFeedback(R.string.p8_msg_drive_connected, isError = false)
+                        PendingDriveAction.CONNECT_ONLY -> {
+                            val current = dataState.value.settings
+                            backupRepository.updateBackupSettings(
+                                autoBackupEnabled = current.autoBackupEnabled,
+                                frequency = current.frequency,
+                                googleDriveEnabled = true,
+                                firebaseEnabled = current.firebaseEnabled,
+                                wifiOnly = current.wifiOnly,
+                                backupReminderEnabled = current.backupReminderEnabled
+                            )
+                            setFeedback(R.string.p8_msg_drive_connected, isError = false)
+                        }
                         PendingDriveAction.UPLOAD_BACKUP -> runDriveUpload(res.data)
                         PendingDriveAction.BACKUP_NOW -> triggerBackupNow()
-                        PendingDriveAction.LIST_BACKUPS -> loadGoogleDriveBackups()
+                        PendingDriveAction.LIST_BACKUPS -> fetchDriveListWithToken(res.data)
+                        PendingDriveAction.DOWNLOAD_AND_RESTORE -> {
+                            if (!savedRestoreFileId.isNullOrBlank()) {
+                                prepareRestoreFromDriveId(
+                                    remoteFileId = savedRestoreFileId,
+                                    fileName = savedRestoreFileName ?: "backup.omkarbak"
+                                )
+                            } else {
+                                setFeedback(R.string.p8_err_file_missing, isError = true)
+                            }
+                        }
+                        PendingDriveAction.RETRY_UPLOAD -> {
+                            if (!savedRetryBackupId.isNullOrBlank()) {
+                                runRetryBackupById(savedRetryBackupId, res.data)
+                            } else {
+                                runRetryAllPending(res.data)
+                            }
+                        }
                         PendingDriveAction.NONE -> Unit
                     }
                 }
-                is BackupResult.Error -> handleBackupError(res.error, res.detail)
+                is BackupResult.Error -> {
+                    invalidateDriveToken()
+                    handleBackupError(res.error, res.detail)
+                }
             }
         }
     }
@@ -343,7 +436,109 @@ class BackupViewModel(
                 setFeedback(R.string.p8_msg_drive_backup_saved, detail = res.data.fileName, isError = false)
             }
             is BackupResult.Error -> {
-                if (res.error == BackupError.AUTH_EXPIRED) cachedDriveToken = null
+                if (res.error == BackupError.AUTH_EXPIRED) invalidateDriveToken()
+                setBusy(false)
+                handleBackupError(res.error, res.detail)
+            }
+        }
+    }
+
+    fun retryBackup(record: BackupRecord) {
+        viewModelScope.launch {
+            if (record.location == BackupLocation.GOOGLE_DRIVE) {
+                var token = resolveCachedOrStoredDriveToken()
+                if (token.isNullOrBlank()) {
+                    when (val auth = backupRepository.authorizeGoogleDrive()) {
+                        is DriveAuthResolution.Authorized -> {
+                            token = auth.accessToken
+                            cachedDriveToken = token
+                        }
+                        is DriveAuthResolution.NeedsUserConsent -> {
+                            _controls.update {
+                                it.copy(
+                                    pendingDriveConsentIntent = auth.pendingIntent,
+                                    pendingDriveAction = PendingDriveAction.RETRY_UPLOAD,
+                                    pendingDriveRetryBackupId = record.backupId
+                                )
+                            }
+                            return@launch
+                        }
+                        is DriveAuthResolution.Error -> {
+                            invalidateDriveToken()
+                            handleBackupError(auth.backupError, auth.detail)
+                            return@launch
+                        }
+                    }
+                }
+                runRetryBackupById(record.backupId, token)
+            } else {
+                runRetryBackupById(record.backupId, null)
+            }
+        }
+    }
+
+    fun retryAllPendingUploads() {
+        viewModelScope.launch {
+            val needsDrive = dataState.value.history.any {
+                it.location == BackupLocation.GOOGLE_DRIVE &&
+                    (it.status == BackupStatus.PENDING || it.status == BackupStatus.FAILED)
+            } || dataState.value.pendingBackups.any { it.location == BackupLocation.GOOGLE_DRIVE }
+
+            var token: String? = null
+            if (needsDrive) {
+                token = resolveCachedOrStoredDriveToken()
+                if (token.isNullOrBlank()) {
+                    when (val auth = backupRepository.authorizeGoogleDrive()) {
+                        is DriveAuthResolution.Authorized -> {
+                            token = auth.accessToken
+                            cachedDriveToken = token
+                        }
+                        is DriveAuthResolution.NeedsUserConsent -> {
+                            _controls.update {
+                                it.copy(
+                                    pendingDriveConsentIntent = auth.pendingIntent,
+                                    pendingDriveAction = PendingDriveAction.RETRY_UPLOAD,
+                                    pendingDriveRetryBackupId = null
+                                )
+                            }
+                            return@launch
+                        }
+                        is DriveAuthResolution.Error -> {
+                            invalidateDriveToken()
+                            handleBackupError(auth.backupError, auth.detail)
+                            return@launch
+                        }
+                    }
+                }
+            }
+            runRetryAllPending(token)
+        }
+    }
+
+    private suspend fun runRetryBackupById(backupId: String, driveToken: String?) {
+        setBusy(true, 0.15f, R.string.p8_op_drive_backup)
+        when (val res = backupRepository.retryBackupUpload(backupId, driveToken) { p -> updateProgress(p) }) {
+            is BackupResult.Success -> {
+                setBusy(false)
+                setFeedback(R.string.p8_msg_retry_succeeded, detail = res.data.fileName, isError = false)
+            }
+            is BackupResult.Error -> {
+                if (res.error == BackupError.AUTH_EXPIRED) invalidateDriveToken()
+                setBusy(false)
+                handleBackupError(res.error, res.detail)
+            }
+        }
+    }
+
+    private suspend fun runRetryAllPending(driveToken: String?) {
+        setBusy(true, 0.15f, R.string.p8_op_drive_backup)
+        when (val res = backupRepository.retryEligiblePendingCloudBackups(driveToken)) {
+            is BackupResult.Success -> {
+                setBusy(false)
+                setFeedback(R.string.p8_msg_retry_succeeded, detail = "${res.data}", isError = false)
+            }
+            is BackupResult.Error -> {
+                if (res.error == BackupError.AUTH_EXPIRED) invalidateDriveToken()
                 setBusy(false)
                 handleBackupError(res.error, res.detail)
             }
@@ -352,7 +547,7 @@ class BackupViewModel(
 
     fun loadGoogleDriveBackups() {
         viewModelScope.launch {
-            val token = cachedDriveToken
+            val token = resolveCachedOrStoredDriveToken()
             if (token.isNullOrBlank()) {
                 when (val auth = backupRepository.authorizeGoogleDrive()) {
                     is DriveAuthResolution.Authorized -> {
@@ -367,7 +562,10 @@ class BackupViewModel(
                             )
                         }
                     }
-                    is DriveAuthResolution.Error -> handleBackupError(auth.backupError, auth.detail)
+                    is DriveAuthResolution.Error -> {
+                        invalidateDriveToken()
+                        handleBackupError(auth.backupError, auth.detail)
+                    }
                 }
             } else {
                 fetchDriveListWithToken(token)
@@ -382,7 +580,7 @@ class BackupViewModel(
                 _controls.update { it.copy(isLoadingDriveList = false, driveBackups = res.data) }
             }
             is BackupResult.Error -> {
-                if (res.error == BackupError.AUTH_EXPIRED) cachedDriveToken = null
+                if (res.error == BackupError.AUTH_EXPIRED) invalidateDriveToken()
                 _controls.update { it.copy(isLoadingDriveList = false) }
                 handleBackupError(res.error, res.detail)
             }
@@ -507,7 +705,7 @@ class BackupViewModel(
     }
 
     private suspend fun prepareRestoreFromDriveId(remoteFileId: String, fileName: String) {
-        var token = cachedDriveToken
+        var token = resolveCachedOrStoredDriveToken()
         if (token.isNullOrBlank()) {
             when (val auth = backupRepository.authorizeGoogleDrive()) {
                 is DriveAuthResolution.Authorized -> {
@@ -519,12 +717,15 @@ class BackupViewModel(
                     _controls.update {
                         it.copy(
                             pendingDriveConsentIntent = auth.pendingIntent,
-                            pendingDriveAction = PendingDriveAction.LIST_BACKUPS
+                            pendingDriveAction = PendingDriveAction.DOWNLOAD_AND_RESTORE,
+                            pendingDriveRestoreFileId = remoteFileId,
+                            pendingDriveRestoreFileName = fileName
                         )
                     }
                     return
                 }
                 is DriveAuthResolution.Error -> {
+                    invalidateDriveToken()
                     setBusy(false)
                     handleBackupError(auth.backupError, auth.detail)
                     return
@@ -535,7 +736,7 @@ class BackupViewModel(
         when (val dlRes = backupRepository.downloadGoogleDriveBackup(token!!, remoteFileId) { p -> updateProgress(p) }) {
             is BackupResult.Success -> inspectAndStageRestore(dlRes.data, BackupLocation.GOOGLE_DRIVE, fileName)
             is BackupResult.Error -> {
-                if (dlRes.error == BackupError.AUTH_EXPIRED) cachedDriveToken = null
+                if (dlRes.error == BackupError.AUTH_EXPIRED) invalidateDriveToken()
                 setBusy(false)
                 handleBackupError(dlRes.error, dlRes.detail)
             }
@@ -680,7 +881,14 @@ class BackupViewModel(
             autoBackupEnabled = if (freq == BackupFrequency.MANUAL_ONLY) false else s.autoBackupEnabled
         )
     }
-    fun updateGoogleDriveEnabled(enabled: Boolean) = updateSettings { s -> s.copy(googleDriveEnabled = enabled) }
+    fun updateGoogleDriveEnabled(enabled: Boolean) {
+        if (enabled) {
+            // Do not persist googleDriveEnabled=true until Drive OAuth succeeds.
+            connectGoogleDriveAccount()
+        } else {
+            updateSettings { s -> s.copy(googleDriveEnabled = false) }
+        }
+    }
     fun updateFirebaseEnabled(enabled: Boolean) = updateSettings { s -> s.copy(firebaseEnabled = enabled) }
     fun updateWifiOnly(wifiOnly: Boolean) = updateSettings { s -> s.copy(wifiOnly = wifiOnly) }
     fun updateBackupReminder(enabled: Boolean) = updateSettings { s -> s.copy(backupReminderEnabled = enabled) }
@@ -736,6 +944,7 @@ class BackupViewModel(
             BackupError.AUTH_EXPIRED -> R.string.p8_err_auth_expired
             BackupError.NETWORK_UNAVAILABLE -> R.string.p8_err_network_unavailable
             BackupError.CLOUD_NOT_CONFIGURED -> R.string.p8_err_cloud_not_configured
+            BackupError.ACCESS_DENIED -> R.string.p8_err_access_denied
             BackupError.FILE_TOO_LARGE -> R.string.p8_err_file_too_large
             BackupError.IO_ERROR -> R.string.p8_err_io_generic
         }

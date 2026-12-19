@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.omkar.dairy.domain.model.BackupLocation
 import com.omkar.dairy.domain.model.BackupStatus
 import com.omkar.dairy.presentation.components.appString
 import com.omkar.dairy.presentation.theme.OmkarColors
@@ -342,6 +343,27 @@ fun BackupDashboardScreen(
                             DashboardSummaryRow(appString(R.string.p8_label_file_size), lastSizeText)
                             DashboardSummaryRow(appString(R.string.p8_label_next_scheduled), nextScheduledText)
                             DashboardSummaryRow(appString(R.string.p8_label_pending_status), pendingText)
+                            val hasRetryableCloud = dataState.pendingBackups.any { it.location != BackupLocation.LOCAL } ||
+                                dataState.history.any {
+                                    it.location != BackupLocation.LOCAL &&
+                                        (it.status == BackupStatus.PENDING || it.status == BackupStatus.FAILED) &&
+                                        !it.localUriOrPath.isNullOrBlank()
+                                }
+                            if (hasRetryableCloud) {
+                                OutlinedButton(
+                                    onClick = viewModel::retryAllPendingUploads,
+                                    enabled = !controls.isBusy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("backup_retry_pending_button")
+                                ) {
+                                    Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(appString(R.string.p8_action_retry_pending))
+                                }
+                            }
                         }
                     }
                 }

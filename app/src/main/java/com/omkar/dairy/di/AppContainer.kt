@@ -169,7 +169,7 @@ class AppContainer(context: Context) {
     }
 
     val backupPreferences: BackupPreferences by lazy {
-        BackupPreferences(appContext, cryptoManager)
+        BackupPreferences(appContext, cryptoManager, sessionPreferences)
     }
 
     val localBackupService: LocalBackupService by lazy {

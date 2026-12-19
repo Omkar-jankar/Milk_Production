@@ -5,16 +5,21 @@ import android.content.Context
 import android.content.Intent
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 import com.omkar.dairy.domain.model.BackupError
 import com.omkar.dairy.domain.model.BackupLocation
 import com.omkar.dairy.domain.model.BackupResult
+import com.omkar.dairy.domain.model.BackupScopeMode
 import com.omkar.dairy.domain.model.RemoteBackupItem
+import com.omkar.dairy.domain.model.TenantBackupScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.FormBody
+import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -22,6 +27,7 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.BufferedSink
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -36,30 +42,54 @@ sealed interface DriveAuthResolution {
     data class Error(val backupError: BackupError, val detail: String? = null) : DriveAuthResolution
 }
 
+interface DriveAuthProvider {
+    suspend fun authorize(): DriveAuthResolution
+    fun extractTokenFromIntent(intent: Intent?): String?
+    suspend fun clearLocalToken(accessToken: String?)
+}
+
 /**
  * Google Drive REST v3 backup client using modern Identity Services `AuthorizationClient`.
  * Requests only the least-privilege `drive.file` scope (plus `userinfo.email` to display connected account)
  * so the app can access ONLY backup files it creates, never unrelated Drive documents.
  *
- * Security: Access tokens are strictly held transiently in memory and NEVER logged or saved to Room/DataStore.
+ * Tenant isolation:
+ * - Every backup is placed in a tenant-scoped Drive folder (`DairySphereBackups_O<ownerId>_D<dairyId>` or
+ *   `DairySphereBackups_ADMIN_<adminId>`).
+ * - Every backup carries `appProperties`: `omkarBackup`, `tenantScope`, `backupScope`, `ownerId`/`dairyId` (or `adminId`).
+ * - `listBackups` enforces BOTH server-side Drive query filtering AND client-side metadata verification.
+ *
+ * Security:
+ * - Access tokens are NEVER logged or included in URL query strings.
+ * - `remoteFileId` is strictly validated before constructing download URLs.
  */
 class GoogleDriveBackupService(
-    private val context: Context
+    private val context: Context,
+    private val httpClient: OkHttpClient = defaultHttpClient(),
+    private val authProvider: DriveAuthProvider? = null
 ) {
-    private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(25, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .writeTimeout(60, TimeUnit.SECONDS)
-            .build()
-    }
-
     private val driveScopes = listOf(
         Scope(SCOPE_DRIVE_FILE),
         Scope(SCOPE_USER_EMAIL)
     )
 
     suspend fun authorizeSilentlyOrPrompt(): DriveAuthResolution {
+        val rawResolution = if (authProvider != null) {
+            authProvider.authorize()
+        } else {
+            authorizeWithPlayServices()
+        }
+        return when (rawResolution) {
+            is DriveAuthResolution.Authorized -> {
+                val email = rawResolution.accountEmail?.takeIf { it.isNotBlank() }
+                    ?: fetchAccountEmail(rawResolution.accessToken)
+                DriveAuthResolution.Authorized(rawResolution.accessToken, email)
+            }
+            else -> rawResolution
+        }
+    }
+
+    private suspend fun authorizeWithPlayServices(): DriveAuthResolution {
         return withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { cont ->
                 val request = AuthorizationRequest.builder()
@@ -105,6 +135,43 @@ class GoogleDriveBackupService(
         }
     }
 
+    fun extractAccessTokenFromIntent(intent: Intent?): String? {
+        if (authProvider != null) return authProvider.extractTokenFromIntent(intent)
+        return extractTokenFromConsentResult(intent)?.accessToken
+    }
+
+    /**
+     * Revokes the OAuth grant via Google's RFC 7009 revocation endpoint and clears Play Services cached token.
+     * Never logs the token. Returns true if remote revocation succeeded (or no token was present).
+     */
+    suspend fun revokeAccess(accessToken: String?): Boolean = withContext(Dispatchers.IO) {
+        var remoteRevoked = false
+        if (!accessToken.isNullOrBlank()) {
+            remoteRevoked = runCatching {
+                val formBody = FormBody.Builder()
+                    .add("token", accessToken)
+                    .build()
+                val req = Request.Builder()
+                    .url("https://oauth2.googleapis.com/revoke")
+                    .post(formBody)
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    resp.isSuccessful || resp.code == 400
+                }
+            }.getOrDefault(false)
+        }
+
+        if (authProvider != null) {
+            runCatching { authProvider.clearLocalToken(accessToken) }
+        } else if (!accessToken.isNullOrBlank()) {
+            runCatching {
+                val clearReq = ClearTokenRequest.builder().setToken(accessToken).build()
+                Identity.getAuthorizationClient(context).clearToken(clearReq)
+            }
+        }
+        remoteRevoked
+    }
+
     suspend fun fetchAccountEmail(accessToken: String): String? = withContext(Dispatchers.IO) {
         runCatching {
             val req = Request.Builder()
@@ -120,6 +187,28 @@ class GoogleDriveBackupService(
         }.getOrNull()
     }
 
+    /**
+     * Checks if a backup matching `backupId` or `sha256Checksum` already exists in Google Drive
+     * for the exact tenant scope to prevent duplicate uploads during retries.
+     */
+    suspend fun findExistingBackup(
+        accessToken: String,
+        tenantScope: TenantBackupScope,
+        backupId: String,
+        sha256Checksum: String
+    ): BackupResult<String?> = withContext(Dispatchers.IO) {
+        when (val listRes = listBackups(accessToken, tenantScope)) {
+            is BackupResult.Success -> {
+                val match = listRes.data.firstOrNull { item ->
+                    item.backupId == backupId ||
+                        (!item.sha256Checksum.isNullOrBlank() && item.sha256Checksum.equals(sha256Checksum, ignoreCase = true))
+                }
+                BackupResult.Success(match?.remoteId)
+            }
+            is BackupResult.Error -> listRes
+        }
+    }
+
     suspend fun uploadEncryptedBackup(
         accessToken: String,
         fileName: String,
@@ -130,28 +219,41 @@ class GoogleDriveBackupService(
         recordCountSummary: String,
         createdAtMillis: Long,
         encryptedBytes: ByteArray,
+        tenantScope: TenantBackupScope? = null,
         onProgress: (Float) -> Unit
     ): BackupResult<String> = withContext(Dispatchers.IO) {
         try {
             onProgress(0.05f)
-            val folderId = ensureBackupFolder(accessToken)
+            val folderId = ensureBackupFolder(accessToken, tenantScope)
             onProgress(0.15f)
+
+            val appProps = JSONObject().apply {
+                put("omkarBackup", "true")
+                put("backupId", backupId)
+                put("sha256", sha256Checksum)
+                put("formatVersion", formatVersion.toString())
+                put("schemaVersion", schemaVersion.toString())
+                put("recordCounts", recordCountSummary.take(80))
+                put("createdAtMillis", createdAtMillis.toString())
+                if (tenantScope != null && tenantScope.isValid()) {
+                    put("tenantScope", tenantScope.scopeKey)
+                    put("backupScope", tenantScope.mode.name)
+                    if (tenantScope.mode == BackupScopeMode.OWNER_TENANT) {
+                        put("ownerId", tenantScope.ownerId.toString())
+                        put("dairyId", tenantScope.dairyId.toString())
+                    } else {
+                        put("adminId", tenantScope.adminId.toString())
+                    }
+                }
+            }
 
             val metadata = JSONObject().apply {
                 put("name", fileName)
                 put("mimeType", "application/octet-stream")
                 if (folderId != null) {
-                    put("parents", org.json.JSONArray(listOf(folderId)))
+                    put("parents", JSONArray(listOf(folderId)))
                 }
-                put("appProperties", JSONObject().apply {
-                    put("omkarBackup", "true")
-                    put("backupId", backupId)
-                    put("sha256", sha256Checksum)
-                    put("formatVersion", formatVersion.toString())
-                    put("schemaVersion", schemaVersion.toString())
-                    put("recordCounts", recordCountSummary.take(110))
-                    put("createdAtMillis", createdAtMillis.toString())
-                })
+                put("appProperties", appProps)
             }
 
             val streamingMediaBody = object : RequestBody() {
@@ -215,15 +317,27 @@ class GoogleDriveBackupService(
         }
     }
 
-    suspend fun listBackups(accessToken: String): BackupResult<List<RemoteBackupItem>> =
+    suspend fun listBackups(
+        accessToken: String,
+        tenantScope: TenantBackupScope? = null
+    ): BackupResult<List<RemoteBackupItem>> =
         withContext(Dispatchers.IO) {
             try {
-                val query = "trashed = false and appProperties has { key='omkarBackup' and value='true' }"
-                val url = okhttp3.HttpUrl.Builder()
+                val queryBuilder = StringBuilder(
+                    "trashed = false and appProperties has { key='omkarBackup' and value='true' }"
+                )
+                if (tenantScope != null && tenantScope.isValid()) {
+                    val safeScope = sanitizeQueryValue(tenantScope.scopeKey)
+                    queryBuilder.append(" and appProperties has { key='tenantScope' and value='")
+                    queryBuilder.append(safeScope)
+                    queryBuilder.append("' }")
+                }
+
+                val url = HttpUrl.Builder()
                     .scheme("https")
                     .host("www.googleapis.com")
                     .addPathSegments("drive/v3/files")
-                    .addQueryParameter("q", query)
+                    .addQueryParameter("q", queryBuilder.toString())
                     .addQueryParameter("fields", "files(id,name,size,createdTime,appProperties)")
                     .addQueryParameter("orderBy", "createdTime desc")
                     .addQueryParameter("pageSize", "50")
@@ -257,6 +371,23 @@ class GoogleDriveBackupService(
                                     val name = obj.optString("name", "")
                                     val size = obj.optString("size", "0").toLongOrNull() ?: 0L
                                     val props = obj.optJSONObject("appProperties")
+                                    val itemTenantScope = props?.optString("tenantScope", null)?.takeIf { it.isNotBlank() }
+                                    val itemBackupScope = props?.optString("backupScope", null)?.takeIf { it.isNotBlank() }
+                                    val itemOwnerId = props?.optString("ownerId", "")?.toLongOrNull()
+                                    val itemDairyId = props?.optString("dairyId", "")?.toLongOrNull()
+
+                                    // Defense-in-depth client-side tenant verification
+                                    if (tenantScope != null && tenantScope.isValid()) {
+                                        if (itemTenantScope != tenantScope.scopeKey || itemBackupScope != tenantScope.mode.name) {
+                                            continue
+                                        }
+                                        if (tenantScope.mode == BackupScopeMode.OWNER_TENANT &&
+                                            (itemOwnerId != tenantScope.ownerId || itemDairyId != tenantScope.dairyId)
+                                        ) {
+                                            continue
+                                        }
+                                    }
+
                                     val backupId = props?.optString("backupId", id) ?: id
                                     val createdMillis = props?.optString("createdAtMillis", "")?.toLongOrNull()
                                         ?: parseIsoTime(obj.optString("createdTime", ""))
@@ -271,7 +402,11 @@ class GoogleDriveBackupService(
                                             sha256Checksum = props?.optString("sha256", null),
                                             formatVersion = props?.optString("formatVersion", "")?.toIntOrNull(),
                                             schemaVersion = props?.optString("schemaVersion", "")?.toIntOrNull(),
-                                            recordCountSummary = props?.optString("recordCounts", null)
+                                            recordCountSummary = props?.optString("recordCounts", null),
+                                            backupScope = itemBackupScope,
+                                            ownerId = itemOwnerId,
+                                            dairyId = itemDairyId,
+                                            tenantScope = itemTenantScope
                                         )
                                     )
                                 }
@@ -292,16 +427,30 @@ class GoogleDriveBackupService(
         remoteFileId: String,
         onProgress: (Float) -> Unit
     ): BackupResult<ByteArray> = withContext(Dispatchers.IO) {
+        if (!REMOTE_ID_REGEX.matches(remoteFileId)) {
+            return@withContext BackupResult.Error(BackupError.ACCESS_DENIED, "Invalid Google Drive file ID")
+        }
         try {
             onProgress(0.15f)
+            val url = HttpUrl.Builder()
+                .scheme("https")
+                .host("www.googleapis.com")
+                .addPathSegments("drive/v3/files")
+                .addPathSegment(remoteFileId)
+                .addQueryParameter("alt", "media")
+                .build()
             val req = Request.Builder()
-                .url("https://www.googleapis.com/drive/v3/files/$remoteFileId?alt=media")
+                .url(url)
                 .header("Authorization", "Bearer $accessToken")
                 .get()
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 when {
                     resp.code == 401 -> BackupResult.Error(BackupError.AUTH_EXPIRED, "Drive session expired")
+                    resp.code == 403 -> BackupResult.Error(
+                        BackupError.CLOUD_NOT_CONFIGURED,
+                        "Google Drive API access denied or API not enabled in Cloud Console"
+                    )
                     !resp.isSuccessful -> BackupResult.Error(
                         BackupError.IO_ERROR,
                         "Drive download failed (HTTP ${resp.code})"
@@ -321,14 +470,23 @@ class GoogleDriveBackupService(
         }
     }
 
-    private fun ensureBackupFolder(accessToken: String): String? {
+    private fun ensureBackupFolder(accessToken: String, tenantScope: TenantBackupScope?): String? {
         return runCatching {
-            val query = "mimeType = 'application/vnd.google-apps.folder' and trashed = false and appProperties has { key='omkarFolder' and value='true' }"
-            val findUrl = okhttp3.HttpUrl.Builder()
+            val folderName = tenantScope?.takeIf { it.isValid() }?.folderName ?: LEGACY_BACKUP_FOLDER_NAME
+            val queryBuilder = StringBuilder(
+                "mimeType = 'application/vnd.google-apps.folder' and trashed = false and appProperties has { key='omkarFolder' and value='true' }"
+            )
+            if (tenantScope != null && tenantScope.isValid()) {
+                val safeScope = sanitizeQueryValue(tenantScope.scopeKey)
+                queryBuilder.append(" and appProperties has { key='tenantScope' and value='")
+                queryBuilder.append(safeScope)
+                queryBuilder.append("' }")
+            }
+            val findUrl = HttpUrl.Builder()
                 .scheme("https")
                 .host("www.googleapis.com")
                 .addPathSegments("drive/v3/files")
-                .addQueryParameter("q", query)
+                .addQueryParameter("q", queryBuilder.toString())
                 .addQueryParameter("fields", "files(id)")
                 .addQueryParameter("pageSize", "1")
                 .build()
@@ -347,12 +505,23 @@ class GoogleDriveBackupService(
                 }
             }
 
+            val folderProps = JSONObject().apply {
+                put("omkarFolder", "true")
+                if (tenantScope != null && tenantScope.isValid()) {
+                    put("tenantScope", tenantScope.scopeKey)
+                    put("backupScope", tenantScope.mode.name)
+                    if (tenantScope.mode == BackupScopeMode.OWNER_TENANT) {
+                        put("ownerId", tenantScope.ownerId.toString())
+                        put("dairyId", tenantScope.dairyId.toString())
+                    } else {
+                        put("adminId", tenantScope.adminId.toString())
+                    }
+                }
+            }
             val folderMeta = JSONObject().apply {
-                put("name", BACKUP_FOLDER_NAME)
+                put("name", folderName)
                 put("mimeType", "application/vnd.google-apps.folder")
-                put("appProperties", JSONObject().apply {
-                    put("omkarFolder", "true")
-                })
+                put("appProperties", folderProps)
             }
             val createReq = Request.Builder()
                 .url("https://www.googleapis.com/drive/v3/files?fields=id")
@@ -367,6 +536,9 @@ class GoogleDriveBackupService(
         }.getOrNull()
     }
 
+    private fun sanitizeQueryValue(raw: String): String =
+        raw.replace(Regex("[^a-zA-Z0-9_-]"), "")
+
     private fun parseIsoTime(iso: String): Long {
         if (iso.isBlank()) return System.currentTimeMillis()
         return runCatching {
@@ -380,6 +552,13 @@ class GoogleDriveBackupService(
     companion object {
         const val SCOPE_DRIVE_FILE = "https://www.googleapis.com/auth/drive.file"
         const val SCOPE_USER_EMAIL = "https://www.googleapis.com/auth/userinfo.email"
-        private const val BACKUP_FOLDER_NAME = "OmkarDairyBackups"
+        private const val LEGACY_BACKUP_FOLDER_NAME = "OmkarDairyBackups"
+        private val REMOTE_ID_REGEX = Regex("^[a-zA-Z0-9_-]{3,200}$")
+
+        fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .build()
     }
 }

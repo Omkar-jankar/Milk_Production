@@ -29,6 +29,7 @@ import com.omkar.dairy.domain.model.BackupHeaderPreview
 import com.omkar.dairy.domain.model.BackupLocation
 import com.omkar.dairy.domain.model.BackupRecord
 import com.omkar.dairy.domain.model.BackupResult
+import com.omkar.dairy.domain.model.BackupScopeMode
 import com.omkar.dairy.domain.model.BackupSettingsState
 import com.omkar.dairy.domain.model.BackupStatus
 import com.omkar.dairy.domain.model.BackupType
@@ -36,12 +37,15 @@ import com.omkar.dairy.domain.model.RemoteBackupItem
 import com.omkar.dairy.domain.model.RestoreExecutionSummary
 import com.omkar.dairy.domain.model.RestoreHistoryItem
 import com.omkar.dairy.domain.model.RestoreOutcomeStatus
+import com.omkar.dairy.domain.model.SessionRole
+import com.omkar.dairy.domain.model.TenantBackupScope
 import com.omkar.dairy.domain.repository.BackupRepository
 import com.omkar.dairy.utils.ConnectivityMonitor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -63,29 +67,47 @@ class BackupRepositoryImpl(
     private val backupDao = database.backupDao()
     private val securityDao = database.phase15SecurityDao()
 
-    override fun observeBackupHistory(): Flow<List<BackupRecord>> =
-        backupDao.observeAllBackups().map { list -> list.map { it.toDomain() } }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeBackupHistory(): Flow<List<BackupRecord>> {
+        val sp = sessionPreferences ?: return backupDao.observeAllBackups().map { list -> list.map { it.toDomain() } }
+        return sp.sessionStateFlow.flatMapLatest { session ->
+            val scope = resolveScopeFromSession(session)
+                ?: return@flatMapLatest flowOf(emptyList())
+            backupDao.observeBackupsForPrefix(scope.filePrefix).map { list -> list.map { it.toDomain() } }
+        }
+    }
 
     override fun observeBackupSettings(): Flow<BackupSettingsState> =
         backupPreferences.settingsFlow
 
-    override fun observeLatestSuccessfulBackup(): Flow<BackupRecord?> =
-        backupDao.observeLatestSuccessfulBackup().map { it?.toDomain() }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeLatestSuccessfulBackup(): Flow<BackupRecord?> {
+        val sp = sessionPreferences ?: return backupDao.observeLatestSuccessfulBackup().map { it?.toDomain() }
+        return sp.sessionStateFlow.flatMapLatest { session ->
+            val scope = resolveScopeFromSession(session) ?: return@flatMapLatest flowOf(null)
+            backupDao.observeLatestSuccessfulBackupForPrefix(scope.filePrefix).map { it?.toDomain() }
+        }
+    }
 
-    override fun observePendingBackups(): Flow<List<BackupRecord>> =
-        backupDao.observePendingBackups().map { list -> list.map { it.toDomain() } }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observePendingBackups(): Flow<List<BackupRecord>> {
+        val sp = sessionPreferences ?: return backupDao.observePendingBackups().map { list -> list.map { it.toDomain() } }
+        return sp.sessionStateFlow.flatMapLatest { session ->
+            val scope = resolveScopeFromSession(session) ?: return@flatMapLatest flowOf(emptyList())
+            backupDao.observePendingBackupsForPrefix(scope.filePrefix).map { list -> list.map { it.toDomain() } }
+        }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeRestoreHistory(): Flow<List<RestoreHistoryItem>> {
         val sp = sessionPreferences
-        if (sp == null) {
-            return securityDao.observeRestoreHistory(50).map { list -> list.map { it.toDomain() } }
-        }
+            ?: return securityDao.observeRestoreHistory(50).map { list -> list.map { it.toDomain() } }
         return sp.sessionStateFlow.flatMapLatest { session ->
-            val scopeDairy = if (session.role == com.omkar.dairy.domain.model.SessionRole.ADMIN) {
-                null
-            } else {
-                session.dairyId
+            val scopeDairy = when {
+                !session.isLoggedIn -> return@flatMapLatest flowOf(emptyList())
+                session.role == SessionRole.ADMIN -> null
+                session.role == SessionRole.OWNER -> session.dairyId
+                else -> return@flatMapLatest flowOf(emptyList())
             }
             securityDao.observeRestoreHistoryForScope(scopeDairy, 50).map { list ->
                 list.map { it.toDomain() }
@@ -100,6 +122,10 @@ class BackupRepositoryImpl(
         if (passphrase.length < BackupEncryptionService.MIN_PASSPHRASE_LENGTH) {
             return BackupResult.Error(BackupError.PASSPHRASE_TOO_SHORT)
         }
+        val scope = resolveAuthorizedScope()
+        if (sessionPreferences != null && scope == null) {
+            return BackupResult.Error(BackupError.ACCESS_DENIED, "Authorized Owner or Admin session required")
+        }
         backupPreferences.saveRecoveryPassphrase(passphrase, hint)
         return BackupResult.Success(Unit)
     }
@@ -110,6 +136,14 @@ class BackupRepositoryImpl(
         passphraseOverride: String?,
         onProgress: (Float) -> Unit
     ): BackupResult<BackupRecord> = withContext(Dispatchers.IO) {
+        val scope = resolveAuthorizedScope()
+        if (sessionPreferences != null && scope == null) {
+            return@withContext BackupResult.Error(
+                BackupError.ACCESS_DENIED,
+                "Authorized Owner or Admin session required for backup"
+            )
+        }
+
         val passphrase = passphraseOverride ?: backupPreferences.getRecoveryPassphrase()
         if (passphrase.isNullOrBlank()) {
             return@withContext BackupResult.Error(BackupError.PASSPHRASE_NOT_SET)
@@ -117,21 +151,28 @@ class BackupRepositoryImpl(
 
         val now = System.currentTimeMillis()
         val backupId = buildBackupId(now)
-        val prefix = if (backupType == BackupType.PRE_RESTORE_SAFETY) "omkar_safety_" else "omkar_backup_"
-        val fileName = "${prefix}${backupId}.omkarbak"
+        val kindPrefix = if (backupType == BackupType.PRE_RESTORE_SAFETY) "omkar_safety_" else "omkar_backup_"
+        val fileName = "${scope?.filePrefix.orEmpty()}${kindPrefix}${backupId}.omkarbak"
         val (dateStr, timeStr) = formatDateAndTime(now)
 
         onProgress(0.15f)
-        val snapshot = BackupSnapshotSerializer.exportSnapshot(database, now)
+        val snapshot = exportSnapshotForScope(scope, now)
+        val exported = when (snapshot) {
+            is BackupResult.Success -> snapshot.data
+            is BackupResult.Error -> return@withContext snapshot
+        }
         onProgress(0.45f)
 
         val encrypted = BackupEncryptionService.encryptBackup(
-            plaintextJson = snapshot.jsonString,
+            plaintextJson = exported.jsonString,
             passphrase = passphrase,
             backupId = backupId,
             createdAtMillis = now,
-            schemaVersion = snapshot.schemaVersion,
-            recordCountSummary = snapshot.recordCountSummary
+            schemaVersion = exported.schemaVersion,
+            recordCountSummary = exported.recordCountSummary,
+            backupScope = exported.backupScope,
+            ownerId = exported.ownerId,
+            dairyId = exported.dairyId
         )
         val (encryptedBytes, sha256) = when (encrypted) {
             is BackupResult.Success -> encrypted.data
@@ -139,7 +180,11 @@ class BackupRepositoryImpl(
         }
         onProgress(0.75f)
 
-        val internalResult = localBackupService.writeInternalBackup(fileName, encryptedBytes)
+        val internalResult = localBackupService.writeInternalBackup(
+            fileName = fileName,
+            encryptedBytes = encryptedBytes,
+            scopeDirName = scope?.localDirName
+        )
         val internalPath = (internalResult as? BackupResult.Success)?.data?.absolutePath
 
         var finalError: String? = (internalResult as? BackupResult.Error)?.detail
@@ -167,11 +212,11 @@ class BackupRepositoryImpl(
             remoteFileId = null,
             fileSizeBytes = encryptedBytes.size.toLong(),
             formatVersion = BackupEncryptionService.CURRENT_FORMAT_VERSION,
-            schemaVersion = snapshot.schemaVersion,
+            schemaVersion = exported.schemaVersion,
             sha256Checksum = sha256,
             status = status.name,
             errorDetails = finalError,
-            recordCountSummary = snapshot.recordCountSummary,
+            recordCountSummary = exported.recordCountSummary,
             updatedAtMillis = System.currentTimeMillis()
         )
         backupDao.upsertBackup(entity)
@@ -202,9 +247,10 @@ class BackupRepositoryImpl(
                         "backupId" to backupId,
                         "location" to BackupLocation.LOCAL.name,
                         "backupType" to backupType.name,
+                        "backupScope" to exported.backupScope,
                         "fileName" to fileName,
                         "fileSizeBytes" to encryptedBytes.size.toLong(),
-                        "recordCountSummary" to snapshot.recordCountSummary
+                        "recordCountSummary" to exported.recordCountSummary
                     )
                 ),
                 diffSummary = "Local ${backupType.name} backup created ($fileName)",
@@ -222,23 +268,36 @@ class BackupRepositoryImpl(
         backupType: BackupType,
         onProgress: (Float) -> Unit
     ): BackupResult<BackupRecord> = withContext(Dispatchers.IO) {
+        val scope = resolveAuthorizedScope()
+        if (sessionPreferences != null && scope == null) {
+            return@withContext BackupResult.Error(
+                BackupError.ACCESS_DENIED,
+                "Authorized Owner or Admin session required for Google Drive backup"
+            )
+        }
         val passphrase = backupPreferences.getRecoveryPassphrase()
             ?: return@withContext BackupResult.Error(BackupError.PASSPHRASE_NOT_SET)
 
         val now = System.currentTimeMillis()
         val backupId = buildBackupId(now)
-        val fileName = "omkar_drive_${backupId}.omkarbak"
+        val fileName = "${scope?.filePrefix.orEmpty()}omkar_drive_${backupId}.omkarbak"
         val (dateStr, timeStr) = formatDateAndTime(now)
 
         onProgress(0.08f)
-        val snapshot = BackupSnapshotSerializer.exportSnapshot(database, now)
+        val exported = when (val snapRes = exportSnapshotForScope(scope, now)) {
+            is BackupResult.Success -> snapRes.data
+            is BackupResult.Error -> return@withContext snapRes
+        }
         val encrypted = BackupEncryptionService.encryptBackup(
-            plaintextJson = snapshot.jsonString,
+            plaintextJson = exported.jsonString,
             passphrase = passphrase,
             backupId = backupId,
             createdAtMillis = now,
-            schemaVersion = snapshot.schemaVersion,
-            recordCountSummary = snapshot.recordCountSummary
+            schemaVersion = exported.schemaVersion,
+            recordCountSummary = exported.recordCountSummary,
+            backupScope = exported.backupScope,
+            ownerId = exported.ownerId,
+            dairyId = exported.dairyId
         )
         val (encryptedBytes, sha256) = when (encrypted) {
             is BackupResult.Success -> encrypted.data
@@ -246,7 +305,11 @@ class BackupRepositoryImpl(
         }
 
         // Write local encrypted mirror first for offline safety
-        val localMirror = localBackupService.writeInternalBackup(fileName, encryptedBytes)
+        val localMirror = localBackupService.writeInternalBackup(
+            fileName = fileName,
+            encryptedBytes = encryptedBytes,
+            scopeDirName = scope?.localDirName
+        )
         val localPath = (localMirror as? BackupResult.Success)?.data?.absolutePath
 
         val inProgress = BackupRecordEntity(
@@ -261,11 +324,11 @@ class BackupRepositoryImpl(
             remoteFileId = null,
             fileSizeBytes = encryptedBytes.size.toLong(),
             formatVersion = BackupEncryptionService.CURRENT_FORMAT_VERSION,
-            schemaVersion = snapshot.schemaVersion,
+            schemaVersion = exported.schemaVersion,
             sha256Checksum = sha256,
             status = BackupStatus.IN_PROGRESS.name,
             errorDetails = null,
-            recordCountSummary = snapshot.recordCountSummary,
+            recordCountSummary = exported.recordCountSummary,
             updatedAtMillis = now
         )
         backupDao.upsertBackup(inProgress)
@@ -281,18 +344,47 @@ class BackupRepositoryImpl(
             return@withContext BackupResult.Error(BackupError.NETWORK_UNAVAILABLE, pendingEntity.errorDetails)
         }
 
-        val uploadRes = googleDriveBackupService.uploadEncryptedBackup(
-            accessToken = accessToken,
-            fileName = fileName,
-            backupId = backupId,
-            sha256Checksum = sha256,
-            formatVersion = BackupEncryptionService.CURRENT_FORMAT_VERSION,
-            schemaVersion = snapshot.schemaVersion,
-            recordCountSummary = snapshot.recordCountSummary,
-            createdAtMillis = now,
-            encryptedBytes = encryptedBytes,
-            onProgress = { p -> onProgress(0.15f + 0.85f * p) }
-        )
+        // Duplicate-upload guard: reuse existing remoteFileId if an identical backup is already in Drive
+        val existingRemoteId = if (scope != null) {
+            val localDup = backupDao.findUploadedDuplicate(
+                location = BackupLocation.GOOGLE_DRIVE.name,
+                sha256Checksum = sha256,
+                filePrefix = scope.filePrefix
+            )
+            if (localDup?.remoteFileId != null) {
+                localDup.remoteFileId
+            } else {
+                when (val remoteDup = googleDriveBackupService.findExistingBackup(accessToken, scope, backupId, sha256)) {
+                    is BackupResult.Success -> remoteDup.data
+                    is BackupResult.Error -> {
+                        if (remoteDup.error == BackupError.AUTH_EXPIRED) {
+                            backupPreferences.clearGoogleDriveToken()
+                            return@withContext markDriveUploadFailure(inProgress, encryptedBytes.size.toLong(), remoteDup)
+                        }
+                        null
+                    }
+                }
+            }
+        } else null
+
+        val uploadRes: BackupResult<String> = if (!existingRemoteId.isNullOrBlank()) {
+            onProgress(1f)
+            BackupResult.Success(existingRemoteId)
+        } else {
+            googleDriveBackupService.uploadEncryptedBackup(
+                accessToken = accessToken,
+                fileName = fileName,
+                backupId = backupId,
+                sha256Checksum = sha256,
+                formatVersion = BackupEncryptionService.CURRENT_FORMAT_VERSION,
+                schemaVersion = exported.schemaVersion,
+                recordCountSummary = exported.recordCountSummary,
+                createdAtMillis = now,
+                encryptedBytes = encryptedBytes,
+                tenantScope = scope,
+                onProgress = { p -> onProgress(0.15f + 0.85f * p) }
+            )
+        }
 
         when (uploadRes) {
             is BackupResult.Success -> {
@@ -313,7 +405,7 @@ class BackupRepositoryImpl(
                     location = BackupLocation.GOOGLE_DRIVE,
                     sizeBytes = encryptedBytes.size.toLong(),
                     status = BackupStatus.SUCCESSFUL,
-                    pendingCloudSync = false
+                    pendingCloudSync = hasRemainingPendingCloudBackups(scope)
                 )
                 logActivity("GOOGLE_DRIVE_BACKUP", "Encrypted backup uploaded to Google Drive ($fileName)")
                 recordPhase9BackupAudit(
@@ -325,9 +417,10 @@ class BackupRepositoryImpl(
                             "backupId" to backupId,
                             "location" to BackupLocation.GOOGLE_DRIVE.name,
                             "backupType" to backupType.name,
+                            "backupScope" to exported.backupScope,
                             "fileName" to fileName,
                             "fileSizeBytes" to encryptedBytes.size.toLong(),
-                            "recordCountSummary" to snapshot.recordCountSummary
+                            "recordCountSummary" to exported.recordCountSummary
                         )
                     ),
                     diffSummary = "Google Drive backup uploaded ($fileName)",
@@ -335,58 +428,84 @@ class BackupRepositoryImpl(
                 )
                 BackupResult.Success(successEntity.toDomain())
             }
-            is BackupResult.Error -> {
-                val failedStatus = if (uploadRes.error == BackupError.NETWORK_UNAVAILABLE) {
-                    BackupStatus.PENDING
-                } else {
-                    BackupStatus.FAILED
-                }
-                val failedEntity = inProgress.copy(
-                    status = failedStatus.name,
-                    errorDetails = uploadRes.detail ?: uploadRes.error.name,
-                    updatedAtMillis = System.currentTimeMillis()
-                )
-                backupDao.upsertBackup(failedEntity)
-                backupPreferences.recordBackupOutcome(
-                    timestampMillis = null,
-                    location = BackupLocation.GOOGLE_DRIVE,
-                    sizeBytes = encryptedBytes.size.toLong(),
-                    status = failedStatus,
-                    pendingCloudSync = failedStatus == BackupStatus.PENDING
-                )
-                uploadRes
-            }
+            is BackupResult.Error -> markDriveUploadFailure(inProgress, encryptedBytes.size.toLong(), uploadRes)
         }
+    }
+
+    private suspend fun markDriveUploadFailure(
+        record: BackupRecordEntity,
+        sizeBytes: Long,
+        error: BackupResult.Error
+    ): BackupResult.Error {
+        if (error.error == BackupError.AUTH_EXPIRED) {
+            backupPreferences.clearGoogleDriveToken()
+        }
+        val failedStatus = if (error.error == BackupError.NETWORK_UNAVAILABLE) {
+            BackupStatus.PENDING
+        } else {
+            BackupStatus.FAILED
+        }
+        val failedEntity = record.copy(
+            status = failedStatus.name,
+            errorDetails = error.detail ?: error.error.name,
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        backupDao.upsertBackup(failedEntity)
+        backupPreferences.recordBackupOutcome(
+            timestampMillis = null,
+            location = BackupLocation.GOOGLE_DRIVE,
+            sizeBytes = sizeBytes,
+            status = failedStatus,
+            pendingCloudSync = true
+        )
+        return error
     }
 
     override suspend fun backupToFirebase(
         backupType: BackupType,
         onProgress: (Float) -> Unit
     ): BackupResult<BackupRecord> = withContext(Dispatchers.IO) {
+        val scope = resolveAuthorizedScope()
+        if (sessionPreferences != null && scope == null) {
+            return@withContext BackupResult.Error(
+                BackupError.ACCESS_DENIED,
+                "Authorized Owner or Admin session required for Firebase backup"
+            )
+        }
         val passphrase = backupPreferences.getRecoveryPassphrase()
             ?: return@withContext BackupResult.Error(BackupError.PASSPHRASE_NOT_SET)
 
         val now = System.currentTimeMillis()
         val backupId = buildBackupId(now)
-        val fileName = "omkar_firebase_${backupId}.omkarbak"
+        val fileName = "${scope?.filePrefix.orEmpty()}omkar_firebase_${backupId}.omkarbak"
         val (dateStr, timeStr) = formatDateAndTime(now)
 
         onProgress(0.08f)
-        val snapshot = BackupSnapshotSerializer.exportSnapshot(database, now)
+        val exported = when (val snapRes = exportSnapshotForScope(scope, now)) {
+            is BackupResult.Success -> snapRes.data
+            is BackupResult.Error -> return@withContext snapRes
+        }
         val encrypted = BackupEncryptionService.encryptBackup(
-            plaintextJson = snapshot.jsonString,
+            plaintextJson = exported.jsonString,
             passphrase = passphrase,
             backupId = backupId,
             createdAtMillis = now,
-            schemaVersion = snapshot.schemaVersion,
-            recordCountSummary = snapshot.recordCountSummary
+            schemaVersion = exported.schemaVersion,
+            recordCountSummary = exported.recordCountSummary,
+            backupScope = exported.backupScope,
+            ownerId = exported.ownerId,
+            dairyId = exported.dairyId
         )
         val (encryptedBytes, sha256) = when (encrypted) {
             is BackupResult.Success -> encrypted.data
             is BackupResult.Error -> return@withContext encrypted
         }
 
-        val localMirror = localBackupService.writeInternalBackup(fileName, encryptedBytes)
+        val localMirror = localBackupService.writeInternalBackup(
+            fileName = fileName,
+            encryptedBytes = encryptedBytes,
+            scopeDirName = scope?.localDirName
+        )
         val localPath = (localMirror as? BackupResult.Success)?.data?.absolutePath
 
         val inProgress = BackupRecordEntity(
@@ -401,11 +520,11 @@ class BackupRepositoryImpl(
             remoteFileId = null,
             fileSizeBytes = encryptedBytes.size.toLong(),
             formatVersion = BackupEncryptionService.CURRENT_FORMAT_VERSION,
-            schemaVersion = snapshot.schemaVersion,
+            schemaVersion = exported.schemaVersion,
             sha256Checksum = sha256,
             status = BackupStatus.IN_PROGRESS.name,
             errorDetails = null,
-            recordCountSummary = snapshot.recordCountSummary,
+            recordCountSummary = exported.recordCountSummary,
             updatedAtMillis = now
         )
         backupDao.upsertBackup(inProgress)
@@ -427,8 +546,8 @@ class BackupRepositoryImpl(
             backupType = backupType,
             sha256Checksum = sha256,
             formatVersion = BackupEncryptionService.CURRENT_FORMAT_VERSION,
-            schemaVersion = snapshot.schemaVersion,
-            recordCountSummary = snapshot.recordCountSummary,
+            schemaVersion = exported.schemaVersion,
+            recordCountSummary = exported.recordCountSummary,
             createdAtMillis = now,
             encryptedBytes = encryptedBytes,
             onProgress = { p -> onProgress(0.15f + 0.85f * p) }
@@ -453,7 +572,7 @@ class BackupRepositoryImpl(
                     location = BackupLocation.FIREBASE,
                     sizeBytes = encryptedBytes.size.toLong(),
                     status = BackupStatus.SUCCESSFUL,
-                    pendingCloudSync = false
+                    pendingCloudSync = hasRemainingPendingCloudBackups(scope)
                 )
                 logActivity("FIREBASE_BACKUP", "Encrypted backup uploaded to Firebase ($fileName)")
                 recordPhase9BackupAudit(
@@ -465,9 +584,10 @@ class BackupRepositoryImpl(
                             "backupId" to backupId,
                             "location" to BackupLocation.FIREBASE.name,
                             "backupType" to backupType.name,
+                            "backupScope" to exported.backupScope,
                             "fileName" to fileName,
                             "fileSizeBytes" to encryptedBytes.size.toLong(),
-                            "recordCountSummary" to snapshot.recordCountSummary
+                            "recordCountSummary" to exported.recordCountSummary
                         )
                     ),
                     diffSummary = "Firebase backup uploaded ($fileName)",
@@ -521,7 +641,13 @@ class BackupRepositoryImpl(
             }
         }
 
-        if (settings.googleDriveEnabled && !driveAccessToken.isNullOrBlank()) {
+        if (settings.googleDriveEnabled) {
+            if (driveAccessToken.isNullOrBlank()) {
+                return BackupResult.Error(
+                    BackupError.AUTH_REQUIRED,
+                    "Google Drive backup is enabled but authorization is required. Please reconnect Google Drive."
+                )
+            }
             when (val gdRes = backupToGoogleDrive(driveAccessToken, BackupType.MANUAL) { p -> onProgress(0.7f + p * 0.3f) }) {
                 is BackupResult.Success -> results.add(gdRes.data)
                 is BackupResult.Error -> return gdRes
@@ -532,22 +658,41 @@ class BackupRepositoryImpl(
         return BackupResult.Success(results)
     }
 
-    override suspend fun authorizeGoogleDrive(): DriveAuthResolution =
-        googleDriveBackupService.authorizeSilentlyOrPrompt()
+    override suspend fun authorizeGoogleDrive(): DriveAuthResolution {
+        val res = googleDriveBackupService.authorizeSilentlyOrPrompt()
+        if (res is DriveAuthResolution.Authorized) {
+            backupPreferences.saveGoogleDriveToken(res.accessToken)
+            if (!res.accountEmail.isNullOrBlank()) {
+                val current = backupPreferences.getSettings()
+                backupPreferences.setGoogleDriveEnabled(current.googleDriveEnabled, res.accountEmail)
+            }
+        }
+        return res
+    }
 
     override suspend fun completeGoogleDriveConsent(resultIntent: Intent?): BackupResult<String> {
-        val authRes = googleDriveBackupService.extractTokenFromConsentResult(resultIntent)
-        val token = authRes?.accessToken
+        val token = googleDriveBackupService.extractAccessTokenFromIntent(resultIntent)
         if (token.isNullOrBlank()) {
             return BackupResult.Error(BackupError.AUTH_REQUIRED, "Google Drive consent cancelled or denied")
         }
         val email = googleDriveBackupService.fetchAccountEmail(token)
+        backupPreferences.saveGoogleDriveToken(token)
         backupPreferences.setGoogleDriveEnabled(true, email)
         return BackupResult.Success(token)
     }
 
     override suspend fun disconnectGoogleDrive() {
+        val token = backupPreferences.getAnyGoogleDriveTokenForRevoke()
+        googleDriveBackupService.revokeAccess(token)
+        backupPreferences.clearGoogleDriveToken()
         backupPreferences.setGoogleDriveEnabled(false, null)
+    }
+
+    override suspend fun getValidStoredDriveToken(): String? =
+        backupPreferences.getValidGoogleDriveToken()?.accessToken
+
+    override suspend fun clearStoredDriveToken() {
+        backupPreferences.clearGoogleDriveToken()
     }
 
     override suspend fun connectFirebaseAccount(activity: Activity): BackupResult<String> {
@@ -567,14 +712,29 @@ class BackupRepositoryImpl(
         backupPreferences.setFirebaseEnabled(false, null, null)
     }
 
-    override suspend fun listGoogleDriveBackups(accessToken: String): BackupResult<List<RemoteBackupItem>> =
-        googleDriveBackupService.listBackups(accessToken)
+    override suspend fun listGoogleDriveBackups(accessToken: String): BackupResult<List<RemoteBackupItem>> {
+        val scope = resolveAuthorizedScope()
+        if (sessionPreferences != null && scope == null) {
+            return BackupResult.Error(BackupError.ACCESS_DENIED, "Authorized Owner or Admin session required")
+        }
+        val res = googleDriveBackupService.listBackups(accessToken, scope)
+        if (res is BackupResult.Error && res.error == BackupError.AUTH_EXPIRED) {
+            backupPreferences.clearGoogleDriveToken()
+        }
+        return res
+    }
 
     override suspend fun downloadGoogleDriveBackup(
         accessToken: String,
         remoteFileId: String,
         onProgress: (Float) -> Unit
-    ): BackupResult<ByteArray> = googleDriveBackupService.downloadBackup(accessToken, remoteFileId, onProgress)
+    ): BackupResult<ByteArray> {
+        val res = googleDriveBackupService.downloadBackup(accessToken, remoteFileId, onProgress)
+        if (res is BackupResult.Error && res.error == BackupError.AUTH_EXPIRED) {
+            backupPreferences.clearGoogleDriveToken()
+        }
+        return res
+    }
 
     override suspend fun listFirebaseBackups(): BackupResult<List<RemoteBackupItem>> =
         firebaseBackupService.listBackups()
@@ -585,13 +745,14 @@ class BackupRepositoryImpl(
     ): BackupResult<ByteArray> = firebaseBackupService.downloadBackup(storagePath, onProgress)
 
     override suspend fun readLocalBackupBytes(pathOrUriString: String): BackupResult<ByteArray> {
+        val scope = resolveAuthorizedScope()
         return if (pathOrUriString.startsWith("content://")) {
             when (val res = localBackupService.readFromSafUri(Uri.parse(pathOrUriString))) {
                 is BackupResult.Success -> BackupResult.Success(res.data.second)
                 is BackupResult.Error -> res
             }
         } else {
-            localBackupService.readInternalBackup(pathOrUriString)
+            localBackupService.readInternalBackup(pathOrUriString, scope?.localDirName)
         }
     }
 
@@ -603,9 +764,26 @@ class BackupRepositoryImpl(
         location: BackupLocation,
         fileName: String
     ): BackupResult<BackupHeaderPreview> {
+        val callerScope = resolveAuthorizedScope()
+        if (sessionPreferences != null && callerScope == null) {
+            return BackupResult.Error(
+                BackupError.ACCESS_DENIED,
+                "Authorized Owner or Admin session required to inspect backup"
+            )
+        }
         return when (val inspected = BackupEncryptionService.inspectEnvelope(rawBytes)) {
             is BackupResult.Success -> {
                 val hdr = inspected.data
+                if (callerScope?.mode == BackupScopeMode.OWNER_TENANT &&
+                    (hdr.backupScope != BackupScopeMode.OWNER_TENANT.name ||
+                        hdr.ownerId != callerScope.ownerId ||
+                        hdr.dairyId != callerScope.dairyId)
+                ) {
+                    return BackupResult.Error(
+                        BackupError.ACCESS_DENIED,
+                        "Cross-tenant or non-owner backup rejected for ownerId=${callerScope.ownerId}/dairyId=${callerScope.dairyId}"
+                    )
+                }
                 val alreadyRestored = backupPreferences.isBackupAlreadyRestored(hdr.backupId, hdr.plaintextSha256)
                 BackupResult.Success(
                     BackupHeaderPreview(
@@ -620,7 +798,10 @@ class BackupRepositoryImpl(
                         recordCountSummary = hdr.recordCountSummary,
                         isCompatible = hdr.formatVersion <= BackupEncryptionService.CURRENT_FORMAT_VERSION &&
                             hdr.schemaVersion <= BackupEncryptionService.CURRENT_DB_SCHEMA_VERSION,
-                        isAlreadyRestored = alreadyRestored
+                        isAlreadyRestored = alreadyRestored,
+                        backupScope = hdr.backupScope,
+                        ownerId = hdr.ownerId,
+                        dairyId = hdr.dairyId
                     )
                 )
             }
@@ -636,9 +817,51 @@ class BackupRepositoryImpl(
         allowDuplicateRestore: Boolean,
         onProgress: (Float) -> Unit
     ): BackupResult<RestoreExecutionSummary> = withContext(Dispatchers.IO) {
+        val callerScope = resolveAuthorizedScope()
+        if (sessionPreferences != null && callerScope == null) {
+            recordRestoreHistoryEntry(
+                backupId = null,
+                sourceLocation = sourceLocation,
+                fileName = sourceFileName,
+                formatVersion = BackupEncryptionService.CURRENT_FORMAT_VERSION,
+                schemaVersion = BackupEncryptionService.CURRENT_DB_SCHEMA_VERSION,
+                status = RestoreOutcomeStatus.FAILED,
+                restoredCount = 0,
+                summaryText = "Restore denied: unauthorized session",
+                errorDetails = "Authorized Owner or Admin session required"
+            )
+            return@withContext BackupResult.Error(
+                BackupError.ACCESS_DENIED,
+                "Authorized Owner or Admin session required to restore"
+            )
+        }
+
         val inspectedHeader = (BackupEncryptionService.inspectEnvelope(rawBytes) as? BackupResult.Success)?.data
         onProgress(0.10f)
-        // 1. Decrypt and verify SHA-256 checksum before touching live data
+
+        // Pre-check header scope for Owner accounts BEFORE touching live data
+        if (callerScope?.mode == BackupScopeMode.OWNER_TENANT && inspectedHeader != null) {
+            if (inspectedHeader.backupScope != BackupScopeMode.OWNER_TENANT.name ||
+                inspectedHeader.ownerId != callerScope.ownerId ||
+                inspectedHeader.dairyId != callerScope.dairyId
+            ) {
+                val detail = "Cross-tenant or non-owner backup rejected for ownerId=${callerScope.ownerId}/dairyId=${callerScope.dairyId}"
+                recordRestoreHistoryEntry(
+                    backupId = inspectedHeader.backupId,
+                    sourceLocation = sourceLocation,
+                    fileName = sourceFileName,
+                    formatVersion = inspectedHeader.formatVersion,
+                    schemaVersion = inspectedHeader.schemaVersion,
+                    status = RestoreOutcomeStatus.REJECTED_TAMPERED,
+                    restoredCount = 0,
+                    summaryText = "Cross-tenant restore blocked",
+                    errorDetails = detail
+                )
+                return@withContext BackupResult.Error(BackupError.ACCESS_DENIED, detail)
+            }
+        }
+
+        // 1. Decrypt and verify SHA-256 checksum & GCM AAD (binds scope/ownerId/dairyId for v3)
         val decrypted = when (val res = BackupEncryptionService.decryptAndVerify(rawBytes, passphrase)) {
             is BackupResult.Success -> res.data
             is BackupResult.Error -> {
@@ -684,11 +907,22 @@ class BackupRepositoryImpl(
             )
         }
 
-        // 3. Parse snapshot and validate foreign key closure & schema compatibility
-        val parsed = when (val parseRes = BackupSnapshotSerializer.parseAndValidateSnapshot(decrypted.plaintextJson)) {
+        // 3. Parse snapshot and validate foreign key closure, schema compatibility, & trusted caller ownership
+        val isOwnerCaller = callerScope?.mode == BackupScopeMode.OWNER_TENANT
+        val parsed = when (
+            val parseRes = BackupSnapshotSerializer.parseAndValidateSnapshot(
+                jsonString = decrypted.plaintextJson,
+                expectedOwnerId = if (isOwnerCaller) callerScope?.ownerId else null,
+                expectedDairyId = if (isOwnerCaller) callerScope?.dairyId else null,
+                requireOwnerTenantScope = isOwnerCaller
+            )
+        ) {
             is BackupResult.Success -> parseRes.data
             is BackupResult.Error -> {
-                val status = if (parseRes.error == BackupError.INTEGRITY_FAILED || parseRes.error == BackupError.CORRUPTED_FILE) {
+                val status = if (parseRes.error == BackupError.INTEGRITY_FAILED ||
+                    parseRes.error == BackupError.CORRUPTED_FILE ||
+                    parseRes.error == BackupError.ACCESS_DENIED
+                ) {
                     RestoreOutcomeStatus.REJECTED_TAMPERED
                 } else {
                     RestoreOutcomeStatus.FAILED
@@ -707,9 +941,31 @@ class BackupRepositoryImpl(
                 return@withContext parseRes
             }
         }
+
+        // Ensure header metadata agrees with encrypted payload metadata
+        if (hdr.formatVersion >= 3 && (
+                parsed.backupScope != hdr.backupScope ||
+                    parsed.ownerId != hdr.ownerId ||
+                    parsed.dairyId != hdr.dairyId
+                )
+        ) {
+            val detail = "Envelope metadata mismatch with encrypted snapshot payload"
+            recordRestoreHistoryEntry(
+                backupId = hdr.backupId,
+                sourceLocation = sourceLocation,
+                fileName = sourceFileName,
+                formatVersion = hdr.formatVersion,
+                schemaVersion = hdr.schemaVersion,
+                status = RestoreOutcomeStatus.REJECTED_TAMPERED,
+                restoredCount = 0,
+                summaryText = "Tampered tenant metadata rejected",
+                errorDetails = detail
+            )
+            return@withContext BackupResult.Error(BackupError.ACCESS_DENIED, detail)
+        }
         onProgress(0.45f)
 
-        // 4. Create automatic PRE_RESTORE_SAFETY backup of the current database before mutating
+        // 4. Create automatic PRE_RESTORE_SAFETY backup before mutating
         val currentPassphrase = backupPreferences.getRecoveryPassphrase() ?: passphrase
         val safetyRes = createLocalBackup(
             backupType = BackupType.PRE_RESTORE_SAFETY,
@@ -739,8 +995,33 @@ class BackupRepositoryImpl(
         }
         onProgress(0.70f)
 
-        // 5. Execute atomic transactional restore (rolls back cleanly if anything fails)
-        val restoredCount = when (val restoreRes = BackupSnapshotSerializer.restoreSnapshotAtomically(database, parsed)) {
+        // 5. Execute atomic transactional restore (tenant-scoped for Owner or Owner snapshots)
+        val restoreRes = when {
+            callerScope?.mode == BackupScopeMode.OWNER_TENANT -> {
+                BackupSnapshotSerializer.restoreOwnerSnapshotAtomically(
+                    database = database,
+                    snapshot = parsed,
+                    expectedOwnerId = callerScope.ownerId!!,
+                    expectedDairyId = callerScope.dairyId!!
+                )
+            }
+            parsed.backupScope == BackupScopeMode.OWNER_TENANT.name -> {
+                val oid = parsed.ownerId ?: return@withContext BackupResult.Error(BackupError.ACCESS_DENIED, "Missing ownerId")
+                val did = parsed.dairyId ?: return@withContext BackupResult.Error(BackupError.ACCESS_DENIED, "Missing dairyId")
+                BackupSnapshotSerializer.restoreOwnerSnapshotAtomically(
+                    database = database,
+                    snapshot = parsed,
+                    expectedOwnerId = oid,
+                    expectedDairyId = did
+                )
+            }
+            else -> {
+                // Only explicitly authorized Admin (or legacy unit tests with sessionPreferences == null)
+                BackupSnapshotSerializer.restoreSnapshotAtomically(database, parsed)
+            }
+        }
+
+        val restoredCount = when (restoreRes) {
             is BackupResult.Success -> restoreRes.data
             is BackupResult.Error -> {
                 recordRestoreHistoryEntry(
@@ -759,12 +1040,12 @@ class BackupRepositoryImpl(
         }
         onProgress(0.90f)
 
-        // 6. Mark signature restored & record activity inside restored DB
+        // 6. Mark signature restored & record activity + audit trail
         val restoredAt = System.currentTimeMillis()
         backupPreferences.markBackupRestored(hdr.backupId, hdr.plaintextSha256)
         logActivity(
             action = "BACKUP_RESTORED",
-            description = "Database restored from ${sourceLocation.name} ($sourceFileName, $restoredCount records)"
+            description = "Database restored from ${sourceLocation.name} ($sourceFileName, $restoredCount records, scope=${parsed.backupScope})"
         )
         recordPhase9BackupAudit(
             action = AuditActionType.BACKUP_RESTORED,
@@ -775,6 +1056,7 @@ class BackupRepositoryImpl(
                     "backupId" to hdr.backupId,
                     "sourceLocation" to sourceLocation.name,
                     "sourceFileName" to sourceFileName,
+                    "backupScope" to parsed.backupScope,
                     "safetyBackupId" to safetyBackupId,
                     "totalRecordsRestored" to restoredCount
                 )
@@ -804,6 +1086,221 @@ class BackupRepositoryImpl(
                 restoredAtMillis = restoredAt
             )
         )
+    }
+
+    override suspend fun retryBackupUpload(
+        backupId: String,
+        driveAccessToken: String?,
+        onProgress: (Float) -> Unit
+    ): BackupResult<BackupRecord> = withContext(Dispatchers.IO) {
+        val scope = resolveAuthorizedScope()
+        if (sessionPreferences != null && scope == null) {
+            return@withContext BackupResult.Error(
+                BackupError.ACCESS_DENIED,
+                "Authorized Owner or Admin session required"
+            )
+        }
+        val record = backupDao.getBackupById(backupId)
+            ?: return@withContext BackupResult.Error(BackupError.IO_ERROR, "Backup record not found")
+
+        // Verify caller owns this backup record
+        if (scope != null && !record.fileName.startsWith(scope.filePrefix)) {
+            return@withContext BackupResult.Error(
+                BackupError.ACCESS_DENIED,
+                "Cannot retry backup belonging to another tenant"
+            )
+        }
+
+        // Idempotency: already uploaded
+        if (record.status == BackupStatus.SUCCESSFUL.name && !record.remoteFileId.isNullOrBlank()) {
+            onProgress(1f)
+            return@withContext BackupResult.Success(record.toDomain())
+        }
+
+        val location = BackupLocation.fromName(record.location)
+        if (location == BackupLocation.LOCAL) {
+            return@withContext BackupResult.Error(BackupError.IO_ERROR, "Local backups do not require cloud retry")
+        }
+
+        val localPath = record.localUriOrPath
+        if (localPath.isNullOrBlank()) {
+            return@withContext BackupResult.Error(BackupError.IO_ERROR, "Encrypted local copy unavailable for retry")
+        }
+
+        if (!connectivityMonitor.isCurrentlyOnline()) {
+            return@withContext BackupResult.Error(BackupError.NETWORK_UNAVAILABLE, "Offline: retry when connected")
+        }
+
+        val bytesRes = localBackupService.readInternalBackup(localPath, scope?.localDirName)
+        val encryptedBytes = when (bytesRes) {
+            is BackupResult.Success -> bytesRes.data
+            is BackupResult.Error -> return@withContext bytesRes
+        }
+
+        val inspected = BackupEncryptionService.inspectEnvelope(encryptedBytes)
+        val hdr = when (inspected) {
+            is BackupResult.Success -> inspected.data
+            is BackupResult.Error -> return@withContext inspected
+        }
+        if (record.sha256Checksum.isNotBlank() &&
+            !hdr.plaintextSha256.equals(record.sha256Checksum, ignoreCase = true)
+        ) {
+            return@withContext BackupResult.Error(BackupError.CHECKSUM_MISMATCH, "Local archive checksum mismatch")
+        }
+
+        when (location) {
+            BackupLocation.GOOGLE_DRIVE -> {
+                val token = driveAccessToken ?: backupPreferences.getValidGoogleDriveToken()?.accessToken
+                if (token.isNullOrBlank()) {
+                    return@withContext BackupResult.Error(BackupError.AUTH_REQUIRED, "Google Drive authorization required")
+                }
+
+                // Duplicate-upload guard before retrying upload
+                val existingRemoteId = if (scope != null) {
+                    val localDup = backupDao.findUploadedDuplicate(
+                        location = BackupLocation.GOOGLE_DRIVE.name,
+                        sha256Checksum = hdr.plaintextSha256,
+                        filePrefix = scope.filePrefix
+                    )
+                    if (localDup?.remoteFileId != null) {
+                        localDup.remoteFileId
+                    } else {
+                        when (val found = googleDriveBackupService.findExistingBackup(token, scope, record.backupId, hdr.plaintextSha256)) {
+                            is BackupResult.Success -> found.data
+                            is BackupResult.Error -> {
+                                if (found.error == BackupError.AUTH_EXPIRED) {
+                                    backupPreferences.clearGoogleDriveToken()
+                                    return@withContext markDriveUploadFailure(record, encryptedBytes.size.toLong(), found)
+                                }
+                                null
+                            }
+                        }
+                    }
+                } else null
+
+                val uploadRes = if (!existingRemoteId.isNullOrBlank()) {
+                    onProgress(1f)
+                    BackupResult.Success(existingRemoteId)
+                } else {
+                    googleDriveBackupService.uploadEncryptedBackup(
+                        accessToken = token,
+                        fileName = record.fileName,
+                        backupId = record.backupId,
+                        sha256Checksum = hdr.plaintextSha256,
+                        formatVersion = hdr.formatVersion,
+                        schemaVersion = hdr.schemaVersion,
+                        recordCountSummary = record.recordCountSummary,
+                        createdAtMillis = record.createdAtMillis,
+                        encryptedBytes = encryptedBytes,
+                        tenantScope = scope,
+                        onProgress = onProgress
+                    )
+                }
+
+                when (uploadRes) {
+                    is BackupResult.Success -> {
+                        val updated = record.copy(
+                            remoteFileId = uploadRes.data,
+                            status = BackupStatus.SUCCESSFUL.name,
+                            errorDetails = null,
+                            updatedAtMillis = System.currentTimeMillis()
+                        )
+                        backupDao.upsertBackup(updated)
+                        backupPreferences.recordBackupOutcome(
+                            timestampMillis = updated.updatedAtMillis,
+                            location = BackupLocation.GOOGLE_DRIVE,
+                            sizeBytes = updated.fileSizeBytes,
+                            status = BackupStatus.SUCCESSFUL,
+                            pendingCloudSync = hasRemainingPendingCloudBackups(scope)
+                        )
+                        BackupResult.Success(updated.toDomain())
+                    }
+                    is BackupResult.Error -> markDriveUploadFailure(record, encryptedBytes.size.toLong(), uploadRes)
+                }
+            }
+            BackupLocation.FIREBASE -> {
+                val uploadRes = firebaseBackupService.uploadEncryptedBackup(
+                    backupId = record.backupId,
+                    fileName = record.fileName,
+                    backupType = BackupType.fromName(record.backupType),
+                    sha256Checksum = hdr.plaintextSha256,
+                    formatVersion = hdr.formatVersion,
+                    schemaVersion = hdr.schemaVersion,
+                    recordCountSummary = record.recordCountSummary,
+                    createdAtMillis = record.createdAtMillis,
+                    encryptedBytes = encryptedBytes,
+                    onProgress = onProgress
+                )
+                when (uploadRes) {
+                    is BackupResult.Success -> {
+                        val updated = record.copy(
+                            remoteFileId = uploadRes.data,
+                            status = BackupStatus.SUCCESSFUL.name,
+                            errorDetails = null,
+                            updatedAtMillis = System.currentTimeMillis()
+                        )
+                        backupDao.upsertBackup(updated)
+                        backupPreferences.recordBackupOutcome(
+                            timestampMillis = updated.updatedAtMillis,
+                            location = BackupLocation.FIREBASE,
+                            sizeBytes = updated.fileSizeBytes,
+                            status = BackupStatus.SUCCESSFUL,
+                            pendingCloudSync = hasRemainingPendingCloudBackups(scope)
+                        )
+                        BackupResult.Success(updated.toDomain())
+                    }
+                    is BackupResult.Error -> {
+                        val nextStatus = if (uploadRes.error == BackupError.NETWORK_UNAVAILABLE) {
+                            BackupStatus.PENDING
+                        } else {
+                            BackupStatus.FAILED
+                        }
+                        backupDao.upsertBackup(
+                            record.copy(
+                                status = nextStatus.name,
+                                errorDetails = uploadRes.detail ?: uploadRes.error.name,
+                                updatedAtMillis = System.currentTimeMillis()
+                            )
+                        )
+                        uploadRes
+                    }
+                }
+            }
+            BackupLocation.LOCAL -> BackupResult.Error(BackupError.IO_ERROR, "Not a cloud backup")
+        }
+    }
+
+    override suspend fun retryEligiblePendingCloudBackups(
+        driveAccessToken: String?
+    ): BackupResult<Int> = withContext(Dispatchers.IO) {
+        val scope = resolveAuthorizedScope()
+        if (sessionPreferences != null && scope == null) {
+            return@withContext BackupResult.Error(BackupError.ACCESS_DENIED, "Authorized session required")
+        }
+        if (!connectivityMonitor.isCurrentlyOnline()) {
+            return@withContext BackupResult.Error(BackupError.NETWORK_UNAVAILABLE, "Offline")
+        }
+        val pending = if (scope != null) {
+            backupDao.getPendingCloudBackupsForPrefix(scope.filePrefix)
+        } else {
+            backupDao.getPendingCloudBackups()
+        }
+        if (pending.isEmpty()) {
+            backupPreferences.setPendingCloudSync(false)
+            return@withContext BackupResult.Success(0)
+        }
+        var succeeded = 0
+        var lastError: BackupResult.Error? = null
+        for (item in pending) {
+            if (item.localUriOrPath.isNullOrBlank()) continue
+            val res = retryBackupUpload(item.backupId, driveAccessToken)
+            when (res) {
+                is BackupResult.Success -> succeeded++
+                is BackupResult.Error -> lastError = res
+            }
+        }
+        backupPreferences.setPendingCloudSync(hasRemainingPendingCloudBackups(scope))
+        if (succeeded == 0 && lastError != null) lastError else BackupResult.Success(succeeded)
     }
 
     override suspend fun updateBackupSettings(
@@ -873,6 +1370,69 @@ class BackupRepositoryImpl(
             )
         }
         return updated
+    }
+
+    private suspend fun resolveAuthorizedScope(): TenantBackupScope? {
+        val sp = sessionPreferences ?: return null
+        val session = sp.getSessionState()
+        return resolveScopeFromSession(session)
+    }
+
+    private fun resolveScopeFromSession(
+        session: com.omkar.dairy.data.local.SessionState
+    ): TenantBackupScope? {
+        if (!session.isLoggedIn) return null
+        return when (session.role) {
+            SessionRole.OWNER -> {
+                val oid = session.ownerId
+                val did = session.dairyId
+                if (oid != null && oid > 0L && did != null && did > 0L) {
+                    TenantBackupScope(
+                        mode = BackupScopeMode.OWNER_TENANT,
+                        ownerId = oid,
+                        dairyId = did
+                    )
+                } else null
+            }
+            SessionRole.ADMIN -> {
+                val aid = session.adminId
+                if (aid != null && aid > 0L) {
+                    TenantBackupScope(
+                        mode = BackupScopeMode.ADMIN_FULL,
+                        adminId = aid
+                    )
+                } else null
+            }
+            SessionRole.CUSTOMER, SessionRole.NONE -> null
+        }
+    }
+
+    private fun exportSnapshotForScope(
+        scope: TenantBackupScope?,
+        now: Long
+    ): BackupResult<com.omkar.dairy.data.backup.ExportedDatabaseSnapshot> {
+        return when (scope?.mode) {
+            BackupScopeMode.OWNER_TENANT -> {
+                BackupSnapshotSerializer.exportOwnerSnapshot(
+                    database = database,
+                    ownerId = scope.ownerId!!,
+                    dairyId = scope.dairyId!!,
+                    exportedAtMillis = now
+                )
+            }
+            BackupScopeMode.ADMIN_FULL, null -> {
+                BackupResult.Success(BackupSnapshotSerializer.exportSnapshot(database, now))
+            }
+        }
+    }
+
+    private suspend fun hasRemainingPendingCloudBackups(scope: TenantBackupScope?): Boolean {
+        val list = if (scope != null) {
+            backupDao.getPendingCloudBackupsForPrefix(scope.filePrefix)
+        } else {
+            backupDao.getPendingCloudBackups()
+        }
+        return list.isNotEmpty()
     }
 
     private suspend fun updateAppSettingsBackupTimestamps(

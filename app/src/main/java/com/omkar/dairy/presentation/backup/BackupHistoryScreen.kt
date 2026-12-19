@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Restore
@@ -208,7 +209,8 @@ fun BackupHistoryScreen(
                                 record = record,
                                 busy = controls.isBusy,
                                 onViewDetails = { viewModel.selectHistoryRecord(record) },
-                                onRestore = { viewModel.prepareRestoreFromHistoryRecord(record) }
+                                onRestore = { viewModel.prepareRestoreFromHistoryRecord(record) },
+                                onRetry = { viewModel.retryBackup(record) }
                             )
                         }
                     }
@@ -256,9 +258,13 @@ private fun BackupHistoryCard(
     record: BackupRecord,
     busy: Boolean,
     onViewDetails: () -> Unit,
-    onRestore: () -> Unit
+    onRestore: () -> Unit,
+    onRetry: () -> Unit
 ) {
     val canRestore = !record.localUriOrPath.isNullOrBlank() || !record.remoteFileId.isNullOrBlank()
+    val canRetry = record.location != BackupLocation.LOCAL &&
+        (record.status == BackupStatus.PENDING || record.status == BackupStatus.FAILED) &&
+        !record.localUriOrPath.isNullOrBlank()
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -346,7 +352,21 @@ private fun BackupHistoryCard(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(appString(R.string.p8_action_view_details))
                 }
-                if (canRestore && record.status == BackupStatus.SUCCESSFUL) {
+                if (canRetry) {
+                    Button(
+                        onClick = onRetry,
+                        enabled = !busy,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("history_retry_${record.backupId}")
+                    ) {
+                        Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(appString(R.string.p8_action_retry_upload))
+                    }
+                } else if (canRestore && record.status == BackupStatus.SUCCESSFUL) {
                     Button(
                         onClick = onRestore,
                         enabled = !busy,

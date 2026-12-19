@@ -993,6 +993,11 @@
     <string name="p8_err_file_too_large">बॅकअप फाईल कमाल मर्यादेपेक्षा मोठी आहे</string>
     <string name="p8_err_file_missing">बॅकअप फाईल सापडली नाही</string>
     <string name="p8_err_io_generic">बॅकअप किंवा रिस्टोअर दरम्यान त्रुटी आली</string>
+    <string name="p8_err_access_denied">प्रवेश नाकारला: दुसऱ्या डेअरीचा किंवा अनधिकृत बॅकअप वापरता येत नाही</string>
+    <string name="p8_action_retry_upload">पुन्हा प्रयत्न करा</string>
+    <string name="p8_action_retry_pending">प्रलंबित अपलोड पुन्हा करा</string>
+    <string name="p8_msg_retry_succeeded">प्रलंबित अपलोड यशस्वीरित्या पूर्ण झाला</string>
+    <string name="p8_err_drive_auth_needed_for_toggle">Google Drive सुरू करण्यासाठी कृपया आधी Google खाते अधिकृत करा</string>
 
     <!-- Phase 9: Audit History, Recycle Bin & Offline Sync -->
     <string name="p9_governance_section_title">ऑडिट, रिसायकल बिन व ऑफलाइन सिंक</string>

@@ -23,7 +23,10 @@ data class EncryptedEnvelopeHeader(
     val createdAtMillis: Long,
     val plaintextSha256: String,
     val plaintextSizeBytes: Long,
-    val recordCountSummary: String
+    val recordCountSummary: String,
+    val backupScope: String = "LEGACY_FULL",
+    val ownerId: Long? = null,
+    val dairyId: Long? = null
 )
 
 data class DecryptedBackupPayload(
@@ -44,7 +47,7 @@ data class DecryptedBackupPayload(
  */
 object BackupEncryptionService {
     const val MAGIC_HEADER = "OMKAR_DAIRY_ENC_BACKUP"
-    const val CURRENT_FORMAT_VERSION = 2
+    const val CURRENT_FORMAT_VERSION = 3
     const val CURRENT_DB_SCHEMA_VERSION = 16
     const val MIN_PASSPHRASE_LENGTH = 6
     private const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
@@ -65,7 +68,10 @@ object BackupEncryptionService {
         backupId: String,
         createdAtMillis: Long,
         schemaVersion: Int,
-        recordCountSummary: String
+        recordCountSummary: String,
+        backupScope: String = "ADMIN_FULL",
+        ownerId: Long? = null,
+        dairyId: Long? = null
     ): BackupResult<Pair<ByteArray, String>> {
         if (passphrase.length < MIN_PASSPHRASE_LENGTH) {
             return BackupResult.Error(BackupError.PASSPHRASE_TOO_SHORT)
@@ -88,7 +94,10 @@ object BackupEncryptionService {
                     schemaVersion = schemaVersion,
                     backupId = backupId,
                     createdAtMillis = createdAtMillis,
-                    plaintextSizeBytes = plaintextBytes.size.toLong()
+                    plaintextSizeBytes = plaintextBytes.size.toLong(),
+                    backupScope = backupScope,
+                    ownerId = ownerId,
+                    dairyId = dairyId
                 )
             )
             val cipherBytes = cipher.doFinal(compressedBytes)
@@ -100,6 +109,9 @@ object BackupEncryptionService {
                 put("backupId", backupId)
                 put("createdAtMillis", createdAtMillis)
                 put("recordCountSummary", recordCountSummary)
+                put("backupScope", backupScope)
+                if (ownerId != null) put("ownerId", ownerId)
+                if (dairyId != null) put("dairyId", dairyId)
                 put("kdf", KDF_ALGORITHM)
                 put("kdfIterations", KDF_ITERATIONS)
                 put("saltB64", encodeBase64(salt))
@@ -124,6 +136,9 @@ object BackupEncryptionService {
         val sha = json.optString("plaintextSha256", "")
         val plaintextSize = json.optLong("plaintextSizeBytes", -1L)
         val summary = json.optString("recordCountSummary", "")
+        val backupScope = json.optString("backupScope", "").ifBlank { "LEGACY_FULL" }
+        val ownerId = if (json.has("ownerId") && !json.isNull("ownerId")) json.optLong("ownerId") else null
+        val dairyId = if (json.has("dairyId") && !json.isNull("dairyId")) json.optLong("dairyId") else null
 
         if (formatVersion <= 0 || schemaVersion <= 0 || backupId.isBlank() || createdAtMillis <= 0L || sha.length != 64) {
             return BackupResult.Error(BackupError.CORRUPTED_FILE)
@@ -142,7 +157,10 @@ object BackupEncryptionService {
                 createdAtMillis = createdAtMillis,
                 plaintextSha256 = sha,
                 plaintextSizeBytes = plaintextSize,
-                recordCountSummary = summary
+                recordCountSummary = summary,
+                backupScope = backupScope,
+                ownerId = ownerId,
+                dairyId = dairyId
             )
         )
     }
@@ -186,7 +204,10 @@ object BackupEncryptionService {
                         schemaVersion = header.schemaVersion,
                         backupId = header.backupId,
                         createdAtMillis = header.createdAtMillis,
-                        plaintextSizeBytes = header.plaintextSizeBytes
+                        plaintextSizeBytes = header.plaintextSizeBytes,
+                        backupScope = header.backupScope,
+                        ownerId = header.ownerId,
+                        dairyId = header.dairyId
                     )
                 )
             }
@@ -228,10 +249,18 @@ object BackupEncryptionService {
         schemaVersion: Int,
         backupId: String,
         createdAtMillis: Long,
-        plaintextSizeBytes: Long
+        plaintextSizeBytes: Long,
+        backupScope: String = "LEGACY_FULL",
+        ownerId: Long? = null,
+        dairyId: Long? = null
     ): ByteArray {
-        return "$MAGIC_HEADER|$formatVersion|$schemaVersion|$backupId|$createdAtMillis|$plaintextSizeBytes"
-            .toByteArray(Charsets.UTF_8)
+        val base = "$MAGIC_HEADER|$formatVersion|$schemaVersion|$backupId|$createdAtMillis|$plaintextSizeBytes"
+        val aad = if (formatVersion >= 3) {
+            "$base|$backupScope|${ownerId ?: ""}|${dairyId ?: ""}"
+        } else {
+            base
+        }
+        return aad.toByteArray(Charsets.UTF_8)
     }
 
     private fun deriveKey(passphrase: String, salt: ByteArray, iterations: Int): SecretKeySpec {
