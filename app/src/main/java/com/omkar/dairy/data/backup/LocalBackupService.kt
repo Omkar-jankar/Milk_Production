@@ -40,6 +40,9 @@ class LocalBackupService(private val context: Context) {
         withContext(Dispatchers.IO) {
             runCatching {
                 val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                if (safeName.isBlank() || safeName.contains("..")) {
+                    return@withContext BackupResult.Error(BackupError.ACCESS_DENIED, "Invalid backup file name")
+                }
                 val dir = getInternalBackupDir(scopeDirName)
                 val target = File(dir, safeName)
                 val dirCanonical = dir.canonicalPath
@@ -96,7 +99,22 @@ class LocalBackupService(private val context: Context) {
         withContext(Dispatchers.IO) {
             runCatching {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
-                    input.readBytes()
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read < 0) break
+                        total += read
+                        if (total > MAX_LOCAL_BACKUP_BYTES) {
+                            return@withContext BackupResult.Error(
+                                BackupError.IO_ERROR,
+                                "Backup file exceeds 50 MB size limit"
+                            )
+                        }
+                        out.write(buf, 0, read)
+                    }
+                    out.toByteArray()
                 } ?: return@withContext BackupResult.Error(BackupError.IO_ERROR, "Could not read selected file")
                 val name = uri.lastPathSegment?.substringAfterLast('/') ?: "local_backup.omkarbak"
                 BackupResult.Success(name to bytes)
@@ -104,4 +122,8 @@ class LocalBackupService(private val context: Context) {
                 BackupResult.Error(BackupError.IO_ERROR, err.message)
             }
         }
+
+    companion object {
+        const val MAX_LOCAL_BACKUP_BYTES = 50L * 1024L * 1024L
+    }
 }

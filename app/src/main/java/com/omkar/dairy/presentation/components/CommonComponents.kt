@@ -68,31 +68,39 @@ fun OmkarDairyLogo(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(emblemSize)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outline,
-                    shape = RoundedCornerShape(14.dp)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            val logoFile = logoPath?.let { File(it) }?.takeIf { it.exists() }
-            if (logoFile != null) {
+        val logoFile = logoPath?.let { File(it) }?.takeIf { it.exists() }
+        if (logoFile != null) {
+            Box(
+                modifier = Modifier
+                    .size(emblemSize)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outline,
+                        shape = RoundedCornerShape(14.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
                 AsyncImage(
                     model = logoFile,
                     contentDescription = appString(R.string.cd_dairy_logo),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-            } else {
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(emblemSize)
+                    .clip(CircleShape)
+                    .background(Color.White),
+                contentAlignment = Alignment.Center
+            ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_dairy_emblem),
+                    painter = painterResource(id = R.drawable.img_dairy_logo),
                     contentDescription = appString(R.string.cd_dairy_logo),
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
             }

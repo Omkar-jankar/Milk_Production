@@ -146,27 +146,35 @@ fun DairyProfileScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(64.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val file = state.logoPath?.let { File(it) }?.takeIf { it.exists() }
-                            if (file != null) {
+                        val file = state.logoPath?.let { File(it) }?.takeIf { it.exists() }
+                        if (file != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 AsyncImage(
                                     model = file,
                                     contentDescription = appString(R.string.cd_dairy_logo),
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
-                            } else {
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(androidx.compose.ui.graphics.Color.White),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Image(
-                                    painter = painterResource(id = R.drawable.img_dairy_emblem),
+                                    painter = painterResource(id = R.drawable.img_dairy_logo),
                                     contentDescription = appString(R.string.cd_dairy_logo),
-                                    contentScale = ContentScale.Crop,
+                                    contentScale = ContentScale.Fit,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }

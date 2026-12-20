@@ -1268,6 +1268,117 @@ class GoogleDriveBackupSecurityFixTest {
         assertEquals(ListenableWorker.Result.failure(), result)
     }
 
+    @Test
+    fun firebase_backup_storage_path_validator_blocks_traversal_and_cross_uid_paths() {
+        val uid = "ownerUid123"
+        assertTrue(FirebaseBackupService.isSafeOwnerBackupStoragePath(uid, "backups/$uid/ds_o1_d1_b1.omkarbak"))
+        assertTrue(FirebaseBackupService.isSafeOwnerBackupStoragePath(uid, "/backups/$uid/backup-2026.12.omkarbak"))
+
+        assertFalse(FirebaseBackupService.isSafeOwnerBackupStoragePath("", "backups//a.omkarbak"))
+        assertFalse(FirebaseBackupService.isSafeOwnerBackupStoragePath(uid, "backups/otherUid/ds_o1_d1_b1.omkarbak"))
+        assertFalse(FirebaseBackupService.isSafeOwnerBackupStoragePath(uid, "backups/$uid/../otherUid/a.omkarbak"))
+        assertFalse(FirebaseBackupService.isSafeOwnerBackupStoragePath(uid, "backups/$uid/a..b.omkarbak"))
+        assertFalse(FirebaseBackupService.isSafeOwnerBackupStoragePath(uid, "backups/$uid/sub/a.omkarbak"))
+        assertFalse(FirebaseBackupService.isSafeOwnerBackupStoragePath(uid, "backups/$uid/a\\b.omkarbak"))
+        assertFalse(FirebaseBackupService.isSafeOwnerBackupStoragePath(uid, "backups/$uid/"))
+        assertFalse(FirebaseBackupService.isSafeOwnerBackupStoragePath(uid, "backups/$uid/bad name.omkarbak"))
+    }
+
+    @Test
+    fun drive_service_rejects_invalid_remote_ids_and_mismatched_admin_and_oversized_downloads() = runBlocking {
+        // 1. Upload returning unsafe/traversal ID fails cleanly
+        httpHandler = { req ->
+            when {
+                req.url.encodedPath.contains("upload/drive/v3/files") ->
+                    jsonResponse(req, 200, """{"id":"../bad","size":"12"}""")
+                else ->
+                    jsonResponse(req, 200, """{"files":[]}""")
+            }
+        }
+        val uploadRes = driveService.uploadEncryptedBackup(
+            accessToken = "tok",
+            fileName = "ds_o1_d1_b1.omkarbak",
+            backupId = "b1",
+            sha256Checksum = "a".repeat(64),
+            formatVersion = 3,
+            schemaVersion = 16,
+            recordCountSummary = "customers=1",
+            createdAtMillis = 1000L,
+            encryptedBytes = byteArrayOf(1, 2, 3),
+            tenantScope = TenantBackupScope(BackupScopeMode.OWNER_TENANT, ownerId = 1L, dairyId = 1L),
+            onProgress = {}
+        )
+        assertTrue(uploadRes is BackupResult.Error)
+
+        // 2. ADMIN_FULL list filters out mismatched adminId and invalid file IDs
+        val adminScope = TenantBackupScope(BackupScopeMode.ADMIN_FULL, adminId = 1L)
+        httpHandler = { req ->
+            jsonResponse(
+                req,
+                200,
+                """
+                {
+                  "files": [
+                    {
+                      "id": "valid_admin_1",
+                      "name": "ds_admin_1.omkarbak",
+                      "size": "100",
+                      "appProperties": {
+                        "omkarBackup": "true",
+                        "tenantScope": "${adminScope.scopeKey}",
+                        "backupScope": "ADMIN_FULL",
+                        "adminId": "1"
+                      }
+                    },
+                    {
+                      "id": "valid_admin_2",
+                      "name": "ds_admin_2.omkarbak",
+                      "size": "100",
+                      "appProperties": {
+                        "omkarBackup": "true",
+                        "tenantScope": "${adminScope.scopeKey}",
+                        "backupScope": "ADMIN_FULL",
+                        "adminId": "999"
+                      }
+                    },
+                    {
+                      "id": "a/b",
+                      "name": "ds_bad_id.omkarbak",
+                      "size": "100",
+                      "appProperties": {
+                        "omkarBackup": "true",
+                        "tenantScope": "${adminScope.scopeKey}",
+                        "backupScope": "ADMIN_FULL",
+                        "adminId": "1"
+                      }
+                    }
+                  ]
+                }
+                """.trimIndent()
+            )
+        }
+        val listRes = driveService.listBackups("tok", adminScope)
+        assertTrue(listRes is BackupResult.Success)
+        val listed = (listRes as BackupResult.Success).data
+        assertEquals(1, listed.size)
+        assertEquals("valid_admin_1", listed[0].remoteId)
+
+        // 3. Download rejects Content-Length > 50 MB without allocating
+        httpHandler = { req ->
+            Response.Builder()
+                .request(req)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .header("Content-Length", (51L * 1024L * 1024L).toString())
+                .body(ByteArray(1).toResponseBody("application/octet-stream".toMediaType()))
+                .build()
+        }
+        val bigRes = driveService.downloadBackup("tok", "valid_big_file_1", onProgress = {})
+        assertTrue(bigRes is BackupResult.Error)
+        assertEquals(BackupError.IO_ERROR, (bigRes as BackupResult.Error).error)
+    }
+
     private fun jsonResponse(request: Request, code: Int, body: String): Response =
         Response.Builder()
             .request(request)

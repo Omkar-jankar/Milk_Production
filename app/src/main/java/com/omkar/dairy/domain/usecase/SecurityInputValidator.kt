@@ -49,9 +49,26 @@ object SecurityInputValidator {
         AttachmentKind.DOCUMENT_PDF
     )
 
+    private fun containsTraversalOrNull(raw: String): Boolean {
+        val decoded = runCatching {
+            java.net.URLDecoder.decode(raw, "UTF-8")
+        }.getOrDefault(raw)
+        val lowerRaw = raw.lowercase(Locale.US)
+        val lowerDecoded = decoded.lowercase(Locale.US)
+        return lowerRaw.contains("..") ||
+            lowerRaw.contains('\u0000') ||
+            lowerRaw.contains('\\') ||
+            lowerRaw.contains("%2e%2e") ||
+            lowerRaw.contains("%00") ||
+            lowerRaw.contains("%5c") ||
+            lowerDecoded.contains("..") ||
+            lowerDecoded.contains('\u0000') ||
+            lowerDecoded.contains('\\')
+    }
+
     fun sanitizeAttachmentPathOrUri(rawUri: String?): String? {
         val cleaned = rawUri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        if (cleaned.contains("..") || cleaned.contains('\u0000')) return null
+        if (containsTraversalOrNull(cleaned)) return null
         val lower = cleaned.lowercase(Locale.US)
         if (lower.startsWith("http://") || lower.startsWith("javascript:") || lower.startsWith("data:")) {
             return null
@@ -99,7 +116,7 @@ object SecurityInputValidator {
             return AttachmentValidationResult.Invalid("Unsupported attachment URI scheme")
         }
         val rawStr = uri.toString()
-        if (rawStr.contains("..") || rawStr.contains('\u0000')) {
+        if (containsTraversalOrNull(rawStr)) {
             return AttachmentValidationResult.Invalid("Unsafe path segment in attachment URI")
         }
 

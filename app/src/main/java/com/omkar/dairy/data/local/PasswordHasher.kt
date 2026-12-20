@@ -32,8 +32,10 @@ object PasswordHasher {
         val parts = storedHash.split(":")
         if (parts.size != 3) return false
         val iterations = parts[0].toIntOrNull() ?: return false
+        if (iterations !in 10_000..1_000_000) return false
         val salt = runCatching { Base64.decode(parts[1], Base64.NO_WRAP) }.getOrNull() ?: return false
         val expected = runCatching { Base64.decode(parts[2], Base64.NO_WRAP) }.getOrNull() ?: return false
+        if (salt.size < 8 || expected.size !in 16..64) return false
         val actual = pbkdf2(secret.toCharArray(), salt, iterations, expected.size * 8)
         val matches = MessageDigest.isEqual(actual, expected)
         actual.fill(0)

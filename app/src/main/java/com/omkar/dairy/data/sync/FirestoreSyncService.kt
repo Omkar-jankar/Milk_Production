@@ -259,8 +259,9 @@ class FirestoreSyncService(
             val errJson = FirestoreErrorHandler.handleFirestoreError(
                 t, SyncFirestoreOperationType.WRITE, docPath, auth
             )
-            markQueueFailed(item, t.localizedMessage ?: errJson)
-            ItemOutcome.FAILED(t.localizedMessage ?: "Audit sync error")
+            val safeErr = com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(t.localizedMessage ?: errJson)
+            markQueueFailed(item, safeErr)
+            ItemOutcome.FAILED(safeErr)
         }
     }
 
@@ -316,8 +317,9 @@ class FirestoreSyncService(
             val errJson = FirestoreErrorHandler.handleFirestoreError(
                 t, SyncFirestoreOperationType.WRITE, docPath, auth
             )
-            markQueueFailed(item, t.localizedMessage ?: errJson)
-            ItemOutcome.FAILED(t.localizedMessage ?: "Recycle bin sync error")
+            val safeErr = com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(t.localizedMessage ?: errJson)
+            markQueueFailed(item, safeErr)
+            ItemOutcome.FAILED(safeErr)
         }
     }
 
@@ -380,14 +382,15 @@ class FirestoreSyncService(
                     return ItemOutcome.CONFLICT
                 }
 
-                // Safe monotonic update allowed by firestore.rules
+                // Safe monotonic update allowed by firestore.rules (one-way latch on financialProtected)
+                val effectiveProtected = (remoteSnap.getBoolean("financialProtected") == true) || item.isFinancialProtected
                 val batch = firestore.batch()
                 batch.update(
                     recordRef,
                     mapOf(
                         "recordVersion" to item.recordVersion,
                         "deleted" to isDeleted,
-                        "financialProtected" to item.isFinancialProtected,
+                        "financialProtected" to effectiveProtected,
                         "checksumSha256" to localChecksum,
                         "payloadJson" to item.payloadJson.take(65000),
                         "lastOperationId" to opId,
@@ -435,8 +438,9 @@ class FirestoreSyncService(
             val errJson = FirestoreErrorHandler.handleFirestoreError(
                 t, SyncFirestoreOperationType.WRITE, recordPath, auth
             )
-            markQueueFailed(item, t.localizedMessage ?: errJson)
-            ItemOutcome.FAILED(t.localizedMessage ?: "Cloud sync error")
+            val safeErr = com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(t.localizedMessage ?: errJson)
+            markQueueFailed(item, safeErr)
+            ItemOutcome.FAILED(safeErr)
         }
     }
 

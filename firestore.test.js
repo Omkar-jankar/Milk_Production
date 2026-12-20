@@ -392,18 +392,34 @@ test("Phase 15 enforces customer_portal and admins multi-role isolation", async 
   // Other owner Bob strictly denied
   await assertFails(bobDb.doc("dairies/DRY_00001/customer_portal/cust_uid_1").get());
 
-  // Admin collection self-only and never listable
+  // Admin collection: clients CANNOT self-promote or list; pre-provisioned admin can only read self
   const adminDb = testEnv.authenticatedContext("admin_uid_1").firestore();
-  await assertSucceeds(
+  await assertFails(
     adminDb.doc("admins/admin_uid_1").set({
       adminUid: "admin_uid_1",
       role: "ADMIN",
       updatedAt: now,
     })
   );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc("admins/admin_uid_1").set({
+      adminUid: "admin_uid_1",
+      role: "ADMIN",
+      updatedAt: now,
+    });
+  });
   await assertSucceeds(adminDb.doc("admins/admin_uid_1").get());
+  await assertFails(adminDb.doc("admins/admin_uid_1").update({ role: "ADMIN", updatedAt: now }));
+  await assertFails(adminDb.doc("admins/admin_uid_1").delete());
   await assertFails(adminDb.collection("admins").get());
   await assertFails(bobDb.doc("admins/admin_uid_1").get());
+  await assertFails(
+    portalRef.update({
+      outstandingBalance: 900,
+      updatedAt: new Date(Date.now() - 500),
+      injectedField: true,
+    })
+  );
 });
 
 test("Customer cloud PDF slips enforce owner write, customer read-only, and tenant isolation", async () => {
@@ -469,6 +485,169 @@ test("Customer cloud PDF slips enforce owner write, customer read-only, and tena
     slipRef.update({
       recordVersion: 1,
       updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Storage path rules reject cross-UID and traversal paths for backups and slips", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = new Date(Date.now() - 5000);
+
+  // Backup metadata: cross-UID, traversal, and subdirectory paths must fail
+  const badBackupPaths = [
+    `backups/${BOB_UID}/omkar_backup_b1.omkarbak`,
+    `backups/${ALICE_UID}/../${BOB_UID}/omkar_backup_b1.omkarbak`,
+    `backups/${ALICE_UID}/sub/omkar_backup_b1.omkarbak`,
+    `backups/${ALICE_UID}/bad..name.omkarbak`,
+  ];
+  for (let i = 0; i < badBackupPaths.length; i++) {
+    const id = `bad_bak_${i}`;
+    const payload = buildValidBackupPayload(ALICE_UID, id, "PENDING", created);
+    payload.storagePath = badBackupPaths[i];
+    await assertFails(aliceDb.doc(`users/${ALICE_UID}/backups/${id}`).set(payload));
+  }
+
+  // Customer slip metadata: cross-owner, traversal, and non-PDF paths must fail
+  const badSlipPaths = [
+    `customer_slips/${BOB_UID}/cust_uid_1/SLIP_BAD.pdf`,
+    `customer_slips/${ALICE_UID}/../${BOB_UID}/SLIP_BAD.pdf`,
+    `customer_slips/${ALICE_UID}/cust_uid_1/SLIP..BAD.pdf`,
+    `customer_slips/${ALICE_UID}/cust_uid_1/SLIP_BAD.exe`,
+  ];
+  for (let i = 0; i < badSlipPaths.length; i++) {
+    const slipId = `SLIP_BAD_${i}`;
+    await assertFails(
+      aliceDb.doc(`dairies/DRY_00001/customer_slips/${slipId}`).set({
+        slipId,
+        dairyId: "DRY_00001",
+        ownerId: 1,
+        ownerUid: ALICE_UID,
+        customerId: 101,
+        customerCode: "C001",
+        customerName: "Ramesh Patil",
+        customerUid: "cust_uid_1",
+        milkType: "COW",
+        slipType: "TEN_DAY_SLIP",
+        session: "ALL",
+        storagePath: badSlipPaths[i],
+        fileName: `${slipId}.pdf`,
+        checksumSha256: VALID_SHA256,
+        fileSizeBytes: 1024,
+        recordVersion: 1,
+        syncStatus: "SYNCED",
+        createdAt: created,
+        updatedAt: created,
+      })
+    );
+  }
+});
+
+test("Hardened backup transitions, SHA-256 hex, financialProtected latch, and customerUid binding", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const updated = new Date(Date.now() - 1000);
+
+  // 1. Backup: non-hex SHA-256 rejected
+  const badShaBackup = buildValidBackupPayload(ALICE_UID, "BAK_SHA", "PENDING", created);
+  badShaBackup.sha256Checksum = "z".repeat(64);
+  await assertFails(aliceDb.doc(`users/${ALICE_UID}/backups/BAK_SHA`).set(badShaBackup));
+
+  // 2. Backup: mismatched storagePath vs fileName rejected
+  const mismatchBackup = buildValidBackupPayload(ALICE_UID, "BAK_MIS", "PENDING", created);
+  mismatchBackup.fileName = "other_name.omkarbak";
+  await assertFails(aliceDb.doc(`users/${ALICE_UID}/backups/BAK_MIS`).set(mismatchBackup));
+
+  // 3. Backup: PENDING -> IN_PROGRESS allowed; IN_PROGRESS -> PENDING downgrade rejected; IN_PROGRESS -> SUCCESSFUL allowed
+  const bakRef = aliceDb.doc(`users/${ALICE_UID}/backups/BAK_FLOW`);
+  await assertSucceeds(bakRef.set(buildValidBackupPayload(ALICE_UID, "BAK_FLOW", "PENDING", created)));
+  await assertSucceeds(bakRef.update({ status: "IN_PROGRESS", updatedAt: updated }));
+  await assertFails(bakRef.update({ status: "PENDING", updatedAt: new Date(Date.now() - 500) }));
+  await assertSucceeds(bakRef.update({ status: "SUCCESSFUL", updatedAt: new Date(Date.now() - 400) }));
+
+  // 4. sync_records: financialProtected cannot be flipped from true -> false to bypass delete protection
+  const finRef = aliceDb.doc(`users/${ALICE_UID}/sync_records/LEDGER_FIN_1`);
+  await assertSucceeds(finRef.set(buildValidSyncRecordPayload(ALICE_UID, "LEDGER_FIN_1", true, 1, created)));
+  await assertFails(finRef.update({ financialProtected: false, recordVersion: 2, updatedAt: updated }));
+  await assertFails(finRef.delete());
+
+  // 5. customer_slips: customerUid must match storagePath segment; linked customerUid cannot be reassigned
+  const slipRef = aliceDb.doc("dairies/DRY_00001/customer_slips/SLIP_BIND");
+  await assertFails(
+    slipRef.set({
+      slipId: "SLIP_BIND",
+      dairyId: "DRY_00001",
+      ownerId: 1,
+      ownerUid: ALICE_UID,
+      customerId: 101,
+      customerCode: "C001",
+      customerName: "Ramesh Patil",
+      customerUid: "cust_uid_1",
+      milkType: "COW",
+      slipType: "TEN_DAY_SLIP",
+      session: "ALL",
+      storagePath: `customer_slips/${ALICE_UID}/cust_uid_OTHER/SLIP_BIND.pdf`,
+      fileName: "SLIP_BIND.pdf",
+      checksumSha256: VALID_SHA256,
+      fileSizeBytes: 1024,
+      recordVersion: 1,
+      syncStatus: "SYNCED",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    slipRef.set({
+      slipId: "SLIP_BIND",
+      dairyId: "DRY_00001",
+      ownerId: 1,
+      ownerUid: ALICE_UID,
+      customerId: 101,
+      customerCode: "C001",
+      customerName: "Ramesh Patil",
+      customerUid: "cust_uid_1",
+      milkType: "COW",
+      slipType: "TEN_DAY_SLIP",
+      session: "ALL",
+      storagePath: `customer_slips/${ALICE_UID}/cust_uid_1/SLIP_BIND.pdf`,
+      fileName: "SLIP_BIND.pdf",
+      checksumSha256: VALID_SHA256,
+      fileSizeBytes: 1024,
+      recordVersion: 1,
+      syncStatus: "SYNCED",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(
+    slipRef.update({
+      customerUid: "cust_uid_2",
+      storagePath: `customer_slips/${ALICE_UID}/cust_uid_2/SLIP_BIND.pdf`,
+      recordVersion: 2,
+      updatedAt: updated,
+    })
+  );
+  // 6. customer_slips: unlinked (customerUid: null) requires dairy_<dairyId>_cust_<customerId> path
+  await assertSucceeds(
+    aliceDb.doc("dairies/DRY_00001/customer_slips/SLIP_NULL").set({
+      slipId: "SLIP_NULL",
+      dairyId: "DRY_00001",
+      ownerId: 1,
+      ownerUid: ALICE_UID,
+      customerId: 102,
+      customerCode: "C002",
+      customerName: "Suresh Kale",
+      customerUid: null,
+      milkType: "BUFFALO",
+      slipType: "TEN_DAY_SLIP",
+      session: "MORNING",
+      storagePath: `customer_slips/${ALICE_UID}/dairy_DRY_00001_cust_102/SLIP_NULL.pdf`,
+      fileName: "SLIP_NULL.pdf",
+      checksumSha256: VALID_SHA256,
+      fileSizeBytes: 2048,
+      recordVersion: 1,
+      syncStatus: "SYNCED",
+      createdAt: created,
+      updatedAt: created,
     })
   );
 });

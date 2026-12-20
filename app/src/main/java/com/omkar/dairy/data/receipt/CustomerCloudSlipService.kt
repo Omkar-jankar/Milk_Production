@@ -16,6 +16,7 @@ import com.omkar.dairy.domain.model.CloudSlipSyncStatus
 import com.omkar.dairy.domain.model.CloudSlipType
 import com.omkar.dairy.domain.model.CustomerCloudSlipMetadata
 import com.omkar.dairy.domain.model.ReceiptRecord
+import com.omkar.dairy.domain.usecase.SecurityInputValidator
 import com.omkar.dairy.utils.ConnectivityMonitor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +25,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -87,7 +89,7 @@ class CustomerCloudSlipService(
     ): CloudSlipSaveOutcome = withContext(Dispatchers.IO) {
         val cleanSlipId = sanitizeId(slipId)
         mutexFor(cleanSlipId).withLock {
-            val bytes = if (sourcePdfFile.exists() && sourcePdfFile.length() > 0L) {
+            val bytes = if (sourcePdfFile.exists() && sourcePdfFile.length() in 1L..MAX_SLIP_PDF_BYTES) {
                 sourcePdfFile.readBytes()
             } else {
                 ByteArray(0)
@@ -217,13 +219,21 @@ class CustomerCloudSlipService(
                 val existing = store.getBySlipId(slipId)
                 val remoteVersion = (doc.getLong("recordVersion") ?: 1L).toInt()
                 val remoteChecksum = doc.getString("checksumSha256") ?: ""
-                val remoteStoragePath = doc.getString("storagePath") ?: ""
+                val rawRemoteStoragePath = doc.getString("storagePath") ?: ""
+                val remoteOwnerUid = doc.getString("ownerUid") ?: ""
+                val remoteCustomerUid = doc.getString("customerUid")
+                val safeRemoteStoragePath = if (isSafeSlipStoragePath(remoteOwnerUid, remoteCustomerUid, rawRemoteStoragePath)) {
+                    rawRemoteStoragePath.trimStart('/')
+                } else {
+                    ""
+                }
+                val safeRemoteFileName = sanitizePdfFileName(doc.getString("fileName") ?: "$slipId.pdf")
                 val localStillFresh = existing != null &&
                     existing.recordVersion >= remoteVersion &&
                     existing.checksumSha256 == remoteChecksum
                 val resolvedLocalPath = when {
-                    localStillFresh -> existing?.localFilePath
-                    remoteStoragePath.isNotBlank() && remoteChecksum.isNotBlank() -> null
+                    localStillFresh -> existing.localFilePath
+                    safeRemoteStoragePath.isNotBlank() && remoteChecksum.isNotBlank() -> null
                     else -> existing?.localFilePath
                 }
                 val merged = CustomerCloudSlipMetadata(
@@ -231,11 +241,11 @@ class CustomerCloudSlipService(
                     dairyId = dairyId,
                     dairyCode = doc.getString("dairyId") ?: safeDairyCode,
                     ownerId = doc.getLong("ownerId") ?: 1L,
-                    ownerUid = doc.getString("ownerUid") ?: "",
+                    ownerUid = remoteOwnerUid,
                     customerId = doc.getLong("customerId") ?: customerId,
                     customerCode = doc.getString("customerCode") ?: "",
                     customerName = doc.getString("customerName") ?: "",
-                    customerUid = doc.getString("customerUid"),
+                    customerUid = remoteCustomerUid,
                     receiptId = existing?.receiptId,
                     receiptNumber = existing?.receiptNumber ?: slipId,
                     slipType = CloudSlipType.fromCode(doc.getString("slipType")),
@@ -245,8 +255,8 @@ class CustomerCloudSlipService(
                     periodStartDate = doc.getString("periodStartDate"),
                     periodEndDate = doc.getString("periodEndDate"),
                     localFilePath = resolvedLocalPath,
-                    storagePath = remoteStoragePath,
-                    fileName = doc.getString("fileName") ?: "$slipId.pdf",
+                    storagePath = safeRemoteStoragePath,
+                    fileName = safeRemoteFileName,
                     checksumSha256 = remoteChecksum,
                     fileSizeBytes = doc.getLong("fileSizeBytes") ?: 0L,
                     recordVersion = remoteVersion,
@@ -278,14 +288,22 @@ class CustomerCloudSlipService(
         if (user.uid != meta.ownerUid && user.uid != meta.customerUid) {
             return@withContext null
         }
+        val normalizedPath = meta.storagePath.trimStart('/')
+        if (!isSafeSlipStoragePath(meta.ownerUid, meta.customerUid, normalizedPath)) {
+            return@withContext null
+        }
         val online = connectivityMonitor?.isCurrentlyOnline() ?: true
         if (!online) return@withContext null
 
         return@withContext runCatching {
             val bytes = storage.reference
-                .child(meta.storagePath)
-                .getBytes(10L * 1024L * 1024L)
+                .child(normalizedPath)
+                .getBytes(MAX_SLIP_PDF_BYTES)
                 .await()
+            if (bytes.isEmpty()) return@runCatching null
+            if (!verifyChecksumIfPresent(bytes, meta.checksumSha256)) {
+                return@runCatching null
+            }
             val file = writePersistentLocalCopy(
                 dairyCode = meta.dairyCode,
                 customerId = meta.customerId,
@@ -421,10 +439,11 @@ class CustomerCloudSlipService(
             store.upsert(synced)
             CloudSlipSaveOutcome(synced, receipt, uploadedToCloudNow = true)
         } catch (e: Exception) {
+            val safeError = SecurityInputValidator.scrubSensitiveError(e.localizedMessage ?: "Cloud upload queued")
             val queued = meta.copy(
                 ownerUid = firebaseUser.uid,
                 syncStatus = CloudSlipSyncStatus.PENDING_UPLOAD,
-                lastError = e.localizedMessage ?: "Cloud upload queued"
+                lastError = safeError
             )
             store.upsert(queued)
             runCatching { SyncScheduler.enqueueImmediateSync(context) }
@@ -457,9 +476,46 @@ class CustomerCloudSlipService(
 
     private fun sanitizePdfFileName(raw: String): String {
         val stem = raw.removeSuffix(".pdf")
+            .replace("..", "_")
             .replace(Regex("[^a-zA-Z0-9._-]"), "_")
             .take(140)
             .ifBlank { "slip_${System.currentTimeMillis()}" }
         return "$stem.pdf"
+    }
+
+    companion object {
+        const val MAX_SLIP_PDF_BYTES = 10L * 1024L * 1024L
+        private val SLIP_PATH_REGEX = Regex("^customer_slips/[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+\\.pdf$")
+        private val SHA256_HEX_REGEX = Regex("^[a-fA-F0-9]{64}$")
+
+        internal fun isSafeSlipStoragePath(
+            ownerUid: String,
+            customerUid: String?,
+            storagePath: String
+        ): Boolean {
+            if (ownerUid.isBlank() || storagePath.isBlank()) return false
+            val normalizedPath = storagePath.trimStart('/')
+            if (normalizedPath.contains("..") || normalizedPath.contains('\\') || normalizedPath.contains('\u0000')) {
+                return false
+            }
+            if (!normalizedPath.startsWith("customer_slips/$ownerUid/")) return false
+            if (!SLIP_PATH_REGEX.matches(normalizedPath)) return false
+            val segments = normalizedPath.split('/')
+            if (segments.size != 4) return false
+            val customerKey = segments[2]
+            if (!customerUid.isNullOrBlank() && customerKey != customerUid) return false
+            return true
+        }
+
+        internal fun verifyChecksumIfPresent(bytes: ByteArray, expectedSha256Hex: String): Boolean {
+            val expected = expectedSha256Hex.trim().lowercase()
+            if (expected.isEmpty()) return true
+            if (!SHA256_HEX_REGEX.matches(expected)) return false
+            val actual = CustomerCloudSlipStore.computeSha256(bytes).lowercase()
+            return MessageDigest.isEqual(
+                actual.toByteArray(Charsets.US_ASCII),
+                expected.toByteArray(Charsets.US_ASCII)
+            )
+        }
     }
 }

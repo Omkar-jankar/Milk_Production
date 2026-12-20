@@ -118,9 +118,9 @@ class KeystoreCryptoManager {
         @Synchronized
         private fun getOrCreateSoftwareTestKey(alias: String): SecretKey {
             return softwareTestKeyMap.getOrPut(alias) {
-                val seed = MessageDigest.getInstance("SHA-256")
-                    .digest("omkar_jvm_test_cipher:$alias:${System.identityHashCode(this)}".toByteArray(Charsets.UTF_8))
-                SecretKeySpec(seed, "AES")
+                val generator = KeyGenerator.getInstance("AES")
+                generator.init(256, SecureRandom())
+                generator.generateKey()
             }
         }
     }

@@ -301,8 +301,8 @@ class GoogleDriveBackupService(
                     else -> {
                         val json = JSONObject(resp.body?.string().orEmpty())
                         val remoteId = json.optString("id", "")
-                        if (remoteId.isBlank()) {
-                            BackupResult.Error(BackupError.IO_ERROR, "Drive returned empty file ID")
+                        if (!REMOTE_ID_REGEX.matches(remoteId)) {
+                            BackupResult.Error(BackupError.IO_ERROR, "Drive returned invalid file ID")
                         } else {
                             onProgress(1f)
                             BackupResult.Success(remoteId)
@@ -311,9 +311,9 @@ class GoogleDriveBackupService(
                 }
             }
         } catch (io: IOException) {
-            BackupResult.Error(BackupError.NETWORK_UNAVAILABLE, io.localizedMessage)
+            BackupResult.Error(BackupError.NETWORK_UNAVAILABLE, com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(io.localizedMessage))
         } catch (t: Throwable) {
-            BackupResult.Error(BackupError.IO_ERROR, t.localizedMessage)
+            BackupResult.Error(BackupError.IO_ERROR, com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(t.localizedMessage))
         }
     }
 
@@ -368,6 +368,7 @@ class GoogleDriveBackupService(
                                 for (i in 0 until arr.length()) {
                                     val obj = arr.optJSONObject(i) ?: continue
                                     val id = obj.optString("id", "")
+                                    if (!REMOTE_ID_REGEX.matches(id)) continue
                                     val name = obj.optString("name", "")
                                     val size = obj.optString("size", "0").toLongOrNull() ?: 0L
                                     val props = obj.optJSONObject("appProperties")
@@ -375,6 +376,7 @@ class GoogleDriveBackupService(
                                     val itemBackupScope = props?.optString("backupScope", null)?.takeIf { it.isNotBlank() }
                                     val itemOwnerId = props?.optString("ownerId", "")?.toLongOrNull()
                                     val itemDairyId = props?.optString("dairyId", "")?.toLongOrNull()
+                                    val itemAdminId = props?.optString("adminId", "")?.toLongOrNull()
 
                                     // Defense-in-depth client-side tenant verification
                                     if (tenantScope != null && tenantScope.isValid()) {
@@ -383,6 +385,11 @@ class GoogleDriveBackupService(
                                         }
                                         if (tenantScope.mode == BackupScopeMode.OWNER_TENANT &&
                                             (itemOwnerId != tenantScope.ownerId || itemDairyId != tenantScope.dairyId)
+                                        ) {
+                                            continue
+                                        }
+                                        if (tenantScope.mode == BackupScopeMode.ADMIN_FULL &&
+                                            itemAdminId != tenantScope.adminId
                                         ) {
                                             continue
                                         }
@@ -416,9 +423,9 @@ class GoogleDriveBackupService(
                     }
                 }
             } catch (io: IOException) {
-                BackupResult.Error(BackupError.NETWORK_UNAVAILABLE, io.localizedMessage)
+                BackupResult.Error(BackupError.NETWORK_UNAVAILABLE, com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(io.localizedMessage))
             } catch (t: Throwable) {
-                BackupResult.Error(BackupError.IO_ERROR, t.localizedMessage)
+                BackupResult.Error(BackupError.IO_ERROR, com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(t.localizedMessage))
             }
         }
 
@@ -456,17 +463,42 @@ class GoogleDriveBackupService(
                         "Drive download failed (HTTP ${resp.code})"
                     )
                     else -> {
-                        val bytes = resp.body?.bytes()
+                        val headerLen = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                        if (headerLen > MAX_DOWNLOAD_BYTES) {
+                            return@use BackupResult.Error(BackupError.IO_ERROR, "Drive backup exceeds 50 MB limit")
+                        }
+                        val body = resp.body
                             ?: return@use BackupResult.Error(BackupError.CORRUPTED_FILE, "Empty Drive file")
+                        if (body.contentLength() > MAX_DOWNLOAD_BYTES) {
+                            return@use BackupResult.Error(BackupError.IO_ERROR, "Drive backup exceeds 50 MB limit")
+                        }
+                        val out = java.io.ByteArrayOutputStream()
+                        body.byteStream().use { input ->
+                            val buf = ByteArray(16 * 1024)
+                            var totalRead = 0L
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read < 0) break
+                                totalRead += read
+                                if (totalRead > MAX_DOWNLOAD_BYTES) {
+                                    return@use BackupResult.Error(BackupError.IO_ERROR, "Drive backup exceeds 50 MB limit")
+                                }
+                                out.write(buf, 0, read)
+                            }
+                        }
+                        val bytes = out.toByteArray()
+                        if (bytes.isEmpty()) {
+                            return@use BackupResult.Error(BackupError.CORRUPTED_FILE, "Empty Drive file")
+                        }
                         onProgress(1f)
                         BackupResult.Success(bytes)
                     }
                 }
             }
         } catch (io: IOException) {
-            BackupResult.Error(BackupError.NETWORK_UNAVAILABLE, io.localizedMessage)
+            BackupResult.Error(BackupError.NETWORK_UNAVAILABLE, com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(io.localizedMessage))
         } catch (t: Throwable) {
-            BackupResult.Error(BackupError.IO_ERROR, t.localizedMessage)
+            BackupResult.Error(BackupError.IO_ERROR, com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(t.localizedMessage))
         }
     }
 
@@ -500,7 +532,7 @@ class GoogleDriveBackupService(
                     val files = JSONObject(resp.body?.string().orEmpty()).optJSONArray("files")
                     if (files != null && files.length() > 0) {
                         val existingId = files.optJSONObject(0)?.optString("id", "")
-                        if (!existingId.isNullOrBlank()) return existingId
+                        if (!existingId.isNullOrBlank() && REMOTE_ID_REGEX.matches(existingId)) return existingId
                     }
                 }
             }
@@ -530,7 +562,8 @@ class GoogleDriveBackupService(
                 .build()
             httpClient.newCall(createReq).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    JSONObject(resp.body?.string().orEmpty()).optString("id", "").takeIf { it.isNotBlank() }
+                    JSONObject(resp.body?.string().orEmpty()).optString("id", "")
+                        .takeIf { it.isNotBlank() && REMOTE_ID_REGEX.matches(it) }
                 } else null
             }
         }.getOrNull()
@@ -553,6 +586,7 @@ class GoogleDriveBackupService(
         const val SCOPE_DRIVE_FILE = "https://www.googleapis.com/auth/drive.file"
         const val SCOPE_USER_EMAIL = "https://www.googleapis.com/auth/userinfo.email"
         private const val LEGACY_BACKUP_FOLDER_NAME = "OmkarDairyBackups"
+        private const val MAX_DOWNLOAD_BYTES = 50L * 1024L * 1024L
         private val REMOTE_ID_REGEX = Regex("^[a-zA-Z0-9_-]{3,200}$")
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()

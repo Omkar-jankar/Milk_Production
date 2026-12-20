@@ -6,7 +6,6 @@ import androidx.work.Configuration
 import com.example.BuildConfig
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
-import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.omkar.dairy.data.local.BackupSyncWorker
 import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.di.AppContainer
@@ -17,7 +16,7 @@ class OmkarDairyApplication : Application(), Configuration.Provider {
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
-            .setMinimumLoggingLevel(Log.INFO)
+            .setMinimumLoggingLevel(if (BuildConfig.DEBUG) Log.INFO else Log.ERROR)
             .build()
 
     override fun onCreate() {
@@ -38,9 +37,16 @@ class OmkarDairyApplication : Application(), Configuration.Provider {
                 FirebaseApp.initializeApp(this)
             }
             if (BuildConfig.DEBUG) {
-                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                    DebugAppCheckProviderFactory.getInstance()
-                )
+                val debugClazz = runCatching {
+                    Class.forName("com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory")
+                }.getOrNull()
+                if (debugClazz != null) {
+                    val getInstance = debugClazz.getMethod("getInstance")
+                    val factory = getInstance.invoke(null) as? com.google.firebase.appcheck.AppCheckProviderFactory
+                    if (factory != null) {
+                        FirebaseAppCheck.getInstance().installAppCheckProviderFactory(factory)
+                    }
+                }
             } else {
                 // Use PlayIntegrity provider if bundled on runtime classpath; avoid failing cold boot offline.
                 val playIntegrityClazz = runCatching {

@@ -83,14 +83,32 @@ class SessionPreferences(
             tokenRole != SessionRole.NONE &&
             (storedRole == SessionRole.NONE || storedRole == tokenRole)
         val actorMatches = when (tokenRole) {
-            SessionRole.ADMIN -> tokenActorId != null && tokenActorId == storedAdminId
-            SessionRole.OWNER -> tokenActorId != null && tokenActorId == storedOwnerId
+            SessionRole.ADMIN -> {
+                val tokenSessionVersion = parts?.getOrNull(3)?.toLongOrNull()
+                tokenActorId != null &&
+                    tokenActorId == storedAdminId &&
+                    tokenSessionVersion != null &&
+                    tokenSessionVersion == storedSessionVersion
+            }
+            SessionRole.OWNER -> {
+                val tokenDairyId = parts?.getOrNull(2)?.toLongOrNull()
+                val tokenSessionVersion = parts?.getOrNull(3)?.toLongOrNull()
+                tokenActorId != null &&
+                    tokenActorId == storedOwnerId &&
+                    tokenDairyId == (storedDairyId ?: 0L) &&
+                    tokenSessionVersion != null &&
+                    tokenSessionVersion == storedSessionVersion
+            }
             SessionRole.CUSTOMER -> {
+                val tokenOwnerId = parts?.getOrNull(2)?.toLongOrNull()
+                val tokenDairyId = parts?.getOrNull(3)?.toLongOrNull()
                 val tokenSessionVersion = parts?.getOrNull(4)?.toLongOrNull()
                 tokenActorId != null &&
                     tokenActorId == storedCustomerId &&
                     storedOwnerId != null &&
+                    tokenOwnerId == storedOwnerId &&
                     storedDairyId != null &&
+                    tokenDairyId == storedDairyId &&
                     tokenSessionVersion != null &&
                     tokenSessionVersion == storedSessionVersion
             }

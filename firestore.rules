@@ -51,17 +51,30 @@ service cloud.firestore {
       ];
     }
 
+    function isValidSha256(val) {
+      return val is string && val.matches('^[a-fA-F0-9]{64}$');
+    }
+
+    function isValidBackupStatusTransition(oldStatus, newStatus) {
+      return (oldStatus == 'PENDING' && newStatus in ['PENDING', 'IN_PROGRESS', 'SUCCESSFUL', 'FAILED']) ||
+             (oldStatus == 'IN_PROGRESS' && newStatus in ['IN_PROGRESS', 'SUCCESSFUL', 'FAILED']) ||
+             (oldStatus == 'FAILED' && newStatus in ['PENDING', 'IN_PROGRESS', 'SUCCESSFUL', 'FAILED']);
+    }
+
     function isValidOwnerBackupMetadata(data, userId, backupId) {
       return data.userId is string && data.userId == userId &&
              data.backupId is string && data.backupId == backupId &&
              data.backupType in ['MANUAL', 'AUTOMATIC', 'PRE_RESTORE_SAFETY'] &&
              data.location in ['FIREBASE', 'GOOGLE_DRIVE', 'LOCAL'] &&
-             data.storagePath is string && data.storagePath.size() >= 1 && data.storagePath.size() <= 300 &&
              data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 180 &&
+             data.fileName.matches('^[a-zA-Z0-9._-]+$') &&
+             !data.fileName.matches('.*\\.\\..*') &&
+             data.storagePath is string && data.storagePath.size() >= 1 && data.storagePath.size() <= 300 &&
+             data.storagePath == 'backups/' + userId + '/' + data.fileName &&
              data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 104857600 &&
              data.formatVersion is int && data.formatVersion >= 1 && data.formatVersion <= 100 &&
              data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 1000 &&
-             data.sha256Checksum is string && data.sha256Checksum.size() == 64 &&
+             isValidSha256(data.sha256Checksum) &&
              data.recordCountsSummary is string && data.recordCountsSummary.size() <= 500 &&
              data.status in ['PENDING', 'IN_PROGRESS', 'SUCCESSFUL', 'FAILED'] &&
              (!('errorDetails' in data) || data.errorDetails == null || (data.errorDetails is string && data.errorDetails.size() <= 500)) &&
@@ -89,7 +102,7 @@ service cloud.firestore {
              data.recordVersion is int && data.recordVersion >= 1 && data.recordVersion <= 100000000 &&
              data.deleted is bool &&
              data.financialProtected is bool &&
-             data.checksumSha256 is string && data.checksumSha256.size() == 64 &&
+             isValidSha256(data.checksumSha256) &&
              data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 65000 &&
              data.lastOperationId is string && isValidId(data.lastOperationId) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -188,9 +201,16 @@ service cloud.firestore {
              (!('collectionDate' in data) || data.collectionDate == null || (data.collectionDate is string && data.collectionDate.size() <= 20)) &&
              (!('periodStartDate' in data) || data.periodStartDate == null || (data.periodStartDate is string && data.periodStartDate.size() <= 20)) &&
              (!('periodEndDate' in data) || data.periodEndDate == null || (data.periodEndDate is string && data.periodEndDate.size() <= 20)) &&
-             data.storagePath is string && data.storagePath.size() >= 1 && data.storagePath.size() <= 300 &&
              data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 180 &&
-             data.checksumSha256 is string && data.checksumSha256.size() == 64 &&
+             data.fileName.matches('^[a-zA-Z0-9._-]+\\.pdf$') &&
+             !data.fileName.matches('.*\\.\\..*') &&
+             data.storagePath is string && data.storagePath.size() >= 1 && data.storagePath.size() <= 300 &&
+             !data.storagePath.matches('.*\\.\\..*') &&
+             ((('customerUid' in data) && data.customerUid != null &&
+               data.storagePath == 'customer_slips/' + data.ownerUid + '/' + data.customerUid + '/' + data.fileName) ||
+              ((!('customerUid' in data) || data.customerUid == null) &&
+               data.storagePath == 'customer_slips/' + data.ownerUid + '/dairy_' + data.dairyId + '_cust_' + string(data.customerId) + '/' + data.fileName)) &&
+             isValidSha256(data.checksumSha256) &&
              data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 10485760 &&
              data.recordVersion is int && data.recordVersion >= 1 && data.recordVersion <= 100000000 &&
              data.syncStatus in ['SYNCED', 'PENDING_UPLOAD'] &&
@@ -233,6 +253,7 @@ service cloud.firestore {
                        incoming().schemaVersion == existing().schemaVersion &&
                        incoming().recordCountsSummary == existing().recordCountsSummary &&
                        existing().status != 'SUCCESSFUL' &&
+                       isValidBackupStatusTransition(existing().status, incoming().status) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'status', 'fileSizeBytes', 'sha256Checksum', 'errorDetails', 'updatedAt'
                        ]);
@@ -299,6 +320,7 @@ service cloud.firestore {
                        incoming().syncUuid == existing().syncUuid &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().recordVersion >= existing().recordVersion &&
+                       (!existing().financialProtected || incoming().financialProtected == true) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'recordVersion', 'deleted', 'financialProtected',
                          'checksumSha256', 'payloadJson', 'lastOperationId', 'updatedAt'
@@ -413,6 +435,7 @@ service cloud.firestore {
       allow get: if isSignedIn() &&
                     isValidId(dairyId) &&
                     isValidId(customerUid) &&
+                    resource != null &&
                     (request.auth.uid == customerUid || request.auth.uid == existing().ownerUid);
       allow list: if isSignedIn() &&
                      isValidId(dairyId) &&
@@ -439,21 +462,28 @@ service cloud.firestore {
                        incoming().ownerUid == existing().ownerUid &&
                        incoming().dairyId == existing().dairyId &&
                        incoming().customerUid == existing().customerUid &&
+                       incoming().keys().hasAll([
+                         'dairyId', 'customerUid', 'ownerUid', 'customerCode',
+                         'totalMilkLiters', 'outstandingBalance', 'feedOutstanding', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'dairyId', 'customerUid', 'ownerUid', 'customerCode',
+                         'totalMilkLiters', 'outstandingBalance', 'feedOutstanding', 'updatedAt'
+                       ]) &&
                        isValidCustomerPortalSummaryDoc(incoming(), dairyId, customerUid);
 
-      allow delete: if isSignedIn() && existing().ownerUid == request.auth.uid;
+      allow delete: if isSignedIn() &&
+                       isValidId(dairyId) &&
+                       isValidId(customerUid) &&
+                       existing().ownerUid == request.auth.uid;
     }
 
-    // Phase 15: Admin profile doc strictly self-scoped, never publicly listable
+    // Phase 15: Admin identity docs are strictly read-self-only; client self-promotion is forbidden.
+    // Provision /admins/{adminUid} exclusively via trusted Firebase Admin SDK / Console.
     match /admins/{adminUid} {
       allow get: if isOwner(adminUid) && isValidId(adminUid);
       allow list: if false;
-      allow create, update: if isOwner(adminUid) &&
-                               isValidId(adminUid) &&
-                               incoming().adminUid == adminUid &&
-                               incoming().role == 'ADMIN' &&
-                               incoming().keys().hasOnly(['adminUid', 'role', 'updatedAt']);
-      allow delete: if false;
+      allow create, update, delete: if false;
     }
 
     // Tenant- and customer-isolated cloud PDF slip metadata
@@ -497,6 +527,7 @@ service cloud.firestore {
                        incoming().slipId == existing().slipId &&
                        incoming().customerId == existing().customerId &&
                        incoming().createdAt == existing().createdAt &&
+                       (!('customerUid' in existing()) || existing().customerUid == null || incoming().customerUid == existing().customerUid) &&
                        incoming().recordVersion >= existing().recordVersion &&
                        incoming().keys().hasAll([
                          'slipId', 'dairyId', 'ownerId', 'ownerUid', 'customerId',

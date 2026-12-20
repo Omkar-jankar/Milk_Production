@@ -19,3 +19,25 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Preserve annotations and generic signatures for Room, Moshi, and Firebase serialization
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+# Keep @Keep-annotated Firebase / Firestore DTOs
+-keep @androidx.annotation.Keep class * { *; }
+
+# Keep Room database implementations and entity fields
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class com.omkar.dairy.data.entity.** { *; }
+
+# Keep Moshi adapters and domain models used in serialization
+-keepclassmembers class com.omkar.dairy.domain.model.** { *; }
+-keep class **JsonAdapter { *; }
+
+# Keep Firebase App Check provider factories loaded reflectively
+-keep class com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory {
+    public static ** getInstance();
+}
+-keep class com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory {
+    public static ** getInstance();
+}

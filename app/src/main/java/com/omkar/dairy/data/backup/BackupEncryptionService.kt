@@ -56,6 +56,7 @@ object BackupEncryptionService {
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
     private const val GCM_TAG_BITS = 128
+    const val MAX_DECOMPRESSED_BYTES = 100L * 1024L * 1024L // 100 MB safety ceiling against zip bombs
 
     fun sha256Hex(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -187,8 +188,10 @@ object BackupEncryptionService {
         }
 
         val salt = runCatching { decodeBase64(saltB64) }.getOrNull()
+            ?.takeIf { it.size == SALT_BYTES }
             ?: return BackupResult.Error(BackupError.CORRUPTED_FILE)
         val iv = runCatching { decodeBase64(ivB64) }.getOrNull()
+            ?.takeIf { it.size == IV_BYTES }
             ?: return BackupResult.Error(BackupError.CORRUPTED_FILE)
         val cipherBytes = runCatching { decodeBase64(cipherTextB64) }.getOrNull()
             ?: return BackupResult.Error(BackupError.CORRUPTED_FILE)
@@ -218,14 +221,27 @@ object BackupEncryptionService {
             return BackupResult.Error(BackupError.CORRUPTED_FILE, t.message)
         }
 
+        val maxAllowedPlaintext = if (header.plaintextSizeBytes in 1..MAX_DECOMPRESSED_BYTES) {
+            header.plaintextSizeBytes
+        } else {
+            MAX_DECOMPRESSED_BYTES
+        }
         val plaintextBytes = try {
-            gzipDecompress(compressedPlaintext)
+            gzipDecompress(compressedPlaintext, maxAllowedPlaintext)
         } catch (t: Throwable) {
             return BackupResult.Error(BackupError.CORRUPTED_FILE, t.message)
         }
+        if (header.plaintextSizeBytes >= 0L && plaintextBytes.size.toLong() != header.plaintextSizeBytes) {
+            return BackupResult.Error(BackupError.CHECKSUM_MISMATCH)
+        }
 
         val actualSha = sha256Hex(plaintextBytes)
-        if (!actualSha.equals(header.plaintextSha256, ignoreCase = true)) {
+        val expectedShaLower = header.plaintextSha256.lowercase()
+        if (!MessageDigest.isEqual(
+                actualSha.toByteArray(Charsets.US_ASCII),
+                expectedShaLower.toByteArray(Charsets.US_ASCII)
+            )
+        ) {
             return BackupResult.Error(BackupError.CHECKSUM_MISMATCH)
         }
 
@@ -266,8 +282,16 @@ object BackupEncryptionService {
     private fun deriveKey(passphrase: String, salt: ByteArray, iterations: Int): SecretKeySpec {
         val factory = SecretKeyFactory.getInstance(KDF_ALGORITHM)
         val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, KEY_LENGTH_BITS)
-        val bytes = factory.generateSecret(spec).encoded
-        return SecretKeySpec(bytes, "AES")
+        val bytes = try {
+            factory.generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+        return try {
+            SecretKeySpec(bytes, "AES")
+        } finally {
+            bytes.fill(0)
+        }
     }
 
     private fun gzipCompress(input: ByteArray): ByteArray {
@@ -276,9 +300,26 @@ object BackupEncryptionService {
         return bos.toByteArray()
     }
 
-    private fun gzipDecompress(compressed: ByteArray): ByteArray {
+    private fun gzipDecompress(
+        compressed: ByteArray,
+        maxBytes: Long = MAX_DECOMPRESSED_BYTES
+    ): ByteArray {
         val bis = ByteArrayInputStream(compressed)
-        return GZIPInputStream(bis).use { it.readBytes() }
+        return GZIPInputStream(bis).use { input ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0L
+            while (true) {
+                val read = input.read(buf)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) {
+                    throw SecurityException("Decompressed backup exceeds maximum allowed size")
+                }
+                out.write(buf, 0, read)
+            }
+            out.toByteArray()
+        }
     }
 
     private const val BASE64_ALPHABET =

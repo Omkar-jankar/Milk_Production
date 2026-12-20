@@ -128,7 +128,10 @@ class FirebaseBackupService(private val context: Context) {
             ?: return@withContext BackupResult.Error(BackupError.AUTH_REQUIRED, "Sign in with Google for Firebase Backup")
         val uid = user.uid
         val sanitizedId = sanitizeFirestoreId(backupId)
-        val safeFileName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val safeFileName = fileName.replace("..", "_").replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        if (safeFileName.isBlank() || safeFileName.contains("..")) {
+            return@withContext BackupResult.Error(BackupError.INTEGRITY_FAILED, "Invalid backup file name")
+        }
         val storagePath = "backups/$uid/$safeFileName"
         val docPath = "users/$uid/backups/$sanitizedId"
 
@@ -196,7 +199,7 @@ class FirebaseBackupService(private val context: Context) {
                 StorageException.ERROR_RETRY_LIMIT_EXCEEDED -> BackupError.NETWORK_UNAVAILABLE
                 else -> BackupError.IO_ERROR
             }
-            BackupResult.Error(mapped, se.localizedMessage)
+            BackupResult.Error(mapped, com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(se.localizedMessage))
         } catch (fe: FirebaseFirestoreException) {
             handleFirestoreError(fe, FirebaseOperationType.WRITE, docPath)
             val mapped = if (fe.code == FirebaseFirestoreException.Code.UNAVAILABLE) {
@@ -204,10 +207,10 @@ class FirebaseBackupService(private val context: Context) {
             } else {
                 BackupError.CLOUD_NOT_CONFIGURED
             }
-            BackupResult.Error(mapped, fe.localizedMessage)
+            BackupResult.Error(mapped, com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(fe.localizedMessage))
         } catch (t: Throwable) {
             markCloudMetadataFailed(docPath, t.localizedMessage)
-            BackupResult.Error(BackupError.IO_ERROR, t.localizedMessage)
+            BackupResult.Error(BackupError.IO_ERROR, com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(t.localizedMessage))
         }
     }
 
@@ -232,7 +235,7 @@ class FirebaseBackupService(private val context: Context) {
                 throw e
             } catch (t: Throwable) {
                 handleFirestoreError(t, FirebaseOperationType.WRITE, docPath)
-                BackupResult.Error(BackupError.IO_ERROR, t.localizedMessage)
+                BackupResult.Error(BackupError.IO_ERROR, com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(t.localizedMessage))
             }
         }
 
@@ -253,7 +256,8 @@ class FirebaseBackupService(private val context: Context) {
             if (querySnap != null) {
                 for (doc in querySnap.documents) {
                     val data = doc.data ?: continue
-                    val storagePath = data["storagePath"] as? String ?: continue
+                    val storagePath = (data["storagePath"] as? String)?.trimStart('/') ?: continue
+                    if (!isSafeOwnerBackupStoragePath(uid, storagePath)) continue
                     val status = data["status"] as? String
                     if (status == BackupStatus.FAILED.name) continue
                     val tsMillis = doc.getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis()
@@ -280,6 +284,7 @@ class FirebaseBackupService(private val context: Context) {
             if (listResult != null) {
                 for (itemRef in listResult.items) {
                     val path = itemRef.path.trimStart('/')
+                    if (!isSafeOwnerBackupStoragePath(uid, path)) continue
                     if (!byPath.containsKey(path)) {
                         val meta = runCatching { itemRef.metadata.await() }.getOrNull()
                         byPath[path] = RemoteBackupItem(
@@ -303,9 +308,9 @@ class FirebaseBackupService(private val context: Context) {
         } catch (e: CancellationException) {
             throw e
         } catch (se: StorageException) {
-            BackupResult.Error(BackupError.CLOUD_NOT_CONFIGURED, se.localizedMessage)
+            BackupResult.Error(BackupError.CLOUD_NOT_CONFIGURED, com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(se.localizedMessage))
         } catch (t: Throwable) {
-            BackupResult.Error(BackupError.IO_ERROR, t.localizedMessage)
+            BackupResult.Error(BackupError.IO_ERROR, com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(t.localizedMessage))
         }
     }
 
@@ -316,7 +321,7 @@ class FirebaseBackupService(private val context: Context) {
         val uid = getCurrentUser()?.uid
             ?: return@withContext BackupResult.Error(BackupError.AUTH_REQUIRED)
         val normalizedPath = storagePath.trimStart('/')
-        if (!normalizedPath.startsWith("backups/$uid/")) {
+        if (!isSafeOwnerBackupStoragePath(uid, normalizedPath)) {
             return@withContext BackupResult.Error(BackupError.INTEGRITY_FAILED, "Path outside owner scope")
         }
         try {
@@ -332,9 +337,9 @@ class FirebaseBackupService(private val context: Context) {
                 StorageException.ERROR_RETRY_LIMIT_EXCEEDED -> BackupError.NETWORK_UNAVAILABLE
                 else -> BackupError.IO_ERROR
             }
-            BackupResult.Error(mapped, se.localizedMessage)
+            BackupResult.Error(mapped, com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(se.localizedMessage))
         } catch (t: Throwable) {
-            BackupResult.Error(BackupError.IO_ERROR, t.localizedMessage)
+            BackupResult.Error(BackupError.IO_ERROR, com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(t.localizedMessage))
         }
     }
 
@@ -390,5 +395,22 @@ class FirebaseBackupService(private val context: Context) {
 
     companion object {
         private const val MAX_DOWNLOAD_BYTES = 50L * 1024L * 1024L
+        private val BACKUP_FILE_NAME_REGEX = Regex("^[a-zA-Z0-9._-]+$")
+
+        internal fun isSafeOwnerBackupStoragePath(uid: String, storagePath: String): Boolean {
+            if (uid.isBlank() || storagePath.isBlank()) return false
+            val normalizedPath = storagePath.trimStart('/')
+            val expectedPrefix = "backups/$uid/"
+            if (!normalizedPath.startsWith(expectedPrefix)) return false
+            val fileName = normalizedPath.removePrefix(expectedPrefix)
+            if (fileName.isEmpty() ||
+                fileName.contains('/') ||
+                fileName.contains('\\') ||
+                fileName.contains("..")
+            ) {
+                return false
+            }
+            return BACKUP_FILE_NAME_REGEX.matches(fileName)
+        }
     }
 }

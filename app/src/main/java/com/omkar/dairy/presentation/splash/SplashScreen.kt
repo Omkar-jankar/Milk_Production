@@ -62,17 +62,17 @@ fun SplashScreen(
         ) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
+                color = androidx.compose.ui.graphics.Color.White,
                 tonalElevation = 2.dp,
                 modifier = Modifier.size(164.dp)
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_dairy_splash),
+                    painter = painterResource(id = R.drawable.img_dairy_logo),
                     contentDescription = appString(R.string.app_name),
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(8.dp)
+                        .padding(4.dp)
                         .clip(CircleShape)
                 )
             }

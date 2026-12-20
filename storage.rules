@@ -11,42 +11,60 @@ service firebase.storage {
     match /backups/{userId}/{fileName} {
       allow read: if request.auth != null &&
                      request.auth.uid == userId &&
-                     fileName.matches('^[a-zA-Z0-9._-]+$');
+                     fileName.matches('^[a-zA-Z0-9._-]+$') &&
+                     !fileName.matches('.*\\.\\..*');
 
-      allow write: if request.auth != null &&
-                      request.auth.uid == userId &&
-                      fileName.matches('^[a-zA-Z0-9._-]+$') &&
-                      (request.resource == null || request.resource.size <= 52428800);
+      allow create, update: if request.auth != null &&
+                               request.auth.uid == userId &&
+                               fileName.matches('^[a-zA-Z0-9._-]+$') &&
+                               !fileName.matches('.*\\.\\..*') &&
+                               request.resource != null &&
+                               request.resource.size > 0 &&
+                               request.resource.size <= 52428800;
+
+      allow delete: if false;
     }
 
     // Expense/Income attachments & dairy logos strictly owner-isolated and type/size bounded
     match /receipts/{userId}/{fileName} {
       allow read: if request.auth != null &&
                      request.auth.uid == userId &&
-                     fileName.matches('^[a-zA-Z0-9._-]+$');
+                     fileName.matches('^[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp|pdf)$') &&
+                     !fileName.matches('.*\\.\\..*');
 
-      allow write: if request.auth != null &&
-                      request.auth.uid == userId &&
-                      fileName.matches('^[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp|pdf)$') &&
-                      (request.resource == null || (
-                        request.resource.size <= 10485760 &&
-                        request.resource.contentType.matches('^(image/(jpeg|png|webp)|application/pdf)$')
-                      ));
+      allow create, update: if request.auth != null &&
+                               request.auth.uid == userId &&
+                               fileName.matches('^[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp|pdf)$') &&
+                               !fileName.matches('.*\\.\\..*') &&
+                               request.resource != null &&
+                               request.resource.size > 0 &&
+                               request.resource.size <= 10485760 &&
+                               request.resource.contentType.matches('^(image/(jpeg|png|webp)|application/pdf)$');
+
+      allow delete: if false;
     }
 
     // Private customer PDF slips uploaded by dairy owner and strictly isolated to owner or linked customer UID
     match /customer_slips/{ownerUid}/{customerKey}/{fileName} {
       allow read: if request.auth != null &&
                      (request.auth.uid == ownerUid || request.auth.uid == customerKey) &&
-                     fileName.matches('^[a-zA-Z0-9._-]+\\.pdf$');
+                     customerKey.matches('^[a-zA-Z0-9._-]+$') &&
+                     !customerKey.matches('.*\\.\\..*') &&
+                     fileName.matches('^[a-zA-Z0-9._-]+\\.pdf$') &&
+                     !fileName.matches('.*\\.\\..*');
 
-      allow write: if request.auth != null &&
-                      request.auth.uid == ownerUid &&
-                      fileName.matches('^[a-zA-Z0-9._-]+\\.pdf$') &&
-                      (request.resource == null || (
-                        request.resource.size <= 10485760 &&
-                        request.resource.contentType == 'application/pdf'
-                      ));
+      allow create, update: if request.auth != null &&
+                               request.auth.uid == ownerUid &&
+                               customerKey.matches('^[a-zA-Z0-9._-]+$') &&
+                               !customerKey.matches('.*\\.\\..*') &&
+                               fileName.matches('^[a-zA-Z0-9._-]+\\.pdf$') &&
+                               !fileName.matches('.*\\.\\..*') &&
+                               request.resource != null &&
+                               request.resource.size > 0 &&
+                               request.resource.size <= 10485760 &&
+                               request.resource.contentType == 'application/pdf';
+
+      allow delete: if false;
     }
   }
 }

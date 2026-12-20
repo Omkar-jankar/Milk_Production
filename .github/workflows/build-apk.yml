@@ -207,7 +207,7 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: OmkarDairy-debug-apk
+          name: DairySphere-Debug-APK
           path: OmkarDairy-debug.apk
           retention-days: 30
           if-no-files-found: error
