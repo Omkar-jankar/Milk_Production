@@ -2,9 +2,6 @@
 "use strict";
 
 const readline = require("node:readline");
-const { initializeApp, getApps } = require("firebase-admin/app");
-const { getAuth } = require("firebase-admin/auth");
-const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const {
   ADMIN_CODE,
   DEFAULT_PROJECT_ID,
@@ -14,25 +11,44 @@ const { EXISTING_ADMIN_UID_DEFAULT } = require("../lib/adminCredentials");
 const {
   setupSparkAdminPasswordCore,
   recoveryResetSparkAdminPasswordCore,
+  retryRecoveryRevocationCore,
 } = require("../lib/sparkAdminPasswordSetup");
 
 function parseArgs(argv) {
   const args = {
     dryRun: false,
+    resumeInterruptedSetup: false,
     recoveryResetPassword: false,
+    retryRevocation: false,
     sparkEmailPassword: true,
   };
   for (const token of argv) {
     if (token === "--dry-run") args.dryRun = true;
+    else if (token === "--resume-interrupted-setup") args.resumeInterruptedSetup = true;
     else if (token === "--recovery-reset-password") args.recoveryResetPassword = true;
+    else if (token === "--retry-revocation") args.retryRevocation = true;
     else if (token.startsWith("--uid=")) args.uid = token.slice("--uid=".length);
     else if (token.startsWith("--expected-email=")) args.expectedEmail = token.slice("--expected-email=".length);
     else if (token.startsWith("--expected-admin-code=")) args.expectedAdminCode = token.slice("--expected-admin-code=".length);
     else if (token.startsWith("--project=")) args.projectId = token.slice("--project=".length);
     else if (token.startsWith("--database=")) args.databaseId = token.slice("--database=".length);
-    else if (token.startsWith("--password=")) {
+    else if (
+      token.startsWith("--password=") ||
+      token.startsWith("--new-password=") ||
+      token.startsWith("--confirm-password=")
+    ) {
       throw new Error("Passing passwords via CLI arguments is forbidden. Use ADMIN_SETUP_PASSWORD env var or hidden terminal prompt.");
     }
+  }
+
+  const modeCount =
+    (args.resumeInterruptedSetup ? 1 : 0) +
+    (args.recoveryResetPassword ? 1 : 0) +
+    (args.retryRevocation ? 1 : 0);
+  if (modeCount > 1) {
+    throw new Error(
+      "Choose only one mode flag: --resume-interrupted-setup, --recovery-reset-password, or --retry-revocation."
+    );
   }
   return args;
 }
@@ -106,11 +122,33 @@ async function main() {
     );
   }
 
-  const { password, confirmPassword } = await resolvePasswordsFromEnvOrPrompt();
+  // Dry-run and revocation-only retry never request or require password input.
+  const needsPassword = !args.dryRun && !args.retryRevocation;
+  const { password, confirmPassword } = needsPassword
+    ? await resolvePasswordsFromEnvOrPrompt()
+    : { password: null, confirmPassword: null };
+
+  const { initializeApp, getApps } = require("firebase-admin/app");
+  const { getAuth } = require("firebase-admin/auth");
+  const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 
   const app = getApps().length > 0 ? getApps()[0] : initializeApp({ projectId });
   const db = getFirestore(app, databaseId);
   const auth = getAuth(app);
+
+  if (args.retryRevocation) {
+    const result = await retryRecoveryRevocationCore({
+      db,
+      auth,
+      serverTimestamp: () => FieldValue.serverTimestamp(),
+      targetAdminUid,
+      expectedEmail,
+      expectedAdminCode,
+      dryRun: args.dryRun,
+    });
+    console.log(JSON.stringify(result, null, 2));
+    return;
+  }
 
   if (args.recoveryResetPassword) {
     const result = await recoveryResetSparkAdminPasswordCore({
@@ -138,11 +176,16 @@ async function main() {
     password,
     confirmPassword,
     dryRun: args.dryRun,
+    resumeInterruptedSetup: args.resumeInterruptedSetup,
   });
   console.log(JSON.stringify(result, null, 2));
 }
 
-main().catch((err) => {
-  console.error(err && err.message ? err.message : "Setup failed.");
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(err && err.message ? err.message : "Setup failed.");
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { parseArgs };
