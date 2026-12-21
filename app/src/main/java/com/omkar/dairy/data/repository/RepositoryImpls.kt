@@ -375,7 +375,9 @@ class OwnerRepositoryImpl(
             return@withContext DomainResult.Failure(AuthError.INVALID_INPUT)
         }
 
+        var enteredAdminLoginPath = false
         try {
+            com.omkar.dairy.data.admin.AdminLoginDiagnosticTracker.clear()
             val isPhoneLike = trimmed.all { it.isDigit() || it == '+' || it == '-' || it == ' ' }
             val normalizedCandidate = ValidationUseCases.normalizeMobileNumber(trimmed)
             val mobileLookup = if (isPhoneLike && ValidationUseCases.validateMobileNumber(normalizedCandidate)) {
@@ -594,6 +596,7 @@ class OwnerRepositoryImpl(
 
             // 3. Server-verified Global Admin login (User ID + Password verified strictly on backend,
             //    never via local Room password checks or client-side role flags).
+            enteredAdminLoginPath = true
             val verifiedIdentity = when (
                 val adminRes = adminCloudAuthVerifier.loginWithCredentials(trimmed, password)
             ) {
@@ -690,8 +693,21 @@ class OwnerRepositoryImpl(
                 sessionVersion = syncedAdmin.sessionVersion,
                 sessionId = registeredSession.sessionId
             )
+            com.omkar.dairy.data.admin.AdminLoginDiagnosticTracker.recordStage(
+                stage = com.omkar.dairy.data.admin.AdminLoginStage.ROOM_SYNC,
+                status = com.omkar.dairy.data.admin.AdminDiagnosticStatus.PASS
+            )
             DomainResult.Success(UnifiedLoginOutcome.AdminDashboard)
         } catch (e: Exception) {
+            if (enteredAdminLoginPath) {
+                com.omkar.dairy.data.admin.AdminLoginDiagnosticTracker.recordStage(
+                    stage = com.omkar.dairy.data.admin.AdminLoginStage.ROOM_SYNC,
+                    status = com.omkar.dairy.data.admin.AdminDiagnosticStatus.FAIL,
+                    errorCode = "ROOM_SYNC_ERROR",
+                    exceptionClass = e.javaClass.simpleName
+                )
+            }
+            android.util.Log.w("UnifiedLogin", "STAGE=ROOM_SYNC exception=${e.javaClass.simpleName}")
             DomainResult.Failure(AuthError.DATABASE_ERROR)
         }
     }

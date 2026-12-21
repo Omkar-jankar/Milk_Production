@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.R
+import com.omkar.dairy.data.admin.AdminLoginDiagnosticReport
+import com.omkar.dairy.data.admin.AdminLoginDiagnosticTracker
 import com.omkar.dairy.domain.model.AuthError
 import com.omkar.dairy.domain.model.DomainResult
 import com.omkar.dairy.domain.model.UnifiedLoginOutcome
@@ -75,6 +77,12 @@ class AuthViewModel(
 
     private val _forgotState = MutableStateFlow(ForgotPasswordUiState())
     val forgotState: StateFlow<ForgotPasswordUiState> = _forgotState.asStateFlow()
+
+    val diagnosticReport: StateFlow<AdminLoginDiagnosticReport?> = AdminLoginDiagnosticTracker.report
+
+    fun clearDiagnosticReport() {
+        AdminLoginDiagnosticTracker.clear()
+    }
 
     init {
         viewModelScope.launch {

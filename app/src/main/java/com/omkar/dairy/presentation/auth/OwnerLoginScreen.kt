@@ -1,5 +1,9 @@
 package com.omkar.dairy.presentation.auth
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -25,11 +30,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,17 +53,23 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.R
+import com.omkar.dairy.data.admin.AdminDiagnosticStatus
 import com.omkar.dairy.presentation.components.DairyFormTextField
 import com.omkar.dairy.presentation.components.DairyPasswordField
 import com.omkar.dairy.presentation.components.DairyPrimaryButton
@@ -75,6 +90,15 @@ fun OwnerLoginScreen(
     onOpenOneTimeSetup: (() -> Unit)? = null
 ) {
     val state by viewModel.loginState.collectAsStateWithLifecycle()
+    val diagnosticReport by viewModel.diagnosticReport.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var showDiagnosticDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(diagnosticReport) {
+        if (diagnosticReport == null) {
+            showDiagnosticDialog = false
+        }
+    }
 
     LaunchedEffect(lockedByInactivity) {
         if (lockedByInactivity) {
@@ -208,6 +232,30 @@ fun OwnerLoginScreen(
                         )
                     }
 
+                    if (BuildConfig.DEBUG && state.formError != null && diagnosticReport != null) {
+                        val openReportLabel = appString(R.string.diag_open_report_button)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            TextButton(
+                                onClick = { showDiagnosticDialog = true },
+                                enabled = !state.isLoading,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("admin_diagnostic_report_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.BugReport,
+                                    contentDescription = openReportLabel,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.size(6.dp))
+                                Text(text = openReportLabel)
+                            }
+                        }
+                    }
+
                     DairyPrimaryButton(
                         text = appString(R.string.action_login),
                         onClick = viewModel::submitLogin,
@@ -306,6 +354,142 @@ fun OwnerLoginScreen(
                     }
                 }
             }
+        }
+
+        val activeReport = diagnosticReport
+        if (BuildConfig.DEBUG && showDiagnosticDialog && activeReport != null) {
+            val copiedMsg = appString(R.string.diag_msg_report_copied)
+            AlertDialog(
+                onDismissRequest = { showDiagnosticDialog = false },
+                modifier = Modifier.testTag("admin_diagnostic_dialog"),
+                title = {
+                    Text(
+                        text = appString(R.string.diag_report_dialog_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        activeReport.stages.forEach { entry ->
+                            val statusColor = when (entry.status) {
+                                AdminDiagnosticStatus.PASS -> MaterialTheme.colorScheme.primary
+                                AdminDiagnosticStatus.FAIL -> MaterialTheme.colorScheme.error
+                                AdminDiagnosticStatus.NOT_REACHED -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = entry.stage.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = entry.status.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = statusColor
+                                    )
+                                }
+                                entry.errorCode?.let { code ->
+                                    Text(
+                                        text = "code=$code",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = statusColor
+                                    )
+                                }
+                                entry.exceptionClass?.let { exClass ->
+                                    Text(
+                                        text = "exception=$exClass",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (entry.flags.isNotEmpty()) {
+                                    Text(
+                                        text = entry.flags.entries.joinToString(", ") { (k, v) -> "$k=$v" },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(
+                                ClipData.newPlainText(
+                                    "AdminDiagnosticReport",
+                                    activeReport.formatPlainTextReport()
+                                )
+                            )
+                            Toast.makeText(context, copiedMsg, Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("admin_diagnostic_copy_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = appString(R.string.diag_action_copy_report),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(text = appString(R.string.diag_action_copy_report))
+                    }
+                },
+                dismissButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(
+                            onClick = {
+                                viewModel.clearDiagnosticReport()
+                                showDiagnosticDialog = false
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("admin_diagnostic_clear_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = appString(R.string.diag_action_clear_report),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text(text = appString(R.string.diag_action_clear_report))
+                        }
+                        TextButton(
+                            onClick = { showDiagnosticDialog = false },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("admin_diagnostic_close_button")
+                        ) {
+                            Text(text = appString(R.string.action_close))
+                        }
+                    }
+                }
+            )
         }
     }
 }
