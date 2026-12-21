@@ -233,7 +233,7 @@ class CustomerAuthRepositoryImpl(
                 val resolvedDairyId = dairyProfile?.dairyId ?: owner.ownerId
                 val resolvedDairyName = dairyProfile?.dairyName
                     ?.takeIf { it.isNotBlank() }
-                    ?: owner.tenantDairyId.ifBlank { "Omkar Dairy" }
+                    ?: owner.tenantDairyId.ifBlank { "DairySphere Management" }
 
                 val customerCode = allocateNextUniqueCustomerCodeLocked()
                 val syncUuid = SyncQueueEnqueuer.newSyncUuid("CUST")
@@ -409,7 +409,7 @@ class CustomerAuthRepositoryImpl(
                     ?: owner.ownerId
                 val resolvedDairyName = dairyProfile?.dairyName
                     ?.takeIf { it.isNotBlank() }
-                    ?: owner.tenantDairyId.ifBlank { "Omkar Dairy" }
+                    ?: owner.tenantDairyId.ifBlank { "DairySphere Management" }
 
                 GlobalMobileRegistryHelper.claimMobile(
                     database = database,

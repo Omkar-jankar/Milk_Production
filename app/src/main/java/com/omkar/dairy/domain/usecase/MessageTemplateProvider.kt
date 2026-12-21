@@ -37,8 +37,8 @@ object MessageTemplateProvider {
         receiptId: Long? = null,
         pdfFileUri: String? = null
     ): ShareMessageDraft {
-        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "ओंकार डेअरी"
-        val dairyNameEn = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "Omkar Dairy"
+        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
+        val dairyNameEn = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
         val custName = customer?.customerName ?: collection.customerNameSnapshot
         val custCode = customer?.customerCode ?: collection.customerCodeSnapshot
         val mobile = customer?.mobileNumber ?: collection.mobileNumberSnapshot
@@ -117,8 +117,8 @@ object MessageTemplateProvider {
         receiptId: Long? = null,
         pdfFileUri: String? = null
     ): ShareMessageDraft {
-        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "ओंकार डेअरी"
-        val dairyNameEn = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "Omkar Dairy"
+        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
+        val dairyNameEn = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
         val amount = if (paymentTx.debitAmount > BigDecimal.ZERO) paymentTx.debitAmount else paymentTx.creditAmount
         val amountFormatted = CollectionMoneyCalculator.formatCurrency(amount)
         val outstandingFormatted = CollectionMoneyCalculator.formatCurrency(updatedOutstanding)
@@ -177,8 +177,8 @@ object MessageTemplateProvider {
         receiptId: Long? = null,
         pdfFileUri: String? = null
     ): ShareMessageDraft {
-        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "ओंकार डेअरी"
-        val dairyNameEn = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "Omkar Dairy"
+        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
+        val dairyNameEn = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
         val dateDisplay = DateTimeFormatterUtil.formatIndianDate(advance.advanceDate)
         val amtFormatted = CollectionMoneyCalculator.formatCurrency(advance.originalAmount)
         val remFormatted = CollectionMoneyCalculator.formatCurrency(advance.remainingAmount)
@@ -232,8 +232,8 @@ object MessageTemplateProvider {
         receiptId: Long? = null,
         pdfFileUri: String? = null
     ): ShareMessageDraft {
-        val dairyName = statement.dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "ओंकार डेअरी"
-        val dairyNameEn = statement.dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "Omkar Dairy"
+        val dairyName = statement.dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
+        val dairyNameEn = statement.dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
         val s: CustomerFinancialSummary = statement.summary
         val cust = s.customer
         val periodMr = if (statement.startDate != null && statement.endDate != null) {
@@ -311,8 +311,8 @@ object MessageTemplateProvider {
         receiptId: Long? = null,
         pdfFileUri: String? = null
     ): ShareMessageDraft {
-        val dairyName = monthly.dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "ओंकार डेअरी"
-        val dairyNameEn = monthly.dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "Omkar Dairy"
+        val dairyName = monthly.dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
+        val dairyNameEn = monthly.dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
         val cust = monthly.customer
         val monthYear = String.format(Locale.US, "%02d/%04d", monthly.month, monthly.year)
         val cowLiters = String.format(Locale.US, "%.2f", monthly.totalCowLiters)
@@ -378,8 +378,8 @@ object MessageTemplateProvider {
         receiptId: Long? = null,
         pdfFileUri: String? = null
     ): ShareMessageDraft {
-        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "ओंकार डेअरी"
-        val dairyNameEn = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "Omkar Dairy"
+        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
+        val dairyNameEn = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
         val dateDisplay = DateTimeFormatterUtil.formatIndianDate(order.saleDate)
         val totalFmt = CollectionMoneyCalculator.formatCurrency(order.totalAmount)
         val paidFmt = CollectionMoneyCalculator.formatCurrency(order.paidAtSaleAmount.add(order.paidLaterAmount))
@@ -445,8 +445,8 @@ object MessageTemplateProvider {
         receiptId: Long? = null,
         pdfFileUri: String? = null
     ): ShareMessageDraft {
-        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "ओंकार डेअरी"
-        val dairyNameEn = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "Omkar Dairy"
+        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
+        val dairyNameEn = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
         val dateDisplay = DateTimeFormatterUtil.formatIndianDate(payment.paymentDate)
         val amtFmt = CollectionMoneyCalculator.formatCurrency(payment.amount)
         val dueFmt = CollectionMoneyCalculator.formatCurrency(remainingDueAfterPayment)

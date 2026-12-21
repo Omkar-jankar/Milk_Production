@@ -795,13 +795,15 @@ class OwnerRepositoryImpl(
         try {
             val owner = ownerDao.getOwnerByMobile(normalized)
             if (owner == null) {
-                val customer = customerDao.findByNormalizedMobile(normalized)
+                val mapping = customerAuthMappingDao.getByMobile(normalized)
+                val customer = mapping?.let { customerDao.getCustomerById(it.customerId) }
+                    ?: customerDao.findByNormalizedMobile(normalized)
                     ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
                 if (customer.isDeleted) return@withContext DomainResult.Failure(AuthError.CUSTOMER_NOT_FOUND)
-                val mapping = customerAuthMappingDao.getByCustomerId(customer.customerId)
+                val resolvedMapping = mapping ?: customerAuthMappingDao.getByCustomerId(customer.customerId)
                     ?: return@withContext DomainResult.Failure(AuthError.CUSTOMER_LOGIN_DISABLED)
-                if (!mapping.loginEnabled) return@withContext DomainResult.Failure(AuthError.CUSTOMER_LOGIN_DISABLED)
-                if (customer.status != CustomerStatus.ACTIVE.name || mapping.accountStatus != CustomerStatus.ACTIVE.name) {
+                if (!resolvedMapping.loginEnabled) return@withContext DomainResult.Failure(AuthError.CUSTOMER_LOGIN_DISABLED)
+                if (customer.status != CustomerStatus.ACTIVE.name || resolvedMapping.accountStatus != CustomerStatus.ACTIVE.name) {
                     return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
                 }
                 val linkedOwner = ownerDao.getOwnerById(customer.ownerId)
@@ -817,7 +819,7 @@ class OwnerRepositoryImpl(
                         database = database,
                         role = SessionRole.CUSTOMER,
                         identifier = normalized,
-                        dairyId = mapping.dairyId,
+                        dairyId = resolvedMapping.dairyId,
                         maxRequestsInWindow = OWNER_OTP_MAX_REQUESTS_15M,
                         nowMillis = now,
                         resetWindow = false
@@ -843,8 +845,8 @@ class OwnerRepositoryImpl(
                         CustomerAuditLogEntity(
                             customerId = customer.customerId,
                             customerCode = customer.customerCode,
-                            ownerId = mapping.ownerId,
-                            dairyId = mapping.dairyId,
+                            ownerId = resolvedMapping.ownerId,
+                            dairyId = resolvedMapping.dairyId,
                             actorRole = SessionRole.CUSTOMER.name,
                             actorId = customer.customerId,
                             action = "CUSTOMER_OTP_REQUESTED",
@@ -957,11 +959,13 @@ class OwnerRepositoryImpl(
         try {
             val owner = ownerDao.getOwnerByMobile(normalized)
             if (owner == null) {
-                val customer = customerDao.findByNormalizedMobile(normalized)
+                val mapping = customerAuthMappingDao.getByMobile(normalized)
+                val customer = mapping?.let { customerDao.getCustomerById(it.customerId) }
+                    ?: customerDao.findByNormalizedMobile(normalized)
                     ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
-                val mapping = customerAuthMappingDao.getByCustomerId(customer.customerId)
+                val resolvedMapping = mapping ?: customerAuthMappingDao.getByCustomerId(customer.customerId)
                     ?: return@withContext DomainResult.Failure(AuthError.CUSTOMER_LOGIN_DISABLED)
-                if (!mapping.loginEnabled || customer.status != CustomerStatus.ACTIVE.name || mapping.accountStatus != CustomerStatus.ACTIVE.name) {
+                if (!resolvedMapping.loginEnabled || customer.status != CustomerStatus.ACTIVE.name || resolvedMapping.accountStatus != CustomerStatus.ACTIVE.name) {
                     return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
                 }
                 val challenge = customerOtpChallengeDao.getLatestActiveChallenge(normalized)
@@ -1048,11 +1052,13 @@ class OwnerRepositoryImpl(
             database.withTransaction {
                 val owner = ownerDao.getOwnerByMobile(normalized)
                 if (owner == null) {
-                    val customer = customerDao.findByNormalizedMobile(normalized)
+                    val mapping = customerAuthMappingDao.getByMobile(normalized)
+                    val customer = mapping?.let { customerDao.getCustomerById(it.customerId) }
+                        ?: customerDao.findByNormalizedMobile(normalized)
                         ?: return@withTransaction DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
-                    val mapping = customerAuthMappingDao.getByCustomerId(customer.customerId)
+                    val resolvedMapping = mapping ?: customerAuthMappingDao.getByCustomerId(customer.customerId)
                         ?: return@withTransaction DomainResult.Failure(AuthError.CUSTOMER_LOGIN_DISABLED)
-                    if (!mapping.loginEnabled || customer.status != CustomerStatus.ACTIVE.name || mapping.accountStatus != CustomerStatus.ACTIVE.name) {
+                    if (!resolvedMapping.loginEnabled || customer.status != CustomerStatus.ACTIVE.name || resolvedMapping.accountStatus != CustomerStatus.ACTIVE.name) {
                         return@withTransaction DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
                     }
                     val challenge = customerOtpChallengeDao.getLatestActiveChallenge(normalized)
@@ -1068,11 +1074,11 @@ class OwnerRepositoryImpl(
                         return@withTransaction DomainResult.Failure(AuthError.OTP_INVALID)
                     }
                     customerAuthMappingDao.upsertMapping(
-                        mapping.copy(
+                        resolvedMapping.copy(
                             passwordHash = passwordHash,
                             failedLoginAttempts = 0,
                             lockedUntilMillis = null,
-                            sessionVersion = mapping.sessionVersion + 1L,
+                            sessionVersion = resolvedMapping.sessionVersion + 1L,
                             updatedAt = now
                         )
                     )
@@ -1089,8 +1095,8 @@ class OwnerRepositoryImpl(
                         CustomerAuditLogEntity(
                             customerId = customer.customerId,
                             customerCode = customer.customerCode,
-                            ownerId = mapping.ownerId,
-                            dairyId = mapping.dairyId,
+                            ownerId = resolvedMapping.ownerId,
+                            dairyId = resolvedMapping.dairyId,
                             actorRole = SessionRole.CUSTOMER.name,
                             actorId = customer.customerId,
                             action = "CUSTOMER_PASSWORD_RESET_OTP",

@@ -86,7 +86,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun AppHelperScreen(
     onBack: () -> Unit,
-    onOpenFeature: (HelperTargetRoute) -> Unit
+    onOpenFeature: (HelperTargetRoute) -> Unit,
+    helplineNumber: String? = null
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(HelperCategory.ALL) }
@@ -94,9 +95,9 @@ fun AppHelperScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
-    val helplineNumber = appString(R.string.helpline_number)
-    val helplineCopiedMsg = appString(R.string.helpline_copied_msg, helplineNumber)
-    val helplineDialErrorMsg = appString(R.string.helpline_dial_error, helplineNumber)
+    val cleanHelpline = helplineNumber?.trim()?.takeIf { it.isNotEmpty() }
+    val helplineCopiedMsg = cleanHelpline?.let { appString(R.string.helpline_copied_msg, it) }.orEmpty()
+    val helplineDialErrorMsg = cleanHelpline?.let { appString(R.string.helpline_dial_error, it) }.orEmpty()
 
     val resolvedItems = HELPER_GUIDE_ITEMS.map { item ->
         val title = appString(item.titleRes)
@@ -213,20 +214,22 @@ fun AppHelperScreen(
                     }
                 }
 
-                // Helpline support card
+                // Helpline support card (strictly read-only; no add/edit/delete controls)
                 item {
                     HelplineSupportCard(
-                        helplineNumber = helplineNumber,
+                        helplineNumber = cleanHelpline,
                         onCallClick = {
-                            if (!dialHelplineNumber(context, helplineNumber)) {
+                            val num = cleanHelpline ?: return@HelplineSupportCard
+                            if (!dialHelplineNumber(context, num)) {
                                 coroutineScope.launch {
                                     snackbarHostState.showSnackbar(helplineDialErrorMsg)
                                 }
                             }
                         },
                         onCopyClick = {
+                            val num = cleanHelpline ?: return@HelplineSupportCard
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("helpline", helplineNumber))
+                            cm.setPrimaryClip(ClipData.newPlainText("helpline", num))
                             coroutineScope.launch {
                                 snackbarHostState.showSnackbar(helplineCopiedMsg)
                             }
@@ -656,7 +659,7 @@ internal fun dialHelplineNumber(context: Context, phoneNumber: String): Boolean 
 
 @Composable
 private fun HelplineSupportCard(
-    helplineNumber: String,
+    helplineNumber: String?,
     onCallClick: () -> Unit,
     onCopyClick: () -> Unit
 ) {
@@ -700,63 +703,74 @@ private fun HelplineSupportCard(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    Text(
-                        text = helplineNumber,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.testTag("helper_helpline_number_text")
-                    )
+                    if (!helplineNumber.isNullOrBlank()) {
+                        Text(
+                            text = helplineNumber,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag("helper_helpline_number_text")
+                        )
+                    } else {
+                        Text(
+                            text = appString(R.string.helpline_not_configured_msg),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("helper_helpline_not_configured_text")
+                        )
+                    }
                 }
             }
 
-            Text(
-                text = appString(R.string.helpline_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (!helplineNumber.isNullOrBlank()) {
+                Text(
+                    text = appString(R.string.helpline_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = onCallClick,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .testTag("helper_helpline_call_button")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Call,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = appString(R.string.helpline_action_call),
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                OutlinedButton(
-                    onClick = onCopyClick,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .testTag("helper_helpline_copy_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = appString(R.string.helpline_action_copy),
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Button(
+                        onClick = onCallClick,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("helper_helpline_call_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Call,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = appString(R.string.helpline_action_call),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onCopyClick,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("helper_helpline_copy_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = appString(R.string.helpline_action_copy),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }

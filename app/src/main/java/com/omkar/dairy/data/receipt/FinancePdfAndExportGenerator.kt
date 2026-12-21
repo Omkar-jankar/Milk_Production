@@ -480,7 +480,7 @@ class FinancePdfAndExportGenerator(private val context: Context) {
     ) {
         val yLine = PAGE_HEIGHT - 38f
         canvas.drawLine(MARGIN, yLine, MARGIN + CONTENT_WIDTH, yLine, linePaint(COLOR_BORDER, 0.7f))
-        val brand = if (isMarathi) "ओंकार डेअरी व्यवस्थापन • निर्मिती: $generatedAt" else "Omkar Dairy Finance • Generated: $generatedAt"
+        val brand = if (isMarathi) "DairySphere Management • निर्मिती: $generatedAt" else "DairySphere Management • Generated: $generatedAt"
         val pageLabel = if (isMarathi) "पान $page / $totalPages" else "Page $page of $totalPages"
         canvas.drawTextWithRupeeFallback(brand, MARGIN, yLine + 14f, newPaint(8f, COLOR_MUTED))
         canvas.drawTextWithRupeeFallback(pageLabel, MARGIN + CONTENT_WIDTH, yLine + 14f, newPaint(8f, COLOR_NAVY, bold = true, align = Paint.Align.RIGHT))

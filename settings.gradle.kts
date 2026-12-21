@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Omkar Dairy Management"
+rootProject.name = "DairySphere Management"
 
 include(":app")

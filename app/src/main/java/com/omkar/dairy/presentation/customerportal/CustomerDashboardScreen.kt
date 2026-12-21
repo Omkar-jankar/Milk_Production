@@ -64,6 +64,7 @@ import com.omkar.dairy.data.receipt.PdfGenerator
 import com.omkar.dairy.domain.model.AppSettings
 import com.omkar.dairy.domain.model.CustomerCloudSlipMetadata
 import com.omkar.dairy.presentation.components.appString
+import com.omkar.dairy.presentation.helper.dialHelplineNumber
 import com.omkar.dairy.presentation.ledger.LedgerIsoDatePickerDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -79,6 +80,7 @@ fun CustomerDashboardScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val loggedOut by viewModel.loggedOut.collectAsStateWithLifecycle()
+    val helplineConfig by viewModel.helplineConfig.collectAsStateWithLifecycle()
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var previewSlipMeta by remember { mutableStateOf<CustomerCloudSlipMetadata?>(null) }
@@ -91,6 +93,9 @@ fun CustomerDashboardScreen(
     val downloadFailedMsg = appString(R.string.msg_cloud_slip_download_failed)
     val savedCopyMsg = appString(R.string.msg_receipt_saved_copy)
     val saveFailedMsg = appString(R.string.err_receipt_save_failed)
+    val activeHelpline = helplineConfig?.number?.trim()?.takeIf { it.isNotEmpty() }
+    val helplineCopiedMsg = activeHelpline?.let { appString(R.string.helpline_copied_msg, it) }.orEmpty()
+    val helplineDialErrorMsg = activeHelpline?.let { appString(R.string.helpline_dial_error, it) }.orEmpty()
 
     val saveCopyLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
@@ -303,7 +308,22 @@ fun CustomerDashboardScreen(
                                     profile = state.profile,
                                     langCode = settings.language.code,
                                     onRequestLogout = { showLogoutDialog = true },
-                                    onOpenSessionsAndDevices = onOpenSessionsAndDevices
+                                    onOpenSessionsAndDevices = onOpenSessionsAndDevices,
+                                    helplineNumber = activeHelpline,
+                                    onCallHelpline = { num ->
+                                        if (!dialHelplineNumber(context, num)) {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(helplineDialErrorMsg)
+                                            }
+                                        }
+                                    },
+                                    onCopyHelpline = { num ->
+                                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                        cm.setPrimaryClip(android.content.ClipData.newPlainText("helpline", num))
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(helplineCopiedMsg)
+                                        }
+                                    }
                                 )
 
                             CustomerPortalTab.OVERVIEW -> Unit

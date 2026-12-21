@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- App Identity -->
-    <string name="app_name">Omkar Dairy</string>
-    <string name="brand_wordmark">OMKAR DAIRY</string>
-    <string name="brand_subtitle">Omkar Dairy Management</string>
+    <string name="app_name">DairySphere Management</string>
+    <string name="brand_wordmark">DairySphere Management</string>
+    <string name="brand_subtitle">DairySphere Management</string>
     <string name="splash_tagline">Reliable Digital Dairy Collection &amp; Operations</string>
     <string name="splash_initializing">Verifying database and secure session...</string>
 
@@ -287,7 +287,7 @@
     <string name="future_monthly_report">Monthly Milk Report</string>
     <string name="msg_future_customer_section_phase">This section will be available in its upcoming development phase. No mock data is displayed.</string>
     <string name="err_dialer_unavailable">No phone dialer app available</string>
-    <string name="share_customer_template">ओंकार डेअरी मॅनेजमेंट - दूध उत्पादक माहिती\nनाव: %1$s\nग्राहक आयडी: %2$s\nमोबाईल: %3$s\nगाव: %4$s\nदुधाचा प्रकार: %5$s\nस्थिती: %6$s\nखाते सुरू दिनांक: %7$s</string>
+    <string name="share_customer_template">DairySphere Management - दूध उत्पादक माहिती\nनाव: %1$s\nग्राहक आयडी: %2$s\nमोबाईल: %3$s\nगाव: %4$s\nदुधाचा प्रकार: %5$s\nस्थिती: %6$s\nखाते सुरू दिनांक: %7$s</string>
 
     <!-- Phase 3: Milk Collection Management -->
     <string name="collection_hub_title">Today\'s Milk Collection</string>
@@ -1166,7 +1166,7 @@
     <string name="helper_dashboard_desc">See what each option is for and how to use it with screen previews &amp; step-by-step explanations</string>
     <string name="helper_dashboard_btn">Open Helper with Screenshots</string>
     <string name="helper_screen_title">App Helper &amp; User Guide</string>
-    <string name="helper_hero_title">Omkar Dairy Complete Visual Guide</string>
+    <string name="helper_hero_title">DairySphere Management Complete Visual Guide</string>
     <string name="helper_hero_subtitle">Understand what every screen and button does with clear visual previews and quick steps below.</string>
     <string name="helper_search_hint">Search options (e.g. Milk, Rate, Ledger, Backup)…</string>
     <string name="helper_empty_search">No matching guide options found for your search.</string>
@@ -1274,8 +1274,7 @@
     <string name="helper_item_settings_s3">Manage inactivity auto-lock duration and generate a new Recovery Key if needed.</string>
     <string name="helper_item_settings_caption">Single-owner PBKDF2 &amp; Android Keystore protection enabled.</string>
 
-    <!-- Helpline Support -->
-    <string name="helpline_number" translatable="false">8623010275</string>
+    <!-- Helpline Support (Dynamically managed by Global Admin; no hardcoded default) -->
     <string name="helpline_title">Helpline Number</string>
     <string name="helpline_subtitle">Need assistance using the app? Contact our support helpline directly.</string>
     <string name="helpline_label_short">Helpline: %1$s</string>
@@ -1285,6 +1284,29 @@
     <string name="helpline_dial_error">Unable to open dialer. Number: %1$s</string>
     <string name="about_helpline_line">Helpline Number: %1$s</string>
     <string name="cd_call_helpline">Call helpline number</string>
+    <string name="helpline_not_configured_msg">Support helpline number is not configured yet.</string>
+    <string name="admin_helpline_section_title">Helpline Number Management</string>
+    <string name="admin_helpline_section_subtitle">Only the Global Admin can configure the support helpline visible to all Dairy Owners and Customers.</string>
+    <string name="admin_helpline_add_button">Add Helpline Number</string>
+    <string name="admin_helpline_edit_button">Edit</string>
+    <string name="admin_helpline_delete_button">Delete</string>
+    <string name="admin_helpline_input_label">Mobile Number (10 digits)</string>
+    <string name="admin_helpline_input_hint">e.g. 98XXXXXXXX or with +91</string>
+    <string name="admin_helpline_dialog_add_title">Add Helpline Number</string>
+    <string name="admin_helpline_dialog_edit_title">Edit Helpline Number</string>
+    <string name="admin_helpline_dialog_save">Save</string>
+    <string name="admin_helpline_invalid_error">Please enter a valid 10-digit mobile number starting with 6–9.</string>
+    <string name="admin_helpline_replace_title">Confirm Helpline Replacement</string>
+    <string name="admin_helpline_replace_msg">Replace existing helpline number %1$s with %2$s?</string>
+    <string name="admin_helpline_replace_confirm">Yes, Replace</string>
+    <string name="admin_helpline_delete_title">Delete Helpline Number?</string>
+    <string name="admin_helpline_delete_msg">Helpline number %1$s will be removed and the call action will be hidden for all users.</string>
+    <string name="admin_helpline_delete_confirm">Yes, Delete</string>
+    <string name="admin_helpline_added_msg">Helpline number added successfully.</string>
+    <string name="admin_helpline_updated_msg">Helpline number updated successfully.</string>
+    <string name="admin_helpline_deleted_msg">Helpline number deleted.</string>
+    <string name="admin_helpline_updated_meta">Updated: %1$s • %2$s</string>
+    <string name="admin_helpline_badge_only">Admin Only</string>
 
     <!-- 2D Fat x SNF Rate Matrix -->
     <string name="rate_matrix_view_tab">Matrix Table</string>
@@ -1971,7 +1993,7 @@
 
     <!-- Phase 15: Security, Sessions, Backup & Advanced Reports -->
     <string name="p15_err_login_generic">Unable to sign in. Please verify your mobile number, password, and account status.</string>
-    <string name="p15_err_otp_request_generic">If your account is active and eligible, an OTP verification step will proceed.</string>
+    <string name="p15_err_otp_request_generic">If your account is active and eligible for OTP reset, verification will begin. External SMS OTP delivery is not configured in this build — Dairy Owners can use their 16-character Recovery Key below, Customers should contact their Dairy Owner, and Global Admin resets require secure server/admin verification.</string>
     <string name="p15_err_account_locked_15m">Too many failed attempts. Login temporarily locked for 15 minutes or more.</string>
     <string name="p15_security_dashboard_title">Security &amp; Sessions</string>
     <string name="p15_security_dashboard_subtitle">Active sessions, lockouts, OTP limits &amp; security audit</string>

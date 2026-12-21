@@ -12,14 +12,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SaveAlt
+import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -963,7 +967,10 @@ fun CustomerProfileSection(
     profile: CustomerPortalProfile?,
     langCode: String,
     onRequestLogout: () -> Unit,
-    onOpenSessionsAndDevices: () -> Unit = {}
+    onOpenSessionsAndDevices: () -> Unit = {},
+    helplineNumber: String? = null,
+    onCallHelpline: (String) -> Unit = {},
+    onCopyHelpline: (String) -> Unit = {}
 ) {
     if (profile == null) return
     val customer = profile.customer
@@ -1025,6 +1032,95 @@ fun CustomerProfileSection(
                     MetricRow(
                         appString(R.string.p12_label_last_login),
                         DateTimeFormatterUtil.formatTimestamp(ts, langCode)
+                    )
+                }
+            }
+        }
+
+        // Read-only dynamic support helpline card (no add/edit/delete controls for Customers)
+        val cleanHelpline = helplineNumber?.trim()?.takeIf { it.isNotEmpty() }
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("customer_helpline_card")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SupportAgent,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = appString(R.string.helpline_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                if (cleanHelpline != null) {
+                    Text(
+                        text = cleanHelpline,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.testTag("customer_helpline_number_text")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = { onCallHelpline(cleanHelpline) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("customer_helpline_call_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Call,
+                                contentDescription = appString(R.string.cd_call_helpline),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(appString(R.string.helpline_action_call))
+                        }
+                        OutlinedButton(
+                            onClick = { onCopyHelpline(cleanHelpline) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("customer_helpline_copy_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(appString(R.string.helpline_action_copy))
+                        }
+                    }
+                } else {
+                    Text(
+                        text = appString(R.string.helpline_not_configured_msg),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("customer_helpline_not_configured_text")
                     )
                 }
             }

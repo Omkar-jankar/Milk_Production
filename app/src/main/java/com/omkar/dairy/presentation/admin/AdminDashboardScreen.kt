@@ -19,12 +19,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocationOn
@@ -33,8 +36,10 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,8 +51,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -99,6 +106,8 @@ fun AdminDashboardScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val statusFilter by viewModel.statusFilter.collectAsStateWithLifecycle()
     val snackbarMessageRes by viewModel.snackbarMessageRes.collectAsStateWithLifecycle()
+    val helplineConfig by viewModel.helplineConfig.collectAsStateWithLifecycle()
+    val helplineDialogState by viewModel.helplineDialogState.collectAsStateWithLifecycle()
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showLogoutDialog by remember { mutableStateOf(false) }
@@ -376,6 +385,15 @@ fun AdminDashboardScreen(
                     }
                 }
 
+                item {
+                    AdminHelplineManagementCard(
+                        helplineConfig = helplineConfig,
+                        onAddClick = viewModel::openAddHelplineDialog,
+                        onEditClick = viewModel::openEditHelplineDialog,
+                        onDeleteClick = viewModel::openDeleteHelplineDialog
+                    )
+                }
+
                 // Section Tab Switch
                 item {
                     TabRow(
@@ -541,6 +559,308 @@ fun AdminDashboardScreen(
                 }
             }
         )
+    }
+
+    if (helplineDialogState.showInputDialog) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissHelplineInputDialog,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.SupportAgent,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    appString(
+                        if (helplineDialogState.isEditing) {
+                            R.string.admin_helpline_dialog_edit_title
+                        } else {
+                            R.string.admin_helpline_dialog_add_title
+                        }
+                    )
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = helplineDialogState.inputValue,
+                        onValueChange = viewModel::onHelplineInputChange,
+                        label = { Text(appString(R.string.admin_helpline_input_label)) },
+                        placeholder = { Text(appString(R.string.admin_helpline_input_hint)) },
+                        isError = helplineDialogState.inputErrorRes != null,
+                        supportingText = helplineDialogState.inputErrorRes?.let { errRes ->
+                            { Text(appString(errRes)) }
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_helpline_input_field")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = viewModel::submitHelplineInput,
+                    enabled = !helplineDialogState.isSaving,
+                    modifier = Modifier.testTag("admin_helpline_save_button")
+                ) {
+                    Text(appString(R.string.admin_helpline_dialog_save))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = viewModel::dismissHelplineInputDialog,
+                    modifier = Modifier.testTag("admin_helpline_cancel_button")
+                ) {
+                    Text(appString(R.string.action_cancel))
+                }
+            },
+            modifier = Modifier.testTag("admin_helpline_input_dialog")
+        )
+    }
+
+    helplineDialogState.pendingReplaceNumber?.let { newNumber ->
+        val currentNumber = helplineConfig?.number.orEmpty()
+        AlertDialog(
+            onDismissRequest = viewModel::dismissReplaceHelplineDialog,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text(appString(R.string.admin_helpline_replace_title)) },
+            text = { Text(appString(R.string.admin_helpline_replace_msg, currentNumber, newNumber)) },
+            confirmButton = {
+                Button(
+                    onClick = viewModel::confirmReplaceHelpline,
+                    enabled = !helplineDialogState.isSaving,
+                    modifier = Modifier.testTag("admin_helpline_confirm_replace_button")
+                ) {
+                    Text(appString(R.string.admin_helpline_replace_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = viewModel::dismissReplaceHelplineDialog,
+                    modifier = Modifier.testTag("admin_helpline_cancel_replace_button")
+                ) {
+                    Text(appString(R.string.action_cancel))
+                }
+            },
+            modifier = Modifier.testTag("admin_helpline_replace_confirm_dialog")
+        )
+    }
+
+    if (helplineDialogState.showDeleteConfirmDialog) {
+        val currentNumber = helplineConfig?.number.orEmpty()
+        AlertDialog(
+            onDismissRequest = viewModel::dismissDeleteHelplineDialog,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = { Text(appString(R.string.admin_helpline_delete_title)) },
+            text = { Text(appString(R.string.admin_helpline_delete_msg, currentNumber)) },
+            confirmButton = {
+                Button(
+                    onClick = viewModel::confirmDeleteHelpline,
+                    enabled = !helplineDialogState.isSaving,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("admin_helpline_confirm_delete_button")
+                ) {
+                    Text(appString(R.string.admin_helpline_delete_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = viewModel::dismissDeleteHelplineDialog,
+                    modifier = Modifier.testTag("admin_helpline_cancel_delete_button")
+                ) {
+                    Text(appString(R.string.action_cancel))
+                }
+            },
+            modifier = Modifier.testTag("admin_helpline_delete_confirm_dialog")
+        )
+    }
+}
+
+@Composable
+private fun AdminHelplineManagementCard(
+    helplineConfig: com.omkar.dairy.domain.repository.HelplineConfig?,
+    onAddClick: () -> Unit,
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_helpline_management_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SupportAgent,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = appString(R.string.admin_helpline_section_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = appString(R.string.admin_helpline_badge_only),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = appString(R.string.admin_helpline_section_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (helplineConfig == null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = appString(R.string.helpline_not_configured_msg),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(12.dp)
+                            .testTag("admin_helpline_empty_text")
+                    )
+                }
+                Button(
+                    onClick = onAddClick,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("admin_helpline_add_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(appString(R.string.admin_helpline_add_button))
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = helplineConfig.number,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("admin_helpline_current_number")
+                        )
+                        if (helplineConfig.updatedAtMillis > 0L) {
+                            Text(
+                                text = appString(
+                                    R.string.admin_helpline_updated_meta,
+                                    DateTimeFormatterUtil.formatTimestamp(helplineConfig.updatedAtMillis, "en"),
+                                    helplineConfig.updatedByAdminCode.ifBlank { "ADMIN" }
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onEditClick,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("admin_helpline_edit_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(appString(R.string.admin_helpline_edit_button))
+                    }
+                    OutlinedButton(
+                        onClick = onDeleteClick,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("admin_helpline_delete_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(appString(R.string.admin_helpline_delete_button))
+                    }
+                }
+            }
+        }
     }
 }
 

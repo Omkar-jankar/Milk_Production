@@ -100,6 +100,7 @@ fun SettingsScreen(
 ) {
     val data by viewModel.dataState.collectAsStateWithLifecycle()
     val controls by viewModel.controls.collectAsStateWithLifecycle()
+    val helplineConfig by viewModel.helplineConfig.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val snackbarText = controls.snackbarMessageRes?.let { appString(it) }
@@ -822,35 +823,54 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        val helplineNumber = appString(R.string.helpline_number)
+                        val helplineNumber = helplineConfig?.number?.trim()?.takeIf { it.isNotEmpty() }
                         val context = LocalContext.current
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { dialHelplineNumber(context, helplineNumber) }
-                                .testTag("app_info_helpline_row")
-                        ) {
-                            Row(
+                        if (helplineNumber != null) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { dialHelplineNumber(context, helplineNumber) }
+                                    .testTag("app_info_helpline_row")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Call,
-                                    contentDescription = appString(R.string.cd_call_helpline),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Call,
+                                        contentDescription = appString(R.string.cd_call_helpline),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = appString(R.string.about_helpline_line, helplineNumber),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("app_info_helpline_row")
+                            ) {
                                 Text(
-                                    text = appString(R.string.about_helpline_line, helplineNumber),
+                                    text = appString(R.string.helpline_not_configured_msg),
                                     style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .testTag("app_info_helpline_not_configured_text")
                                 )
                             }
                         }

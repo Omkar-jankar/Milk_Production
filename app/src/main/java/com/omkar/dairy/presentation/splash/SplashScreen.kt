@@ -64,7 +64,9 @@ fun SplashScreen(
                 shape = CircleShape,
                 color = androidx.compose.ui.graphics.Color.White,
                 tonalElevation = 2.dp,
-                modifier = Modifier.size(164.dp)
+                modifier = Modifier
+                    .size(164.dp)
+                    .testTag("splash_logo_surface")
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_dairy_logo),
@@ -72,28 +74,21 @@ fun SplashScreen(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(4.dp)
+                        .padding(6.dp)
                         .clip(CircleShape)
+                        .testTag("splash_logo_image")
                 )
             }
 
             Spacer(modifier = Modifier.height(28.dp))
 
             Text(
-                text = appString(R.string.brand_wordmark),
-                style = MaterialTheme.typography.headlineMedium,
+                text = appString(R.string.app_name),
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                text = appString(R.string.app_name),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("splash_app_name_text")
             )
 
             Spacer(modifier = Modifier.height(10.dp))

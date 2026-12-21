@@ -13,6 +13,8 @@ import com.omkar.dairy.domain.model.DomainResult
 import com.omkar.dairy.domain.model.OwnerAccount
 import com.omkar.dairy.domain.model.ThemeMode
 import com.omkar.dairy.domain.repository.DairyProfileRepository
+import com.omkar.dairy.domain.repository.HelplineConfig
+import com.omkar.dairy.domain.repository.HelplineConfigRepository
 import com.omkar.dairy.domain.repository.OwnerRepository
 import com.omkar.dairy.domain.repository.SettingsRepository
 import com.omkar.dairy.domain.usecase.ValidationUseCases
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -81,8 +84,17 @@ data class SettingsUiControls(
 class SettingsViewModel(
     private val ownerRepository: OwnerRepository,
     dairyProfileRepository: DairyProfileRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    helplineConfigRepository: HelplineConfigRepository? = null
 ) : ViewModel() {
+
+    val helplineConfig: StateFlow<HelplineConfig?> =
+        (helplineConfigRepository?.observeHelpline() ?: flowOf(null))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000L),
+                initialValue = null
+            )
 
     val dataState: StateFlow<SettingsDataState> = combine(
         ownerRepository.observeOwner(),
@@ -354,11 +366,17 @@ class SettingsViewModel(
     class Factory(
         private val ownerRepository: OwnerRepository,
         private val dairyProfileRepository: DairyProfileRepository,
-        private val settingsRepository: SettingsRepository
+        private val settingsRepository: SettingsRepository,
+        private val helplineConfigRepository: HelplineConfigRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return SettingsViewModel(ownerRepository, dairyProfileRepository, settingsRepository) as T
+            return SettingsViewModel(
+                ownerRepository,
+                dairyProfileRepository,
+                settingsRepository,
+                helplineConfigRepository
+            ) as T
         }
     }
 }

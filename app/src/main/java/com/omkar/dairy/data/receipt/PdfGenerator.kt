@@ -729,7 +729,7 @@ class PdfGenerator(private val context: Context) {
             var y = MARGIN
             val dp = slip.dairyProfile
             val dairyName = dp?.dairyName?.takeIf { it.isNotBlank() }
-                ?: if (isMr) "ओंकार डेअरी मॅनेजमेंट" else "Omkar Dairy Management"
+                ?: "DairySphere Management"
             val dairyAddr = listOfNotNull(
                 dp?.address?.takeIf { it.isNotBlank() },
                 dp?.village?.takeIf { it.isNotBlank() },
@@ -1263,7 +1263,7 @@ class PdfGenerator(private val context: Context) {
 
         val textX = logoLeft + 60f
         val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() }
-            ?: if (isMr) "ओंकार डेअरी मॅनेजमेंट" else "Omkar Dairy Management"
+            ?: "DairySphere Management"
         val addressParts = listOfNotNull(
             dairyProfile?.address?.takeIf { it.isNotBlank() },
             dairyProfile?.village?.takeIf { it.isNotBlank() },
@@ -1353,10 +1353,10 @@ class PdfGenerator(private val context: Context) {
     private fun drawSignatureFooter(canvas: Canvas, dairyProfile: DairyProfile?, isMr: Boolean) {
         val footerY = PAGE_HEIGHT - 78f
         canvas.drawLine(MARGIN, footerY - 12f, PAGE_WIDTH - MARGIN, footerY - 12f, linePaint(COLOR_BORDER, 0.8f))
-        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "ओंकार डेअरी"
+        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
         drawMixedText(
             canvas,
-            if (isMr) "ही संगणकीकृत पावती आहे." else "Generated offline by Omkar Dairy Management.",
+            if (isMr) "ही संगणकीकृत पावती आहे." else "Generated offline by DairySphere Management.",
             MARGIN,
             footerY + 12f,
             newPaint(8.5f, COLOR_MUTED)

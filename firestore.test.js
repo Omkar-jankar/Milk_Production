@@ -652,4 +652,73 @@ test("Hardened backup transitions, SHA-256 hex, financialProtected latch, and cu
   );
 });
 
+test("Global Admin-only /app_config/helpline access control & validation", async () => {
+  const ADMIN_UID = "global_admin_01";
+  const CUST_UID = "customer_01";
+  const now = new Date(Date.now() - 2000);
+
+  // Seed verified Global Admin via admin-bypassed rules context (clients cannot create /admins/{uid})
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`admins/${ADMIN_UID}`).set({
+      uid: ADMIN_UID,
+      role: "ADMIN",
+      adminCode: "ADM-001",
+    });
+  });
+
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const ownerDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const customerDb = testEnv.authenticatedContext(CUST_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+
+  const validPayload = (uid = ADMIN_UID, num = "9876543210") => ({
+    helplineNumber: num,
+    updatedByUid: uid,
+    updatedByAdminCode: "ADM-001",
+    updatedAt: now,
+  });
+
+  // 1. Unauthenticated cannot read or write helpline
+  await assertFails(anonDb.doc("app_config/helpline").get());
+  await assertFails(anonDb.doc("app_config/helpline").set(validPayload("anon")));
+
+  // 2. Owner and Customer cannot self-promote to /admins/{uid}
+  await assertFails(ownerDb.doc(`admins/${ALICE_UID}`).set({ uid: ALICE_UID, role: "ADMIN" }));
+  await assertFails(customerDb.doc(`admins/${CUST_UID}`).set({ uid: CUST_UID, role: "ADMIN" }));
+
+  // 3. Owner and Customer cannot create/update/delete/list /app_config/helpline
+  await assertFails(ownerDb.doc("app_config/helpline").set(validPayload(ALICE_UID)));
+  await assertFails(customerDb.doc("app_config/helpline").set(validPayload(CUST_UID)));
+  await assertFails(ownerDb.collection("app_config").get());
+  await assertFails(adminDb.collection("app_config").get());
+
+  // 4. Global Admin rejects invalid numbers, extra fields, and mismatched updatedByUid
+  await assertFails(adminDb.doc("app_config/helpline").set(validPayload(ADMIN_UID, "+919876543210")));
+  await assertFails(adminDb.doc("app_config/helpline").set(validPayload(ADMIN_UID, "12345")));
+  await assertFails(adminDb.doc("app_config/helpline").set(validPayload(ADMIN_UID, "5999999999")));
+  await assertFails(adminDb.doc("app_config/helpline").set(validPayload(ALICE_UID, "9876543210")));
+  await assertFails(
+    adminDb.doc("app_config/helpline").set({
+      ...validPayload(ADMIN_UID, "9876543210"),
+      extraField: "disallowed",
+    })
+  );
+
+  // 5. Verified Global Admin can create and update valid normalized helpline
+  await assertSucceeds(adminDb.doc("app_config/helpline").set(validPayload(ADMIN_UID, "9876543210")));
+  await assertSucceeds(adminDb.doc("app_config/helpline").update(validPayload(ADMIN_UID, "9123456789")));
+
+  // 6. Authenticated Owner & Customer can read, but still cannot update or delete
+  await assertSucceeds(ownerDb.doc("app_config/helpline").get());
+  await assertSucceeds(customerDb.doc("app_config/helpline").get());
+  await assertFails(ownerDb.doc("app_config/helpline").update(validPayload(ALICE_UID, "9988776655")));
+  await assertFails(customerDb.doc("app_config/helpline").update(validPayload(CUST_UID, "9988776655")));
+  await assertFails(ownerDb.doc("app_config/helpline").delete());
+  await assertFails(customerDb.doc("app_config/helpline").delete());
+
+  // 7. Verified Global Admin can delete helpline
+  await assertSucceeds(adminDb.doc("app_config/helpline").delete());
+});
+
+
 

@@ -18,6 +18,8 @@ import com.omkar.dairy.domain.model.OwnerUpdateRequest
 import com.omkar.dairy.domain.model.SubscriptionPaymentStatus
 import com.omkar.dairy.domain.model.SubscriptionPlanType
 import com.omkar.dairy.domain.repository.AdminRepository
+import com.omkar.dairy.domain.repository.HelplineConfig
+import com.omkar.dairy.domain.repository.HelplineConfigRepository
 import com.omkar.dairy.domain.usecase.ValidationUseCases
 import com.omkar.dairy.utils.DateTimeFormatterUtil
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -111,9 +114,20 @@ data class OwnerFormUiState(
     val savedOwnerId: Long? = null
 )
 
+data class AdminHelplineDialogState(
+    val showInputDialog: Boolean = false,
+    val isEditing: Boolean = false,
+    val inputValue: String = "",
+    @StringRes val inputErrorRes: Int? = null,
+    val pendingReplaceNumber: String? = null,
+    val showDeleteConfirmDialog: Boolean = false,
+    val isSaving: Boolean = false
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class AdminViewModel(
-    private val adminRepository: AdminRepository
+    private val adminRepository: AdminRepository,
+    private val helplineConfigRepository: HelplineConfigRepository? = null
 ) : ViewModel() {
 
     val isAdminInitialized: StateFlow<Boolean> = adminRepository.observeIsAdminInitialized()
@@ -160,6 +174,13 @@ class AdminViewModel(
 
     private val _snackbarMessageRes = MutableStateFlow<Int?>(null)
     val snackbarMessageRes: StateFlow<Int?> = _snackbarMessageRes.asStateFlow()
+
+    val helplineConfig: StateFlow<HelplineConfig?> =
+        (helplineConfigRepository?.observeHelpline() ?: flowOf(null))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val _helplineDialogState = MutableStateFlow(AdminHelplineDialogState())
+    val helplineDialogState: StateFlow<AdminHelplineDialogState> = _helplineDialogState.asStateFlow()
 
     // --- Dashboard filters ---
     fun onSearchQueryChange(query: String) {
@@ -664,6 +685,144 @@ class AdminViewModel(
         return adminRepository.observeCustomersForOwner(ownerId)
     }
 
+    // --- Global Admin Helpline Management ---
+    fun openAddHelplineDialog() {
+        _helplineDialogState.value = AdminHelplineDialogState(
+            showInputDialog = true,
+            isEditing = false,
+            inputValue = ""
+        )
+    }
+
+    fun openEditHelplineDialog() {
+        val current = helplineConfig.value?.number.orEmpty()
+        _helplineDialogState.value = AdminHelplineDialogState(
+            showInputDialog = true,
+            isEditing = current.isNotBlank(),
+            inputValue = current
+        )
+    }
+
+    fun onHelplineInputChange(raw: String) {
+        _helplineDialogState.update {
+            it.copy(inputValue = raw, inputErrorRes = null)
+        }
+    }
+
+    fun dismissHelplineInputDialog() {
+        _helplineDialogState.update {
+            it.copy(showInputDialog = false, inputErrorRes = null)
+        }
+    }
+
+    fun submitHelplineInput() {
+        val state = _helplineDialogState.value
+        if (state.isSaving) return
+        val normalized = ValidationUseCases.normalizeMobileNumber(state.inputValue)
+        if (!ValidationUseCases.validateMobileNumber(normalized)) {
+            _helplineDialogState.update {
+                it.copy(inputErrorRes = R.string.admin_helpline_invalid_error)
+            }
+            return
+        }
+        val existing = helplineConfig.value?.number
+        if (!existing.isNullOrBlank()) {
+            if (existing == normalized) {
+                _helplineDialogState.value = AdminHelplineDialogState()
+                return
+            }
+            // Require explicit confirmation before replacing an existing helpline number
+            _helplineDialogState.update {
+                it.copy(
+                    showInputDialog = false,
+                    inputErrorRes = null,
+                    pendingReplaceNumber = normalized
+                )
+            }
+        } else {
+            persistHelpline(normalized, isUpdate = false)
+        }
+    }
+
+    fun dismissReplaceHelplineDialog() {
+        _helplineDialogState.update { it.copy(pendingReplaceNumber = null) }
+    }
+
+    fun confirmReplaceHelpline() {
+        val target = _helplineDialogState.value.pendingReplaceNumber ?: return
+        if (_helplineDialogState.value.isSaving) return
+        persistHelpline(target, isUpdate = true)
+    }
+
+    fun openDeleteHelplineDialog() {
+        if (helplineConfig.value == null) return
+        _helplineDialogState.update { it.copy(showDeleteConfirmDialog = true) }
+    }
+
+    fun dismissDeleteHelplineDialog() {
+        _helplineDialogState.update { it.copy(showDeleteConfirmDialog = false) }
+    }
+
+    fun confirmDeleteHelpline() {
+        val repo = helplineConfigRepository ?: run {
+            _helplineDialogState.update { it.copy(showDeleteConfirmDialog = false) }
+            _snackbarMessageRes.value = R.string.err_generic_db
+            return
+        }
+        if (_helplineDialogState.value.isSaving) return
+        viewModelScope.launch {
+            _helplineDialogState.update { it.copy(isSaving = true) }
+            when (val res = repo.deleteHelpline()) {
+                is DomainResult.Success -> {
+                    _helplineDialogState.value = AdminHelplineDialogState()
+                    _snackbarMessageRes.value = R.string.admin_helpline_deleted_msg
+                }
+                is DomainResult.Failure -> {
+                    _helplineDialogState.update { it.copy(isSaving = false, showDeleteConfirmDialog = false) }
+                    _snackbarMessageRes.value = mapAuthErrorRes(res.error)
+                }
+            }
+        }
+    }
+
+    private fun persistHelpline(normalizedNumber: String, isUpdate: Boolean) {
+        val repo = helplineConfigRepository ?: run {
+            _helplineDialogState.value = AdminHelplineDialogState()
+            _snackbarMessageRes.value = R.string.err_generic_db
+            return
+        }
+        viewModelScope.launch {
+            _helplineDialogState.update { it.copy(isSaving = true) }
+            when (val res = repo.saveHelpline(normalizedNumber)) {
+                is DomainResult.Success -> {
+                    _helplineDialogState.value = AdminHelplineDialogState()
+                    _snackbarMessageRes.value = if (isUpdate) {
+                        R.string.admin_helpline_updated_msg
+                    } else {
+                        R.string.admin_helpline_added_msg
+                    }
+                }
+                is DomainResult.Failure -> {
+                    _helplineDialogState.update {
+                        it.copy(
+                            isSaving = false,
+                            pendingReplaceNumber = null,
+                            showInputDialog = res.error == AuthError.INVALID_INPUT,
+                            inputErrorRes = if (res.error == AuthError.INVALID_INPUT) {
+                                R.string.admin_helpline_invalid_error
+                            } else {
+                                null
+                            }
+                        )
+                    }
+                    if (res.error != AuthError.INVALID_INPUT) {
+                        _snackbarMessageRes.value = mapAuthErrorRes(res.error)
+                    }
+                }
+            }
+        }
+    }
+
     private fun mapAuthErrorRes(error: AuthError): Int = when (error) {
         AuthError.DUPLICATE_MOBILE -> R.string.p11_err_duplicate_mobile
         AuthError.DUPLICATE_GLOBAL_MOBILE -> R.string.p12_err_duplicate_global_mobile
@@ -675,11 +834,12 @@ class AdminViewModel(
     }
 
     class Factory(
-        private val adminRepository: AdminRepository
+        private val adminRepository: AdminRepository,
+        private val helplineConfigRepository: HelplineConfigRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return AdminViewModel(adminRepository) as T
+            return AdminViewModel(adminRepository, helplineConfigRepository) as T
         }
     }
 }

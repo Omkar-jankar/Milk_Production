@@ -138,11 +138,13 @@ fun ForgotPasswordScreen(
                                         errorText = state.mobileError?.let { appString(it) }
                                     )
                                     state.formError?.let { errId ->
+                                        val isGuidance = errId == R.string.p15_err_otp_request_generic
                                         InfoBannerCard(
                                             text = appString(errId),
                                             icon = Icons.Rounded.Shield,
-                                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                            containerColor = if (isGuidance) OmkarColors.WarningBg else MaterialTheme.colorScheme.errorContainer,
+                                            contentColor = if (isGuidance) OmkarColors.WarningAmber else MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.testTag("forgot_otp_form_message")
                                         )
                                     }
                                     DairyPrimaryButton(
@@ -433,7 +435,7 @@ fun ForgotPasswordScreen(
                     OutlinedButton(
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("Omkar Dairy Recovery Key", newKey))
+                            cm.setPrimaryClip(ClipData.newPlainText("DairySphere Management Recovery Key", newKey))
                             copied = true
                         },
                         modifier = Modifier.fillMaxWidth()

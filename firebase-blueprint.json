@@ -476,6 +476,36 @@
         "storagePath", "fileName", "checksumSha256", "fileSizeBytes",
         "recordVersion", "syncStatus", "createdAt", "updatedAt"
       ]
+    },
+    "AppHelplineConfig": {
+      "title": "AppHelplineConfig",
+      "description": "Global Admin-managed support helpline configuration readable by signed-in users and writable exclusively by verified Global Admin.",
+      "type": "object",
+      "properties": {
+        "helplineNumber": {
+          "type": "string",
+          "description": "Normalized 10-digit Indian mobile number matching ^[6-9][0-9]{9}$."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Firebase UID of the verified Global Admin who performed the update."
+        },
+        "updatedByAdminCode": {
+          "type": "string",
+          "description": "Admin actor code such as ADM-001."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "helplineNumber",
+        "updatedByUid",
+        "updatedByAdminCode",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -526,6 +556,12 @@
         "$ref": "#/entities/CustomerCloudSlipMetadata"
       },
       "description": "Tenant- and customer-isolated PDF slip metadata linked to private Firebase Storage objects."
+    },
+    "/app_config/helpline": {
+      "schema": {
+        "$ref": "#/entities/AppHelplineConfig"
+      },
+      "description": "Global Admin-managed helpline number configuration readable by authenticated users and writable/deletable only by verified Global Admin."
     }
   }
 }

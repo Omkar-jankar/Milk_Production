@@ -5,6 +5,7 @@ import com.omkar.dairy.data.backup.BackupPreferences
 import com.omkar.dairy.data.backup.FirebaseBackupService
 import com.omkar.dairy.data.backup.GoogleDriveBackupService
 import com.omkar.dairy.data.backup.LocalBackupService
+import com.omkar.dairy.data.local.HelplinePreferences
 import com.omkar.dairy.data.local.KeystoreCryptoManager
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.SessionPreferences
@@ -21,6 +22,7 @@ import com.omkar.dairy.data.repository.CustomerRepositoryImpl
 import com.omkar.dairy.data.repository.DairyFinanceRepositoryImpl
 import com.omkar.dairy.data.repository.DairyProfileRepositoryImpl
 import com.omkar.dairy.data.repository.DashboardRepositoryImpl
+import com.omkar.dairy.data.repository.HelplineConfigRepositoryImpl
 import com.omkar.dairy.data.repository.MilkCollectionRepositoryImpl
 import com.omkar.dairy.data.repository.OperationsRepositoryImpl
 import com.omkar.dairy.data.repository.OwnerRepositoryImpl
@@ -47,6 +49,7 @@ import com.omkar.dairy.domain.repository.CustomerRepository
 import com.omkar.dairy.domain.repository.DairyFinanceRepository
 import com.omkar.dairy.domain.repository.DairyProfileRepository
 import com.omkar.dairy.domain.repository.DashboardRepository
+import com.omkar.dairy.domain.repository.HelplineConfigRepository
 import com.omkar.dairy.domain.repository.MilkCollectionRepository
 import com.omkar.dairy.domain.repository.OperationsRepository
 import com.omkar.dairy.domain.repository.OwnerRepository
@@ -73,6 +76,19 @@ class AppContainer(context: Context) {
 
     val sessionPreferences: SessionPreferences by lazy {
         SessionPreferences(appContext, cryptoManager)
+    }
+
+    val helplinePreferences: HelplinePreferences by lazy {
+        HelplinePreferences(appContext)
+    }
+
+    val helplineConfigRepository: HelplineConfigRepository by lazy {
+        HelplineConfigRepositoryImpl(
+            database = database,
+            sessionPreferences = sessionPreferences,
+            helplinePreferences = helplinePreferences,
+            context = appContext
+        )
     }
 
     val adminRepository: AdminRepository by lazy {

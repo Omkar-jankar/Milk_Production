@@ -192,7 +192,7 @@ class Phase10FinalValidationRobolectricTest {
             0,
             appFlags and ApplicationInfo.FLAG_ALLOW_BACKUP
         )
-        assertEquals("Omkar Dairy", context.getString(R.string.app_name))
+        assertEquals("DairySphere Management", context.getString(R.string.app_name))
         assertEquals("1.0", BuildConfig.VERSION_NAME)
         assertEquals(1, BuildConfig.VERSION_CODE)
         assertEquals("com.aistudio.omkardairy.xkmqzp", BuildConfig.APPLICATION_ID)

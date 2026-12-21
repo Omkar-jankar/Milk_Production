@@ -1,5 +1,5 @@
 {
-  "name": "Omkar Dairy",
+  "name": "DairySphere Management",
   "description": "Single-owner offline-first native Android dairy management app covering customers, milk collection, Fat/SNF rate charts, ledgers, PDF receipts, analytics, encrypted backup/restore, audit history, recycle bin, and cloud sync.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

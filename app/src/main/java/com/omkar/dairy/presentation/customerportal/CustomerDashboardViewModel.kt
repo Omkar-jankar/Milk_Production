@@ -21,6 +21,8 @@ import com.omkar.dairy.domain.model.ReceiptRecord
 import com.omkar.dairy.domain.model.TenDayCycle
 import com.omkar.dairy.domain.model.TenDayMilkSlipData
 import com.omkar.dairy.domain.repository.CustomerAuthRepository
+import com.omkar.dairy.domain.repository.HelplineConfig
+import com.omkar.dairy.domain.repository.HelplineConfigRepository
 import com.omkar.dairy.domain.repository.SyncRepository
 import com.omkar.dairy.utils.ConnectivityMonitor
 import com.omkar.dairy.utils.DateTimeFormatterUtil
@@ -30,6 +32,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -181,8 +184,17 @@ class CustomerDashboardViewModel(
     private val customerAuthRepository: CustomerAuthRepository,
     private val syncRepository: SyncRepository? = null,
     private val connectivityMonitor: ConnectivityMonitor? = null,
-    private val todayProvider: () -> String = { DateTimeFormatterUtil.todayIsoDate() }
+    private val todayProvider: () -> String = { DateTimeFormatterUtil.todayIsoDate() },
+    helplineConfigRepository: HelplineConfigRepository? = null
 ) : ViewModel() {
+
+    val helplineConfig: StateFlow<HelplineConfig?> =
+        (helplineConfigRepository?.observeHelpline() ?: flowOf(null))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000L),
+                initialValue = null
+            )
 
     private val _selectionState = MutableStateFlow(
         todayProvider().let { today ->
@@ -482,14 +494,16 @@ class CustomerDashboardViewModel(
     class Factory(
         private val customerAuthRepository: CustomerAuthRepository,
         private val syncRepository: SyncRepository? = null,
-        private val connectivityMonitor: ConnectivityMonitor? = null
+        private val connectivityMonitor: ConnectivityMonitor? = null,
+        private val helplineConfigRepository: HelplineConfigRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return CustomerDashboardViewModel(
                 customerAuthRepository = customerAuthRepository,
                 syncRepository = syncRepository,
-                connectivityMonitor = connectivityMonitor
+                connectivityMonitor = connectivityMonitor,
+                helplineConfigRepository = helplineConfigRepository
             ) as T
         }
     }

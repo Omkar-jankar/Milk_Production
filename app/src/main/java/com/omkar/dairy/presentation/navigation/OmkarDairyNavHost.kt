@@ -319,7 +319,10 @@ fun OmkarDairyNavHost(
         .collectAsStateWithLifecycle(initialValue = null)
 
     val adminViewModel: AdminViewModel = viewModel(
-        factory = AdminViewModel.Factory(container.adminRepository)
+        factory = AdminViewModel.Factory(
+            adminRepository = container.adminRepository,
+            helplineConfigRepository = container.helplineConfigRepository
+        )
     )
 
     val customerViewModel: CustomerViewModel = viewModel(
@@ -801,7 +804,8 @@ fun OmkarDairyNavHost(
                 factory = CustomerDashboardViewModel.Factory(
                     customerAuthRepository = container.customerAuthRepository,
                     syncRepository = container.syncRepository,
-                    connectivityMonitor = container.connectivityMonitor
+                    connectivityMonitor = container.connectivityMonitor,
+                    helplineConfigRepository = container.helplineConfigRepository
                 )
             )
             CustomerDashboardScreen(
@@ -966,7 +970,9 @@ fun OmkarDairyNavHost(
                     dashboardRepository = container.dashboardRepository,
                     settingsRepository = container.settingsRepository,
                     connectivityMonitor = container.connectivityMonitor,
-                    dairyFinanceRepository = container.dairyFinanceRepository
+                    dairyFinanceRepository = container.dairyFinanceRepository,
+                    ownerRepository = container.ownerRepository,
+                    helplineConfigRepository = container.helplineConfigRepository
                 )
             )
             DashboardScreen(
@@ -1020,6 +1026,11 @@ fun OmkarDairyNavHost(
                 },
                 onOpenAnalytics = {
                     navController.navigate(OmkarRoutes.ANALYTICS_DASHBOARD)
+                },
+                onLoggedOut = {
+                    navController.navigate(OmkarRoutes.loginRoute(lockedByInactivity = false)) {
+                        popUpTo(0) { inclusive = true }
+                    }
                 }
             )
         }
@@ -1029,7 +1040,8 @@ fun OmkarDairyNavHost(
                 factory = SettingsViewModel.Factory(
                     ownerRepository = container.ownerRepository,
                     dairyProfileRepository = container.dairyProfileRepository,
-                    settingsRepository = container.settingsRepository
+                    settingsRepository = container.settingsRepository,
+                    helplineConfigRepository = container.helplineConfigRepository
                 )
             )
             SettingsScreen(
@@ -1966,8 +1978,11 @@ fun OmkarDairyNavHost(
 
         // App Helper & Visual Guide Route
         composable(OmkarRoutes.APP_HELPER) {
+            val helplineConfig by container.helplineConfigRepository.observeHelpline()
+                .collectAsStateWithLifecycle(initialValue = null)
             AppHelperScreen(
                 onBack = { navController.popBackStack() },
+                helplineNumber = helplineConfig?.number,
                 onOpenFeature = { target ->
                     when (target) {
                         HelperTargetRoute.NONE -> navController.popBackStack()

@@ -392,7 +392,7 @@ private fun PreviewReceiptsBody() {
             Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Rounded.PictureAsPdf, null, tint = OmkarColors.ErrorRed, modifier = Modifier.size(22.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("OMKAR DAIRY • BILL.pdf", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text("DairySphere Management • BILL.pdf", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Text("PDF Ready", style = MaterialTheme.typography.labelSmall, color = OmkarColors.SuccessGreen)
                 }
             }

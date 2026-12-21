@@ -27,6 +27,9 @@ import com.omkar.dairy.domain.model.DashboardCollectionSummary
 import com.omkar.dairy.domain.repository.DairyFinanceRepository
 import com.omkar.dairy.domain.repository.DairyProfileRepository
 import com.omkar.dairy.domain.repository.DashboardRepository
+import com.omkar.dairy.domain.repository.HelplineConfig
+import com.omkar.dairy.domain.repository.HelplineConfigRepository
+import com.omkar.dairy.domain.repository.OwnerRepository
 import com.omkar.dairy.domain.repository.SettingsRepository
 import com.omkar.dairy.utils.ConnectivityMonitor
 import com.omkar.dairy.utils.DateTimeFormatterUtil
@@ -76,7 +79,9 @@ data class DashboardOverlayState(
     val selectedModule: DairyModuleItem? = null,
     val showActivitySheet: Boolean = false,
     val isRefreshing: Boolean = false,
-    val showRefreshedSnackbar: Boolean = false
+    val showRefreshedSnackbar: Boolean = false,
+    val showLogoutConfirmDialog: Boolean = false,
+    val loggedOut: Boolean = false
 )
 
 class DashboardViewModel(
@@ -84,8 +89,18 @@ class DashboardViewModel(
     private val dashboardRepository: DashboardRepository,
     private val settingsRepository: SettingsRepository,
     connectivityMonitor: ConnectivityMonitor,
-    dairyFinanceRepository: DairyFinanceRepository? = null
+    dairyFinanceRepository: DairyFinanceRepository? = null,
+    private val ownerRepository: OwnerRepository? = null,
+    helplineConfigRepository: HelplineConfigRepository? = null
 ) : ViewModel() {
+
+    val helplineConfig: StateFlow<HelplineConfig?> =
+        (helplineConfigRepository?.observeHelpline() ?: flowOf(null))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000L),
+                initialValue = null
+            )
 
     val financeSummary: StateFlow<DairyFinanceDashboardSummary> =
         (dairyFinanceRepository?.observeDashboardFinanceSummary() ?: flowOf(
@@ -158,12 +173,35 @@ class DashboardViewModel(
         _overlayState.update { it.copy(showRefreshedSnackbar = false) }
     }
 
+    fun requestLogout() {
+        _overlayState.update { it.copy(showLogoutConfirmDialog = true) }
+    }
+
+    fun dismissLogoutDialog() {
+        _overlayState.update { it.copy(showLogoutConfirmDialog = false) }
+    }
+
+    fun confirmLogout() {
+        viewModelScope.launch {
+            ownerRepository?.logout(lockedByInactivity = false)
+            _overlayState.update {
+                it.copy(showLogoutConfirmDialog = false, loggedOut = true)
+            }
+        }
+    }
+
+    fun consumeLoggedOut() {
+        _overlayState.update { it.copy(loggedOut = false) }
+    }
+
     class Factory(
         private val dairyProfileRepository: DairyProfileRepository,
         private val dashboardRepository: DashboardRepository,
         private val settingsRepository: SettingsRepository,
         private val connectivityMonitor: ConnectivityMonitor,
-        private val dairyFinanceRepository: DairyFinanceRepository? = null
+        private val dairyFinanceRepository: DairyFinanceRepository? = null,
+        private val ownerRepository: OwnerRepository? = null,
+        private val helplineConfigRepository: HelplineConfigRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -172,7 +210,9 @@ class DashboardViewModel(
                 dashboardRepository = dashboardRepository,
                 settingsRepository = settingsRepository,
                 connectivityMonitor = connectivityMonitor,
-                dairyFinanceRepository = dairyFinanceRepository
+                dairyFinanceRepository = dairyFinanceRepository,
+                ownerRepository = ownerRepository,
+                helplineConfigRepository = helplineConfigRepository
             ) as T
         }
     }

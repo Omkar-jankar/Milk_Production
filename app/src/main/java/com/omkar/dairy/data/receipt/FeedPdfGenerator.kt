@@ -797,7 +797,7 @@ class FeedPdfGenerator(private val context: Context) {
 
         val textX = logoLeft + 54f
         val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() }
-            ?: if (isMr) "ओंकार डेअरी मॅनेजमेंट" else "Omkar Dairy Management"
+            ?: "DairySphere Management"
         val addr = listOfNotNull(
             dairyProfile?.address?.takeIf { it.isNotBlank() },
             dairyProfile?.village?.takeIf { it.isNotBlank() },
@@ -971,7 +971,7 @@ class FeedPdfGenerator(private val context: Context) {
     ) {
         val lineY = PAGE_HEIGHT - 44f
         canvas.drawLine(MARGIN, lineY, PAGE_WIDTH - MARGIN, lineY, linePaint(COLOR_BORDER, 0.7f))
-        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "ओंकार डेअरी"
+        val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() } ?: "DairySphere Management"
         drawMixedText(
             canvas,
             if (isMr) "$dairyName • संगणकीकृत पशुखाद्य दस्तऐवज" else "$dairyName • Offline Animal Feed Document",

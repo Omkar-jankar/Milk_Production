@@ -27,6 +27,24 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isGlobalAdmin() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'ADMIN';
+    }
+
+    function isValidHelplineConfigDoc(data) {
+      return data.helplineNumber is string &&
+             data.helplineNumber.matches('^[6-9][0-9]{9}$') &&
+             data.updatedByUid is string &&
+             data.updatedByUid == request.auth.uid &&
+             data.updatedByAdminCode is string &&
+             data.updatedByAdminCode.size() >= 1 &&
+             data.updatedByAdminCode.size() <= 40 &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
     function isValidSyncEntityType(entityType) {
       return entityType in [
         'CUSTOMER',
@@ -484,6 +502,24 @@ service cloud.firestore {
       allow get: if isOwner(adminUid) && isValidId(adminUid);
       allow list: if false;
       allow create, update, delete: if false;
+    }
+
+    // Global app helpline configuration: authenticated users can read, only verified Global Admin may write/delete.
+    match /app_config/{configDoc} {
+      allow get: if isSignedIn() && configDoc == 'helpline';
+      allow list: if false;
+
+      allow create, update: if isGlobalAdmin() &&
+                               configDoc == 'helpline' &&
+                               incoming().keys().hasAll([
+                                 'helplineNumber', 'updatedByUid', 'updatedByAdminCode', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'helplineNumber', 'updatedByUid', 'updatedByAdminCode', 'updatedAt'
+                               ]) &&
+                               isValidHelplineConfigDoc(incoming());
+
+      allow delete: if isGlobalAdmin() && configDoc == 'helpline';
     }
 
     // Tenant- and customer-isolated cloud PDF slip metadata

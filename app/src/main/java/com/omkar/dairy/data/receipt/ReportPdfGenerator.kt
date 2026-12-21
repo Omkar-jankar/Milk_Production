@@ -1299,7 +1299,7 @@ class ReportPdfGenerator(private val context: Context) {
         }
 
         val dairyName = dairyProfile?.dairyName?.takeIf { it.isNotBlank() }
-            ?: if (isMr) "ओंकार दूध संकलन केंद्र" else "Omkar Dairy Management"
+            ?: "DairySphere Management"
         drawMixedText(canvas, dairyName, textLeft, headerTop + 22f, newPaint(14f, COLOR_TEAL, bold = true))
 
         val ownerInfo = listOfNotNull(
@@ -1458,7 +1458,7 @@ class ReportPdfGenerator(private val context: Context) {
         canvas.drawLine(MARGIN, lineY, PAGE_WIDTH - MARGIN, lineY, linePaint(COLOR_BORDER, 0.7f))
         drawMixedText(
             canvas,
-            if (isMr) "ओंकार डेअरी मॅनेजमेंट • ऑफलाइन अहवाल" else "Omkar Dairy Management • Offline Report",
+            if (isMr) "DairySphere Management • ऑफलाइन अहवाल" else "DairySphere Management • Offline Report",
             MARGIN,
             PAGE_HEIGHT - 24f,
             newPaint(8.2f, COLOR_MUTED)

@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Call
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,6 +72,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -129,22 +132,31 @@ fun DashboardScreen(
     onOpenMilkSales: () -> Unit = {},
     onOpenExpenses: () -> Unit = {},
     onOpenFinanceHub: (Int) -> Unit = {},
-    onOpenAnalytics: () -> Unit = {}
+    onOpenAnalytics: () -> Unit = {},
+    onLoggedOut: () -> Unit = {}
 ) {
     val contentState by viewModel.contentState.collectAsStateWithLifecycle()
     val overlayState by viewModel.overlayState.collectAsStateWithLifecycle()
     val financeSummary by viewModel.financeSummary.collectAsStateWithLifecycle()
+    val helplineConfig by viewModel.helplineConfig.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val refreshedMsg = appString(R.string.msg_dashboard_refreshed)
-    val helplineNumber = appString(R.string.helpline_number)
-    val helplineDialErrorMsg = appString(R.string.helpline_dial_error, helplineNumber)
+    val helplineNumber = helplineConfig?.number?.trim()?.takeIf { it.isNotEmpty() }
+    val helplineDialErrorMsg = helplineNumber?.let { appString(R.string.helpline_dial_error, it) }.orEmpty()
 
     LaunchedEffect(overlayState.showRefreshedSnackbar) {
         if (overlayState.showRefreshedSnackbar) {
             snackbarHostState.showSnackbar(refreshedMsg)
             viewModel.consumeRefreshedSnackbar()
+        }
+    }
+
+    LaunchedEffect(overlayState.loggedOut) {
+        if (overlayState.loggedOut) {
+            viewModel.consumeLoggedOut()
+            onLoggedOut()
         }
     }
 
@@ -190,7 +202,8 @@ fun DashboardScreen(
                                 dairyProfile = state.dairyProfile,
                                 onNotificationClick = viewModel::openActivitySheet,
                                 onHelpClick = onOpenHelper,
-                                onSettingsClick = onOpenSettings
+                                onSettingsClick = onOpenSettings,
+                                onLogoutClick = viewModel::requestLogout
                             )
                         }
 
@@ -268,13 +281,14 @@ fun DashboardScreen(
                             }
                         }
 
-                        // App Helper & Visual Guide Card on Main Dashboard
+                        // App Helper & Visual Guide Card on Main Dashboard (read-only helpline)
                         item {
                             AppHelperDashboardCard(
                                 helplineNumber = helplineNumber,
                                 onOpenHelper = onOpenHelper,
                                 onCallHelpline = {
-                                    if (!dialHelplineNumber(context, helplineNumber)) {
+                                    val num = helplineNumber ?: return@AppHelperDashboardCard
+                                    if (!dialHelplineNumber(context, num)) {
                                         coroutineScope.launch {
                                             snackbarHostState.showSnackbar(helplineDialErrorMsg)
                                         }
@@ -459,6 +473,41 @@ fun DashboardScreen(
                         }
                     }
                 }
+
+                if (overlayState.showLogoutConfirmDialog) {
+                    AlertDialog(
+                        onDismissRequest = viewModel::dismissLogoutDialog,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        title = { Text(appString(R.string.logout_confirm_title)) },
+                        text = { Text(appString(R.string.logout_confirm_message)) },
+                        confirmButton = {
+                            Button(
+                                onClick = viewModel::confirmLogout,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error
+                                ),
+                                modifier = Modifier.testTag("dashboard_confirm_logout_button")
+                            ) {
+                                Text(appString(R.string.settings_logout))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = viewModel::dismissLogoutDialog,
+                                modifier = Modifier.testTag("dashboard_cancel_logout_button")
+                            ) {
+                                Text(appString(R.string.action_cancel))
+                            }
+                        },
+                        modifier = Modifier.testTag("dashboard_logout_confirm_dialog")
+                    )
+                }
             }
         }
     }
@@ -469,7 +518,8 @@ private fun DashboardHeader(
     dairyProfile: DairyProfile?,
     onNotificationClick: () -> Unit,
     onHelpClick: () -> Unit,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    onLogoutClick: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -478,56 +528,103 @@ private fun DashboardHeader(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            OmkarDairyLogo(
-                logoPath = dairyProfile?.logoPath,
-                titleOverride = appString(R.string.brand_wordmark),
-                subtitleOverride = dairyProfile?.dairyName,
-                emblemSize = 42.dp,
-                modifier = Modifier.weight(1f)
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onNotificationClick,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                OmkarDairyLogo(
+                    logoPath = dairyProfile?.logoPath,
+                    titleOverride = appString(R.string.app_name),
+                    showSubtitle = false,
+                    emblemSize = 40.dp,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = onLogoutClick,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.65f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .testTag("dashboard_notifications_button")
+                        .testTag("dashboard_logout_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.NotificationsNone,
-                        contentDescription = appString(R.string.cd_notifications),
-                        tint = MaterialTheme.colorScheme.onSurface
+                        imageVector = Icons.AutoMirrored.Rounded.Logout,
+                        contentDescription = appString(R.string.settings_logout),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = appString(R.string.settings_logout),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
-                IconButton(
-                    onClick = onHelpClick,
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = dairyProfile?.dairyName?.takeIf { it.isNotBlank() }
+                        ?: appString(R.string.app_name),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("dashboard_help_header_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
-                        contentDescription = appString(R.string.cd_help_guide),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-                IconButton(
-                    onClick = onSettingsClick,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("dashboard_settings_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = appString(R.string.cd_settings),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                        .weight(1f)
+                        .padding(start = 4.dp)
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onNotificationClick,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("dashboard_notifications_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsNone,
+                            contentDescription = appString(R.string.cd_notifications),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    IconButton(
+                        onClick = onHelpClick,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("dashboard_help_header_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                            contentDescription = appString(R.string.cd_help_guide),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    IconButton(
+                        onClick = onSettingsClick,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("dashboard_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = appString(R.string.cd_settings),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }
@@ -1210,7 +1307,7 @@ private fun Phase9GovernanceQuickCard(
 
 @Composable
 private fun AppHelperDashboardCard(
-    helplineNumber: String,
+    helplineNumber: String?,
     onOpenHelper: () -> Unit,
     onCallHelpline: () -> Unit
 ) {
@@ -1260,58 +1357,89 @@ private fun AppHelperDashboardCard(
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onCallHelpline)
-                    .testTag("dashboard_helpline_row")
-            ) {
-                Row(
+            if (!helplineNumber.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onCallHelpline)
+                        .testTag("dashboard_helpline_row")
                 ) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SupportAgent,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = appString(R.string.helpline_label_short, helplineNumber),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onCallHelpline,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("dashboard_helpline_call_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Call,
+                                contentDescription = appString(R.string.cd_call_helpline),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = appString(R.string.helpline_action_call),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dashboard_helpline_row")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SupportAgent,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = appString(R.string.helpline_label_short, helplineNumber),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onCallHelpline,
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("dashboard_helpline_call_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Call,
-                            contentDescription = appString(R.string.cd_call_helpline),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = appString(R.string.helpline_action_call),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
+                            text = appString(R.string.helpline_not_configured_msg),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("dashboard_helpline_not_configured_text")
                         )
                     }
                 }
