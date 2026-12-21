@@ -72,14 +72,11 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 fun AdminLoginScreen(
     viewModel: AdminViewModel,
     onNavigateBack: () -> Unit,
-    onAdminAuthenticated: () -> Unit,
-    onSignInWithGoogle: ((Activity) -> Unit)? = null
+    onAdminAuthenticated: () -> Unit
 ) {
     BackHandler(onBack = onNavigateBack)
 
     val state by viewModel.loginState.collectAsStateWithLifecycle()
-    val isAdminInitialized by viewModel.isAdminInitialized.collectAsStateWithLifecycle()
-    val context = LocalContext.current
 
     LaunchedEffect(state.loginSuccess) {
         if (state.loginSuccess) {
@@ -91,7 +88,7 @@ fun AdminLoginScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(appString(R.string.p11_admin_login_title)) },
+                title = { Text(appString(R.string.unified_login_title)) },
                 navigationIcon = {
                     IconButton(
                         onClick = onNavigateBack,
@@ -122,78 +119,6 @@ fun AdminLoginScreen(
                     .testTag("admin_login_screen"),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(52.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.AdminPanelSettings,
-                                contentDescription = appString(R.string.p11_cd_admin_shield),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = appString(R.string.p11_admin_badge),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = appString(R.string.p11_admin_login_subtitle),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                if (!isAdminInitialized) {
-                    InfoBannerCard(
-                        text = appString(R.string.p11_admin_server_provision_only_msg),
-                        icon = Icons.Rounded.Shield,
-                        containerColor = OmkarColors.WarningBg,
-                        contentColor = OmkarColors.WarningAmber
-                    )
-                }
-
-                if (onSignInWithGoogle != null) {
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = appString(R.string.p11_admin_google_signin_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            DairyPrimaryButton(
-                                text = appString(R.string.p11_admin_google_signin_btn),
-                                onClick = {
-                                    context.findActivity()?.let { activity ->
-                                        onSignInWithGoogle(activity)
-                                    }
-                                },
-                                isLoading = state.isLoading,
-                                testTag = "admin_google_signin_button"
-                            )
-                        }
-                    }
-                }
-
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -207,8 +132,9 @@ fun AdminLoginScreen(
                         DairyFormTextField(
                             value = state.identifier,
                             onValueChange = viewModel::onLoginIdentifierChange,
-                            label = appString(R.string.p11_admin_id_or_mobile_label),
+                            label = appString(R.string.label_user_id),
                             leadingIcon = Icons.Rounded.Person,
+                            keyboardType = KeyboardType.Email,
                             enabled = !state.isLoading,
                             testTag = "admin_login_identifier_input",
                             errorText = state.identifierError?.let { appString(it) }
@@ -236,7 +162,7 @@ fun AdminLoginScreen(
                         }
 
                         DairyPrimaryButton(
-                            text = appString(R.string.p11_admin_login_btn),
+                            text = appString(R.string.action_login),
                             onClick = viewModel::submitAdminLogin,
                             isLoading = state.isLoading,
                             testTag = "admin_login_submit_button"
@@ -260,7 +186,7 @@ fun AdminSetupScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(appString(R.string.p11_admin_setup_title)) },
+                title = { Text(appString(R.string.admin_setup_locked_title)) },
                 navigationIcon = {
                     IconButton(
                         onClick = onNavigateBack,
@@ -293,13 +219,13 @@ fun AdminSetupScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 InfoBannerCard(
-                    text = appString(R.string.p11_admin_server_provision_only_msg),
+                    text = appString(R.string.err_admin_setup_already_locked),
                     icon = Icons.Rounded.Security,
                     containerColor = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer
                 )
                 Text(
-                    text = appString(R.string.p11_admin_setup_security_note),
+                    text = appString(R.string.admin_setup_locked_note),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

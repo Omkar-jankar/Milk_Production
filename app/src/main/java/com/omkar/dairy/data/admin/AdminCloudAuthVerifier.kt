@@ -11,22 +11,29 @@ import com.example.R
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 /**
  * Verified server-side Global Admin identity resolved from Firebase Auth ID token custom claims
- * (`admin == true && role == "ADMIN"`) AND the active `/admins/{uid}` Firestore document.
+ * (`admin == true && role == "ADMIN"`), matching the existing Global Admin UID, AND an active
+ * `/admins/{uid}` Firestore document.
  */
 data class AdminCloudIdentity(
     val uid: String,
@@ -47,30 +54,72 @@ sealed interface AdminCloudVerificationResult {
     data class ServerError(val reason: String? = null) : AdminCloudVerificationResult
 }
 
+sealed interface AdminCredentialLoginResult {
+    data class Verified(val identity: AdminCloudIdentity) : AdminCredentialLoginResult
+    data object InvalidCredentials : AdminCredentialLoginResult
+    data object AccountLocked : AdminCredentialLoginResult
+    data object RateLimited : AdminCredentialLoginResult
+    data object AccountDisabled : AdminCredentialLoginResult
+    data object InsufficientPrivileges : AdminCredentialLoginResult
+    data class ServerError(val reason: String? = null) : AdminCredentialLoginResult
+}
+
+sealed interface AdminCredentialSetupResult {
+    data class Completed(val uid: String, val adminCode: String) : AdminCredentialSetupResult
+    data object AlreadyLocked : AdminCredentialSetupResult
+    data object UserIdTaken : AdminCredentialSetupResult
+    data object InvalidUserId : AdminCredentialSetupResult
+    data object WeakPassword : AdminCredentialSetupResult
+    data object PasswordMismatch : AdminCredentialSetupResult
+    data object Unauthorized : AdminCredentialSetupResult
+    data class ServerError(val reason: String? = null) : AdminCredentialSetupResult
+}
+
 interface AdminCloudAuthVerifier {
     suspend fun verifyCurrentAdmin(forceRefresh: Boolean = true): AdminCloudVerificationResult
     suspend fun isAdminProvisionedOnServer(): Boolean
     fun observeAdminProvisionedOnServer(): Flow<Boolean>
+    suspend fun isAdminSetupCompletedOnServer(): Boolean = true
+    fun observeAdminSetupCompletedOnServer(): Flow<Boolean> = flowOf(true)
+    suspend fun completeOneTimeAdminSetup(
+        userId: String,
+        password: String,
+        confirmPassword: String,
+        setupCode: String
+    ): AdminCredentialSetupResult = AdminCredentialSetupResult.AlreadyLocked
+    suspend fun loginWithCredentials(
+        userId: String,
+        password: String
+    ): AdminCredentialLoginResult = AdminCredentialLoginResult.InvalidCredentials
     suspend fun signInWithGoogle(activity: Activity): Result<AdminCloudIdentity>
     suspend fun signOut()
     fun currentFirebaseUid(): String?
 }
 
 /**
- * Production verifier backed strictly by Firebase Authentication (Google Sign-In via
- * Jetpack Credential Manager) and the named project Firestore database (`R.string.firestore_database_id`).
+ * Pure Firebase Spark (Free Plan) compatible verifier backed strictly by:
+ * - Native Firebase Authentication Email/Password (`signInWithEmailAndPassword`)
+ * - Forced ID token custom claim verification (`admin == true && role == "ADMIN"`)
+ * - Existing Global Admin UID enforcement (`EXISTING_GLOBAL_ADMIN_UID`)
+ * - Server-read active `/admins/{uid}` document in the named project Firestore database
  *
  * Security invariants:
- * - Never calls `signInAnonymously()` or `signInWithEmailAndPassword()`.
+ * - Zero dependency on Cloud Functions, Secret Manager, or Blaze-only services.
+ * - Never calls `signInAnonymously()`.
  * - Never falls back to parameterless `FirebaseFirestore.getInstance()`.
- * - Fails closed when Firebase is unavailable, unauthenticated, missing claims, or disabled.
+ * - Never exposes public in-app Admin setup (setup is permanently locked on client and run
+ *   exclusively via the trusted developer Admin SDK CLI).
+ * - Never stores passwords, hashes, or setup secrets in the app or client-readable Firestore docs.
+ * - Fails closed on missing claims, wrong UID, inactive status, missing doc, or server errors.
  */
 class FirebaseAdminCloudAuthVerifier(
-    private val context: Context?
+    private val context: Context?,
+    private val expectedAdminUid: String = EXISTING_GLOBAL_ADMIN_UID
 ) : AdminCloudAuthVerifier {
 
     companion object {
         private const val TAG = "AdminCloudAuth"
+        const val EXISTING_GLOBAL_ADMIN_UID = "h9K4s20x5LOQ9tOHUBxreDj9GZU2"
         const val COLLECTION_ADMINS = "admins"
         const val COLLECTION_APP_CONFIG = "app_config"
         const val DOC_ADMIN_PROVISIONING = "admin_provisioning"
@@ -80,6 +129,8 @@ class FirebaseAdminCloudAuthVerifier(
         const val ROLE_ADMIN = "ADMIN"
         const val STATUS_ACTIVE = "ACTIVE"
         const val DEFAULT_ADMIN_CODE = "ADM-001"
+        private const val ERROR_USER_DISABLED = "ERROR_USER_DISABLED"
+        private val EMAIL_REGEX = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
     }
 
     private fun resolveAuth(): FirebaseAuth? = runCatching { FirebaseAuth.getInstance() }.getOrNull()
@@ -103,6 +154,12 @@ class FirebaseAdminCloudAuthVerifier(
             ?: return AdminCloudVerificationResult.ServerError("Firestore database is unavailable")
 
         return try {
+            // 1. Verify Firebase UID strictly matches the existing Global Admin UID.
+            if (expectedAdminUid.isNotBlank() && user.uid != expectedAdminUid) {
+                return AdminCloudVerificationResult.InsufficientPrivileges
+            }
+
+            // 2. Force-refresh ID token and verify server-issued custom claims.
             val tokenResult = user.getIdToken(forceRefresh).await()
             val claims = tokenResult.claims
             val isAdminClaim = claims[CLAIM_ADMIN] == true
@@ -111,6 +168,7 @@ class FirebaseAdminCloudAuthVerifier(
                 return AdminCloudVerificationResult.InsufficientPrivileges
             }
 
+            // 3. Verify active /admins/{uid} Firestore document from the server.
             val source = if (forceRefresh) Source.SERVER else Source.DEFAULT
             val doc = firestore.collection(COLLECTION_ADMINS)
                 .document(user.uid)
@@ -162,8 +220,6 @@ class FirebaseAdminCloudAuthVerifier(
     }
 
     override suspend fun isAdminProvisionedOnServer(): Boolean {
-        val auth = resolveAuth() ?: return false
-        if (auth.currentUser == null) return false
         val firestore = resolveFirestore() ?: return false
         return try {
             val snap = firestore.collection(COLLECTION_APP_CONFIG)
@@ -180,9 +236,8 @@ class FirebaseAdminCloudAuthVerifier(
     }
 
     override fun observeAdminProvisionedOnServer(): Flow<Boolean> = callbackFlow {
-        val auth = resolveAuth()
         val firestore = resolveFirestore()
-        if (auth == null || firestore == null || auth.currentUser == null) {
+        if (firestore == null) {
             trySend(false)
             close()
             return@callbackFlow
@@ -198,6 +253,80 @@ class FirebaseAdminCloudAuthVerifier(
                 trySend(snapshot != null && snapshot.exists() && snapshot.getBoolean("provisioned") == true)
             }
         awaitClose { registration.remove() }
+    }
+
+    /**
+     * Public in-app one-time Admin setup is permanently disabled on the Spark architecture.
+     * Initial password setup runs exclusively from the developer-only Admin SDK CLI.
+     */
+    override suspend fun isAdminSetupCompletedOnServer(): Boolean = true
+
+    override fun observeAdminSetupCompletedOnServer(): Flow<Boolean> = flowOf(true)
+
+    override suspend fun completeOneTimeAdminSetup(
+        userId: String,
+        password: String,
+        confirmPassword: String,
+        setupCode: String
+    ): AdminCredentialSetupResult = AdminCredentialSetupResult.AlreadyLocked
+
+    /**
+     * Authenticates the existing Global Admin using native Firebase Auth Email/Password
+     * (Spark Plan compatible, zero Cloud Functions), then immediately force-refreshes and
+     * verifies the UID, custom claims, and active `/admins/{uid}` Firestore document.
+     */
+    override suspend fun loginWithCredentials(
+        userId: String,
+        password: String
+    ): AdminCredentialLoginResult = withContext(Dispatchers.IO) {
+        val email = userId.trim()
+        if (!EMAIL_REGEX.matches(email) || password.isEmpty()) {
+            return@withContext AdminCredentialLoginResult.InvalidCredentials
+        }
+
+        val auth = resolveAuth()
+            ?: return@withContext AdminCredentialLoginResult.ServerError("AUTH_UNAVAILABLE")
+
+        try {
+            auth.signInWithEmailAndPassword(email, password).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseAuthInvalidUserException) {
+            return@withContext if (e.errorCode == ERROR_USER_DISABLED) {
+                AdminCredentialLoginResult.AccountDisabled
+            } else {
+                AdminCredentialLoginResult.InvalidCredentials
+            }
+        } catch (e: FirebaseAuthInvalidCredentialsException) {
+            return@withContext AdminCredentialLoginResult.InvalidCredentials
+        } catch (e: FirebaseTooManyRequestsException) {
+            return@withContext AdminCredentialLoginResult.RateLimited
+        } catch (e: FirebaseNetworkException) {
+            return@withContext AdminCredentialLoginResult.ServerError("NETWORK_ERROR")
+        } catch (e: Exception) {
+            Log.w(TAG, "Admin email/password sign-in failed")
+            return@withContext AdminCredentialLoginResult.ServerError("AUTH_ERROR")
+        }
+
+        when (val verified = verifyCurrentAdmin(forceRefresh = true)) {
+            is AdminCloudVerificationResult.Verified -> {
+                AdminCredentialLoginResult.Verified(verified.identity)
+            }
+            is AdminCloudVerificationResult.AccountDisabled -> {
+                signOut()
+                AdminCredentialLoginResult.AccountDisabled
+            }
+            is AdminCloudVerificationResult.InsufficientPrivileges,
+            is AdminCloudVerificationResult.NotProvisioned,
+            is AdminCloudVerificationResult.NotSignedIn -> {
+                signOut()
+                AdminCredentialLoginResult.InsufficientPrivileges
+            }
+            is AdminCloudVerificationResult.ServerError -> {
+                signOut()
+                AdminCredentialLoginResult.ServerError(verified.reason)
+            }
+        }
     }
 
     override suspend fun signInWithGoogle(activity: Activity): Result<AdminCloudIdentity> {

@@ -509,12 +509,16 @@
     },
     "AdminProvisioningStatus": {
       "title": "AdminProvisioningStatus",
-      "description": "Server-provisioned singleton marker indicating whether Global Admin has been provisioned via trusted Admin SDK. Never contains UID, credentials, or PII; never writable by any client.",
+      "description": "Server-provisioned singleton marker indicating whether Global Admin provisioning and one-time User ID/Password setup are locked. Never contains UID, User ID, credentials, or PII; never writable by any client.",
       "type": "object",
       "properties": {
         "provisioned": {
           "type": "boolean",
           "description": "True when the single Global Admin account has been provisioned server-side."
+        },
+        "setupCompleted": {
+          "type": "boolean",
+          "description": "Permanently true once the one-time Global Admin User ID and Password setup finishes."
         },
         "schemaVersion": {
           "type": "integer",
@@ -528,6 +532,7 @@
       },
       "required": [
         "provisioned",
+        "setupCompleted",
         "schemaVersion",
         "updatedAt"
       ]

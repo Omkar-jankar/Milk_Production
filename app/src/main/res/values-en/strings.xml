@@ -2082,10 +2082,10 @@
     <!-- Phase 16: Unified Login, Variation Alerts, Delete Confirmation & Separated Salary Slips -->
     <string name="unified_login_title">Sign In</string>
     <string name="login_brand_name">DairySphere Management</string>
-    <string name="unified_login_subtitle">Sign in with your Admin, Dairy Owner, or Customer User ID</string>
-    <string name="unified_login_footer_note">Role-based access is determined by your registered User ID. Self-registration is disabled.</string>
-    <string name="label_user_id">User ID</string>
-    <string name="hint_user_id">e.g. ADM-001, OWN-00001, or CUST-00001</string>
+    <string name="unified_login_subtitle">Sign in with your User ID or email and password</string>
+    <string name="unified_login_footer_note">Access is restricted to registered accounts.</string>
+    <string name="label_user_id">User ID / Email</string>
+    <string name="hint_user_id">Enter your User ID or email</string>
     <string name="err_user_id_invalid">Please enter a valid User ID</string>
     <string name="unified_err_login_generic">Unable to sign in. Please verify your User ID, password, and account status.</string>
     <string name="p11_first_time_admin_setup_link">First-Time Admin Setup</string>
@@ -2218,4 +2218,24 @@
     <string name="p11_admin_google_signin_btn">Sign in with Google (Global Admin)</string>
     <string name="p11_admin_google_signin_subtitle">Restricted to the server-verified Global Admin Google account</string>
     <string name="p11_admin_cloud_claim_required_err">This account does not hold verified Global Admin privileges.</string>
+    <string name="action_first_time_setup">First-Time Setup</string>
+    <string name="admin_setup_title">One-Time Secure Setup</string>
+    <string name="admin_setup_subtitle">Set your User ID and a strong password for the existing Global Admin account. This setup can only be completed once.</string>
+    <string name="admin_setup_locked_title">Setup Permanently Locked</string>
+    <string name="admin_setup_locked_note">This one-time setup has already been completed and is permanently locked on the server. Reinstalling the app or clearing data cannot reset it.</string>
+    <string name="label_setup_auth_code">Setup Authorization Code</string>
+    <string name="label_choose_user_id">Choose User ID</string>
+    <string name="label_create_password">Create Password</string>
+    <string name="admin_setup_password_rules_hint">Use at least 8 characters with uppercase, lowercase, a number, and a special character.</string>
+    <string name="action_complete_setup">Complete Setup</string>
+    <string name="err_setup_user_id_invalid">User ID must be 4–32 characters using letters, numbers, dots, underscores, or hyphens.</string>
+    <string name="err_setup_user_id_reserved">This User ID prefix is reserved. Choose a different User ID.</string>
+    <string name="err_setup_user_id_taken">This User ID is already in use. Choose a different User ID.</string>
+    <string name="err_setup_code_required">Setup authorization code is required.</string>
+    <string name="err_setup_code_invalid">Invalid setup authorization code.</string>
+    <string name="err_setup_password_strength">Password must be at least 8 characters and include uppercase, lowercase, a number, and a special character.</string>
+    <string name="err_setup_password_mismatch">Password and confirm password do not match.</string>
+    <string name="err_admin_setup_already_locked">One-time setup is already completed and permanently locked.</string>
+    <string name="err_setup_server_failed">Unable to complete request on the server. Please try again.</string>
+    <string name="err_rate_limited">Too many attempts. Please wait and try again later.</string>
 </resources>

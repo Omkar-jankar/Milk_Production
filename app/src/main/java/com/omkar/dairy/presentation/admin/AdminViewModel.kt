@@ -39,13 +39,18 @@ data class AdminSetupUiState(
     val adminName: String = "",
     val mobileNumber: String = "",
     val email: String = "",
+    val userId: String = "",
+    val setupCode: String = "",
     val password: String = "",
     val confirmPassword: String = "",
+    val setupCodeVisible: Boolean = false,
     val passwordVisible: Boolean = false,
     val confirmPasswordVisible: Boolean = false,
     @StringRes val nameError: Int? = null,
     @StringRes val mobileError: Int? = null,
     @StringRes val emailError: Int? = null,
+    @StringRes val userIdError: Int? = null,
+    @StringRes val setupCodeError: Int? = null,
     @StringRes val passwordError: Int? = null,
     @StringRes val confirmPasswordError: Int? = null,
     @StringRes val formError: Int? = null,
@@ -133,6 +138,8 @@ class AdminViewModel(
     val isAdminInitialized: StateFlow<Boolean> = adminRepository.observeIsAdminInitialized()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    val isAdminSetupCompleted: StateFlow<Boolean> = MutableStateFlow(true).asStateFlow()
+
     val adminAccount: StateFlow<AdminAccount?> = adminRepository.observeAdminAccount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -210,20 +217,27 @@ class AdminViewModel(
         _setupState.update { it.copy(mobileNumber = digits, mobileError = null, formError = null) }
     }
     fun onSetupEmailChange(v: String) = _setupState.update { it.copy(email = v, emailError = null, formError = null) }
+    fun onSetupUserIdChange(v: String) = _setupState.update {
+        it.copy(userId = v.trim().take(32), userIdError = null, formError = null)
+    }
+    fun onSetupCodeChange(v: String) = _setupState.update {
+        it.copy(setupCode = v.take(128), setupCodeError = null, formError = null)
+    }
     fun onSetupPasswordChange(v: String) = _setupState.update { it.copy(password = v, passwordError = null, formError = null) }
     fun onSetupConfirmPasswordChange(v: String) = _setupState.update { it.copy(confirmPassword = v, confirmPasswordError = null, formError = null) }
+    fun toggleSetupCodeVisibility() = _setupState.update { it.copy(setupCodeVisible = !it.setupCodeVisible) }
     fun toggleSetupPasswordVisibility() = _setupState.update { it.copy(passwordVisible = !it.passwordVisible) }
     fun toggleSetupConfirmPasswordVisibility() = _setupState.update { it.copy(confirmPasswordVisible = !it.confirmPasswordVisible) }
 
     fun submitAdminSetup() {
-        // Security policy: public/client-side Global Admin creation is permanently disabled.
         _setupState.update {
             it.copy(
+                isLoading = false,
+                setupCode = "",
                 password = "",
                 confirmPassword = "",
-                isLoading = false,
                 setupSuccess = false,
-                formError = R.string.p11_admin_server_provision_only_msg
+                formError = R.string.err_admin_setup_already_locked
             )
         }
     }
@@ -258,7 +272,7 @@ class AdminViewModel(
 
         viewModelScope.launch {
             _loginState.update { it.copy(isLoading = true, formError = null) }
-            when (val res = adminRepository.loginAdmin(s.identifier, s.password)) {
+            when (val res = adminRepository.loginAdminWithCredentials(s.identifier, s.password)) {
                 is DomainResult.Success -> {
                     _loginState.update {
                         it.copy(
@@ -272,6 +286,7 @@ class AdminViewModel(
                     val err = when (res.error) {
                         AuthError.ADMIN_NOT_INITIALIZED -> R.string.p11_admin_not_initialized_banner
                         AuthError.ACCOUNT_LOCKED -> R.string.p15_err_account_locked_15m
+                        AuthError.RATE_LIMITED -> R.string.err_rate_limited
                         AuthError.UNAUTHORIZED_ADMIN_ACCESS -> R.string.p11_admin_cloud_claim_required_err
                         else -> R.string.p15_err_login_generic
                     }

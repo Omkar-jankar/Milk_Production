@@ -2082,10 +2082,10 @@
     <!-- Phase 16: Unified Login, Variation Alerts, Delete Confirmation & Separated Salary Slips -->
     <string name="unified_login_title">लॉगिन</string>
     <string name="login_brand_name">DairySphere Management</string>
-    <string name="unified_login_subtitle">तुमचा अ‍ॅडमिन, डेअरी मालक किंवा ग्राहक युजर आयडी वापरून लॉगिन करा</string>
-    <string name="unified_login_footer_note">तुमच्या नोंदणीकृत युजर आयडीच्या आधारे भूमिका-निहाय प्रवेश दिला जातो. स्वयं-नोंदणी बंद आहे.</string>
-    <string name="label_user_id">युजर आयडी</string>
-    <string name="hint_user_id">उदा. ADM-001, OWN-00001 किंवा CUST-00001</string>
+    <string name="unified_login_subtitle">तुमचा युजर आयडी किंवा ईमेल आणि पासवर्ड वापरून लॉगिन करा</string>
+    <string name="unified_login_footer_note">फक्त नोंदणीकृत युजर आयडी किंवा ईमेलसाठी प्रवेश उपलब्ध आहे.</string>
+    <string name="label_user_id">युजर आयडी / ईमेल</string>
+    <string name="hint_user_id">तुमचा युजर आयडी किंवा ईमेल प्रविष्ट करा</string>
     <string name="err_user_id_invalid">कृपया वैध युजर आयडी प्रविष्ट करा</string>
     <string name="unified_err_login_generic">लॉगिन करता आले नाही. कृपया तुमचा युजर आयडी, पासवर्ड आणि खाते स्थिती तपासा.</string>
     <string name="p11_first_time_admin_setup_link">प्रथम-वेळ अ‍ॅडमिन सेटअप</string>
@@ -2218,4 +2218,24 @@
     <string name="p11_admin_google_signin_btn">Google खात्याने अ‍ॅडमिन लॉगिन करा</string>
     <string name="p11_admin_google_signin_subtitle">फक्त सर्व्हरने प्रमाणित केलेल्या ग्लोबल अ‍ॅडमिन Google खात्यासाठी प्रवेश</string>
     <string name="p11_admin_cloud_claim_required_err">या खात्याकडे प्रमाणित ग्लोबल अ‍ॅडमिन परवानगी नाही.</string>
+    <string name="action_first_time_setup">प्रथम-वेळ सेटअप</string>
+    <string name="admin_setup_title">प्रथम-वेळ सुरक्षित सेटअप</string>
+    <string name="admin_setup_subtitle">विद्यमान ग्लोबल अ‍ॅडमिन खात्यासाठी तुमचा युजर आयडी आणि मजबूत पासवर्ड सेट करा. हा सेटअप केवळ एकदाच करता येतो.</string>
+    <string name="admin_setup_locked_title">सेटअप कायमचा बंद</string>
+    <string name="admin_setup_locked_note">हा एक-वेळ सेटअप कायमचा पूर्ण आणि सर्व्हरवर लॉक झालेला आहे. अॅप पुन्हा इन्स्टॉल केल्यास किंवा डेटा साफ केल्यासही हा लॉक बदलत नाही.</string>
+    <string name="label_setup_auth_code">सेटअप ऑथोरायझेशन कोड</string>
+    <string name="label_choose_user_id">नवीन युजर आयडी निवडा</string>
+    <string name="label_create_password">पासवर्ड तयार करा</string>
+    <string name="admin_setup_password_rules_hint">किमान ८ अक्षरे: मोठे अक्षर, छोटे अक्षर, अंक आणि विशेष चिन्ह आवश्यक आहे.</string>
+    <string name="action_complete_setup">सेटअप पूर्ण करा</string>
+    <string name="err_setup_user_id_invalid">युजर आयडी ४ ते ३२ अक्षरांचा असावा (अक्षरे, अंक, ., _, -).</string>
+    <string name="err_setup_user_id_reserved">हा युजर आयडी राखीव आहे. कृपया वेगळा युजर आयडी निवडा.</string>
+    <string name="err_setup_user_id_taken">हा युजर आयडी आधीच वापरात आहे. कृपया वेगळा युजर आयडी निवडा.</string>
+    <string name="err_setup_code_required">सेटअप ऑथोरायझेशन कोड आवश्यक आहे.</string>
+    <string name="err_setup_code_invalid">अवैध सेटअप ऑथोरायझेशन कोड.</string>
+    <string name="err_setup_password_strength">पासवर्डमध्ये किमान ८ अक्षरे, मोठे व छोटे अक्षर, अंक आणि विशेष चिन्ह असणे आवश्यक आहे.</string>
+    <string name="err_setup_password_mismatch">पासवर्ड आणि पुष्टी पासवर्ड जुळत नाहीत.</string>
+    <string name="err_admin_setup_already_locked">एक-वेळ सेटअप आधीच पूर्ण आणि कायमचा लॉक आहे.</string>
+    <string name="err_setup_server_failed">सर्व्हरशी संपर्क साधता आला नाही. कृपया पुन्हा प्रयत्न करा.</string>
+    <string name="err_rate_limited">खूप जास्त प्रयत्न झाले आहेत. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.</string>
 </resources>

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 interface OwnerRepository {
     fun observeOwner(): Flow<OwnerAccount?>
     fun observeIsAdminInitialized(): Flow<Boolean>
+    fun observeIsAdminSetupCompleted(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
     suspend fun hasRegisteredOwner(): Boolean
     suspend fun evaluateStartupRoute(): AuthSessionDecision
 

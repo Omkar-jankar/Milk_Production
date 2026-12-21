@@ -71,7 +71,8 @@ fun OwnerLoginScreen(
     onLoginToDairySetup: () -> Unit,
     onLoginToAdminDashboard: () -> Unit = {},
     onLoginToCustomerDashboard: () -> Unit = {},
-    onForgotPassword: () -> Unit
+    onForgotPassword: () -> Unit,
+    onOpenOneTimeSetup: (() -> Unit)? = null
 ) {
     val state by viewModel.loginState.collectAsStateWithLifecycle()
 
@@ -167,7 +168,7 @@ fun OwnerLoginScreen(
                         onValueChange = viewModel::onLoginUserIdChange,
                         label = appString(R.string.label_user_id),
                         leadingIcon = Icons.Rounded.Person,
-                        keyboardType = KeyboardType.Text,
+                        keyboardType = KeyboardType.Email,
                         enabled = !state.isLoading,
                         testTag = "login_user_id_input",
                         errorText = state.userIdError?.let { appString(it) }

@@ -34,6 +34,7 @@ data class LoginUiState(
     val isLoading: Boolean = false,
     val showInactivityBanner: Boolean = false,
     val isAdminInitialized: Boolean = true,
+    val isAdminSetupCompleted: Boolean = true,
     val navigateToAdminDashboard: Boolean = false,
     val navigateToDashboard: Boolean = false,
     val navigateToProfileSetup: Boolean = false,
@@ -79,6 +80,11 @@ class AuthViewModel(
         viewModelScope.launch {
             ownerRepository.observeIsAdminInitialized().collectLatest { initialized ->
                 _loginState.update { it.copy(isAdminInitialized = initialized) }
+            }
+        }
+        viewModelScope.launch {
+            ownerRepository.observeIsAdminSetupCompleted().collectLatest { completed ->
+                _loginState.update { it.copy(isAdminSetupCompleted = completed) }
             }
         }
     }
@@ -133,6 +139,7 @@ class AuthViewModel(
                 is DomainResult.Failure -> {
                     val errRes = when (res.error) {
                         AuthError.ACCOUNT_LOCKED -> R.string.p15_err_account_locked_15m
+                        AuthError.RATE_LIMITED -> R.string.err_rate_limited
                         AuthError.ACCOUNT_INACTIVE -> R.string.p11_err_account_inactive
                         AuthError.ACCOUNT_SUSPENDED -> R.string.p11_err_account_suspended
                         AuthError.CUSTOMER_LOGIN_DISABLED -> R.string.p12_err_customer_login_disabled

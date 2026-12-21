@@ -194,7 +194,7 @@ class PublicAdminRegistrationBlockedTest {
         vm.onSetupConfirmPasswordChange("StrongPass1")
         vm.submitAdminSetup()
         testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals(R.string.p11_admin_server_provision_only_msg, vm.setupState.value.formError)
+        assertEquals(R.string.err_admin_setup_already_locked, vm.setupState.value.formError)
         assertFalse(vm.setupState.value.setupSuccess)
         assertFalse(adminRepo.isAdminInitialized())
 
@@ -213,7 +213,22 @@ class PublicAdminRegistrationBlockedTest {
         assertTrue(ownerReg is DomainResult.Success<*>)
         adminRepo.logoutAdmin()
 
-        // 5. Existing provisioned Admin can still log in via both Admin Login and Unified Login
+        // 5. Existing provisioned Admin can still log in via both Admin Login and server-verified Unified Login
+        testAdminVerifier.loginCredentialsHandler = { userId, password ->
+            if (userId == "9000000001" && password == "AdminPass1") {
+                com.omkar.dairy.data.admin.AdminCredentialLoginResult.Verified(
+                    com.omkar.dairy.data.admin.AdminCloudIdentity(
+                        uid = "test_global_admin_uid",
+                        email = "admin@example.com",
+                        adminName = "Global Admin",
+                        mobileNumber = "9000000001",
+                        adminCode = "ADM-001"
+                    )
+                )
+            } else {
+                com.omkar.dairy.data.admin.AdminCredentialLoginResult.InvalidCredentials
+            }
+        }
         val adminLoginRes = adminRepo.loginAdmin("ADM-001", "AdminPass1")
         assertTrue(adminLoginRes is DomainResult.Success<*>)
         adminRepo.logoutAdmin()

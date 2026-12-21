@@ -513,12 +513,27 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Server-only Admin credential hashes, User ID reservation index, and rate-limit buckets.
+    // Never readable or writable by any client (not even the authenticated Global Admin).
+    match /admin_credentials/{adminUid} {
+      allow read, write: if false;
+    }
+
+    match /admin_user_ids/{userIdKey} {
+      allow read, write: if false;
+    }
+
+    match /admin_auth_rate_limits/{bucketId} {
+      allow read, write: if false;
+    }
+
     // Global app configuration:
     // - /app_config/helpline: signed-in users can read, only verified Global Admin may write/delete.
-    // - /app_config/admin_provisioning: non-PII server-side provisioning marker; read-only for signed-in users,
-    //   written/deleted exclusively via trusted Firebase Admin SDK / Console (never by any client).
+    // - /app_config/admin_provisioning: strictly non-PII server-side provisioning/setup lock marker
+    //   ({ provisioned, setupCompleted, schemaVersion, updatedAt }); read-only get, never writable by any client.
     match /app_config/{configDoc} {
-      allow get: if isSignedIn() && configDoc in ['helpline', 'admin_provisioning'];
+      allow get: if configDoc == 'admin_provisioning' ||
+                    (isSignedIn() && configDoc == 'helpline');
       allow list: if false;
 
       allow create, update: if isGlobalAdmin() &&

@@ -105,7 +105,23 @@ class Phase16UnifiedAndSlipsRobolectricTest {
         sessionPreferences = SessionPreferences(context, KeystoreCryptoManager())
         val rateProvider = RoomRateProvider(database)
         receiptRepository = ReceiptRepositoryImpl(context, database)
-        val testAdminVerifier = TestAdminCloudAuthVerifier()
+        val testAdminVerifier = TestAdminCloudAuthVerifier().apply {
+            loginCredentialsHandler = { userId, password ->
+                if (userId.equals("ADM-001", ignoreCase = true) && password == "AdminSecret1") {
+                    com.omkar.dairy.data.admin.AdminCredentialLoginResult.Verified(
+                        com.omkar.dairy.data.admin.AdminCloudIdentity(
+                            uid = "test_global_admin_uid",
+                            email = "admin@example.com",
+                            adminName = "Super Admin",
+                            mobileNumber = "8623010275",
+                            adminCode = "ADM-001"
+                        )
+                    )
+                } else {
+                    com.omkar.dairy.data.admin.AdminCredentialLoginResult.InvalidCredentials
+                }
+            }
+        }
         adminRepository = AdminRepositoryImpl(database, sessionPreferences, context, testAdminVerifier)
         ownerRepository = OwnerRepositoryImpl(database, sessionPreferences, testAdminVerifier)
         customerRepository = CustomerRepositoryImpl(database, context, sessionPreferences)

@@ -19,6 +19,8 @@ import android.app.Activity
 import com.omkar.dairy.data.admin.AdminCloudAuthVerifier
 import com.omkar.dairy.data.admin.AdminCloudIdentity
 import com.omkar.dairy.data.admin.AdminCloudVerificationResult
+import com.omkar.dairy.data.admin.AdminCredentialLoginResult
+import com.omkar.dairy.data.admin.AdminCredentialSetupResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,14 +41,24 @@ class TestAdminCloudAuthVerifier(
             serverSessionVersion = 1L
         )
     ),
-    initialProvisioned: Boolean = true
+    initialProvisioned: Boolean = true,
+    initialSetupCompleted: Boolean = true
 ) : AdminCloudAuthVerifier {
     var result: AdminCloudVerificationResult = initialResult
     var signOutCallCount: Int = 0
+    var setupResultOverride: AdminCredentialSetupResult? = null
+    var loginCredentialsHandler: ((String, String) -> AdminCredentialLoginResult)? = null
+    var lastSetupUserId: String? = null
+    var lastSetupCode: String? = null
     private val _provisioned = MutableStateFlow(initialProvisioned)
+    private val _setupCompleted = MutableStateFlow(initialSetupCompleted)
 
     fun setProvisioned(provisioned: Boolean) {
         _provisioned.value = provisioned
+    }
+
+    fun setSetupCompleted(completed: Boolean) {
+        _setupCompleted.value = completed
     }
 
     override suspend fun verifyCurrentAdmin(forceRefresh: Boolean): AdminCloudVerificationResult = result
@@ -54,6 +66,56 @@ class TestAdminCloudAuthVerifier(
     override suspend fun isAdminProvisionedOnServer(): Boolean = _provisioned.value
 
     override fun observeAdminProvisionedOnServer(): Flow<Boolean> = _provisioned.asStateFlow()
+
+    override suspend fun isAdminSetupCompletedOnServer(): Boolean = _setupCompleted.value
+
+    override fun observeAdminSetupCompletedOnServer(): Flow<Boolean> = _setupCompleted.asStateFlow()
+
+    override suspend fun completeOneTimeAdminSetup(
+        userId: String,
+        password: String,
+        confirmPassword: String,
+        setupCode: String
+    ): AdminCredentialSetupResult {
+        setupResultOverride?.let { overrideRes ->
+            if (overrideRes is AdminCredentialSetupResult.Completed) {
+                _setupCompleted.value = true
+                _provisioned.value = true
+            }
+            return overrideRes
+        }
+        if (_setupCompleted.value) return AdminCredentialSetupResult.AlreadyLocked
+        if (!_provisioned.value) return AdminCredentialSetupResult.Unauthorized
+        if (setupCode.length < 24) return AdminCredentialSetupResult.Unauthorized
+        if (password != confirmPassword) return AdminCredentialSetupResult.PasswordMismatch
+        lastSetupUserId = userId.trim()
+        lastSetupCode = setupCode
+        _setupCompleted.value = true
+        val uid = (result as? AdminCloudVerificationResult.Verified)?.identity?.uid
+            ?: "h9K4s20x5LOQ9tOHUBxreDj9GZU2"
+        return AdminCredentialSetupResult.Completed(uid = uid, adminCode = "ADM-001")
+    }
+
+    override suspend fun loginWithCredentials(
+        userId: String,
+        password: String
+    ): AdminCredentialLoginResult {
+        loginCredentialsHandler?.let { handler ->
+            val outcome = handler(userId, password)
+            if (outcome is AdminCredentialLoginResult.Verified) {
+                result = AdminCloudVerificationResult.Verified(outcome.identity)
+            }
+            return outcome
+        }
+        return when (val r = result) {
+            is AdminCloudVerificationResult.NotSignedIn -> AdminCredentialLoginResult.InsufficientPrivileges
+            is AdminCloudVerificationResult.InsufficientPrivileges -> AdminCredentialLoginResult.InsufficientPrivileges
+            is AdminCloudVerificationResult.AccountDisabled -> AdminCredentialLoginResult.AccountDisabled
+            is AdminCloudVerificationResult.NotProvisioned -> AdminCredentialLoginResult.InvalidCredentials
+            is AdminCloudVerificationResult.ServerError -> AdminCredentialLoginResult.ServerError(r.reason)
+            is AdminCloudVerificationResult.Verified -> AdminCredentialLoginResult.InvalidCredentials
+        }
+    }
 
     override suspend fun signInWithGoogle(activity: Activity): Result<AdminCloudIdentity> {
         return when (val r = result) {

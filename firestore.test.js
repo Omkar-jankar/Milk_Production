@@ -770,11 +770,12 @@ test("Server-only /admins/{uid} and /app_config/admin_provisioning forbid all cl
   await assertFails(ownerDb.doc(`admins/${ADMIN_UID}`).get());
   await assertFails(customerDb.doc(`admins/${ADMIN_UID}`).get());
 
-  // 5. /app_config/admin_provisioning is read-only for signed-in users, never writable/deletable by clients
-  await assertFails(anonDb.doc("app_config/admin_provisioning").get());
+  // 5. /app_config/admin_provisioning is non-PII read-only (get) for setup lock checks, never listable/writable/deletable by clients
+  await assertSucceeds(anonDb.doc("app_config/admin_provisioning").get());
   await assertSucceeds(ownerDb.doc("app_config/admin_provisioning").get());
   await assertSucceeds(customerDb.doc("app_config/admin_provisioning").get());
   await assertSucceeds(adminDb.doc("app_config/admin_provisioning").get());
+  await assertFails(anonDb.collection("app_config").get());
 
   await assertFails(anonDb.doc("app_config/admin_provisioning").set({ provisioned: false, updatedAt: now }));
   await assertFails(ownerDb.doc("app_config/admin_provisioning").set({ provisioned: false, updatedAt: now }));
@@ -851,6 +852,76 @@ test("Phase 8 enforces dual verification (custom claim + active /admins doc) and
   await assertFails(verifiedAdminDb.collection("server_locks").get());
   await assertFails(verifiedAdminDb.doc("server_locks/global_admin").delete());
   await assertFails(verifiedAdminDb.doc("server_locks/other").set({ status: "ACTIVE" }));
+});
+
+test("Server-only credential, User ID index, rate limit, and setup lock collections deny ALL client access", async () => {
+  const ADMIN_UID = "global_admin_creds_01";
+  const OWNER_UID = "owner_creds_01";
+  const CUST_UID = "customer_creds_01";
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`admins/${ADMIN_UID}`).set({
+      uid: ADMIN_UID,
+      role: "ADMIN",
+      adminCode: "ADM-001",
+      status: "ACTIVE",
+      active: true,
+    });
+    await ctx.firestore().doc(`admin_credentials/${ADMIN_UID}`).set({
+      uid: ADMIN_UID,
+      userId: "opsadmin",
+      passwordAlgo: "scrypt-v1",
+      passwordHash: "a".repeat(128),
+      passwordSalt: "b".repeat(64),
+      setupCompleted: true,
+    });
+    await ctx.firestore().doc("admin_user_ids/opsadmin").set({
+      uid: ADMIN_UID,
+      adminCode: "ADM-001",
+    });
+    await ctx.firestore().doc("admin_auth_rate_limits/ip_sample").set({
+      bucketType: "IP",
+      attempts: 3,
+    });
+    await ctx.firestore().doc("server_locks/admin_setup").set({
+      lockId: "ADMIN_CREDENTIAL_SETUP_SINGLETON",
+      setupCompleted: true,
+      adminUid: ADMIN_UID,
+    });
+  });
+
+  const contexts = [
+    testEnv.unauthenticatedContext().firestore(),
+    testEnv.authenticatedContext(OWNER_UID).firestore(),
+    testEnv.authenticatedContext(CUST_UID).firestore(),
+    testEnv.authenticatedContext(ADMIN_UID, { admin: true, role: "ADMIN" }).firestore(),
+  ];
+
+  for (const db of contexts) {
+    // admin_credentials
+    await assertFails(db.doc(`admin_credentials/${ADMIN_UID}`).get());
+    await assertFails(db.collection("admin_credentials").get());
+    await assertFails(db.doc(`admin_credentials/${ADMIN_UID}`).set({ hacked: true }));
+    await assertFails(db.doc(`admin_credentials/${ADMIN_UID}`).update({ failedAttempts: 0 }));
+    await assertFails(db.doc(`admin_credentials/${ADMIN_UID}`).delete());
+
+    // admin_user_ids
+    await assertFails(db.doc("admin_user_ids/opsadmin").get());
+    await assertFails(db.collection("admin_user_ids").get());
+    await assertFails(db.doc("admin_user_ids/other").set({ uid: OWNER_UID }));
+    await assertFails(db.doc("admin_user_ids/opsadmin").delete());
+
+    // admin_auth_rate_limits
+    await assertFails(db.doc("admin_auth_rate_limits/ip_sample").get());
+    await assertFails(db.collection("admin_auth_rate_limits").get());
+    await assertFails(db.doc("admin_auth_rate_limits/ip_sample").delete());
+    await assertFails(db.doc("admin_auth_rate_limits/ip_new").set({ attempts: 0 }));
+
+    // server_locks/admin_setup
+    await assertFails(db.doc("server_locks/admin_setup").get());
+    await assertFails(db.doc("server_locks/admin_setup").update({ setupCompleted: false }));
+    await assertFails(db.doc("server_locks/admin_setup").delete());
+  }
 });
 
 

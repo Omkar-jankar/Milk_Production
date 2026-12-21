@@ -143,6 +143,7 @@ object OmkarRoutes {
 
     // Phase 11: Global Admin Portal Routes
     const val ADMIN_LOGIN = "admin/login"
+    const val ADMIN_SETUP = "admin/setup"
     const val ADMIN_DASHBOARD = "admin/dashboard"
     const val ADMIN_OWNER_REGISTER = "admin/owner/register"
     const val ADMIN_OWNER_EDIT = "admin/owner/edit/{ownerId}"
@@ -832,9 +833,20 @@ fun OmkarDairyNavHost(
                     navController.navigate(OmkarRoutes.ADMIN_DASHBOARD) {
                         popUpTo(OmkarRoutes.ADMIN_LOGIN) { inclusive = true }
                     }
+                }
+            )
+        }
+
+        composable(OmkarRoutes.ADMIN_SETUP) {
+            com.omkar.dairy.presentation.admin.AdminSetupScreen(
+                viewModel = adminViewModel,
+                onNavigateBack = {
+                    navController.popBackStack()
                 },
-                onSignInWithGoogle = { activity ->
-                    adminViewModel.signInAdminWithGoogle(activity, container.adminCloudAuthVerifier)
+                onSetupComplete = {
+                    navController.navigate(OmkarRoutes.loginRoute(false)) {
+                        popUpTo(0) { inclusive = true }
+                    }
                 }
             )
         }

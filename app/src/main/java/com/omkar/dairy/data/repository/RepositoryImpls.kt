@@ -47,6 +47,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -156,6 +157,8 @@ class OwnerRepositoryImpl(
 
     override fun observeIsAdminInitialized(): Flow<Boolean> =
         adminCloudAuthVerifier.observeAdminProvisionedOnServer()
+
+    override fun observeIsAdminSetupCompleted(): Flow<Boolean> = flowOf(true)
 
     override suspend fun hasRegisteredOwner(): Boolean = withContext(Dispatchers.IO) {
         ownerDao.getOwnerCount() > 0
@@ -382,104 +385,7 @@ class OwnerRepositoryImpl(
             }
             val now = System.currentTimeMillis()
 
-            // 1. Check Global Admin account (by Admin ID e.g. ADM-001 or mobile number)
-            val admin = adminDao.findByIdentifier(trimmed)
-                ?: (if (mobileLookup != "__NO_MOBILE__") adminDao.findByIdentifier(mobileLookup) else null)
-            if (admin != null) {
-                // Security gate: Admin login via Unified Portal also requires a verified Firebase Auth
-                // ID token with server-issued custom claims (`admin == true && role == "ADMIN"`).
-                val cloudRes = adminCloudAuthVerifier.verifyCurrentAdmin(forceRefresh = true)
-                if (cloudRes !is com.omkar.dairy.data.admin.AdminCloudVerificationResult.Verified) {
-                    return@withContext DomainResult.Failure(AuthError.UNAUTHORIZED_ADMIN_ACCESS)
-                }
-                val identity = cloudRes.identity
-                val identityMatches =
-                    (identity.email.isNotBlank() && !admin.email.isNullOrBlank() && admin.email.equals(identity.email, ignoreCase = true)) ||
-                    (identity.mobileNumber.isNotBlank() && admin.mobileNumber == identity.mobileNumber) ||
-                    (identity.adminCode.isNotBlank() && admin.adminCode.equals(identity.adminCode, ignoreCase = true))
-                if (!identityMatches) {
-                    return@withContext DomainResult.Failure(AuthError.UNAUTHORIZED_ADMIN_ACCESS)
-                }
-
-                val bucketKeyId = admin.adminCode.ifBlank { admin.mobileNumber }
-                val bucketLockedUntil = SecurityCoordinator.isLoginCurrentlyLocked(
-                    database = database,
-                    role = SessionRole.ADMIN,
-                    identifier = bucketKeyId,
-                    nowMillis = now
-                )
-                val lockedUntil = listOfNotNull(admin.lockedUntilMillis, bucketLockedUntil).maxOrNull()
-                if (lockedUntil != null && lockedUntil > now) {
-                    return@withContext DomainResult.Failure(AuthError.ACCOUNT_LOCKED)
-                }
-
-                if (!PasswordHasher.verifySecret(password, admin.passwordHash)) {
-                    val failureOutcome = database.withTransaction {
-                        val outcome = SecurityCoordinator.recordFailedLoginAttempt(
-                            database = database,
-                            role = SessionRole.ADMIN,
-                            identifier = bucketKeyId,
-                            dairyId = null,
-                            actorLabel = admin.adminCode,
-                            nowMillis = now
-                        )
-                        adminDao.updateAdmin(
-                            admin.copy(
-                                failedAttempts = if (outcome.shouldLock) 0 else outcome.attemptCount,
-                                lockedUntilMillis = outcome.lockedUntilMillis,
-                                updatedAt = now
-                            )
-                        )
-                        outcome
-                    }
-                    return@withContext DomainResult.Failure(
-                        if (failureOutcome.shouldLock) AuthError.ACCOUNT_LOCKED else AuthError.INVALID_CREDENTIALS
-                    )
-                }
-
-                val updatedAdmin = admin.copy(
-                    failedAttempts = 0,
-                    lockedUntilMillis = null,
-                    lastLoginAt = now,
-                    updatedAt = now
-                )
-                val registeredSession = database.withTransaction {
-                    adminDao.updateAdmin(updatedAdmin)
-                    SecurityCoordinator.clearLoginRateLimit(database, SessionRole.ADMIN, bucketKeyId)
-                    adminAuditDao.insertLog(
-                        AdminAuditLogEntity(
-                            adminId = updatedAdmin.adminId,
-                            actorCode = updatedAdmin.adminCode,
-                            action = "ADMIN_LOGIN",
-                            targetOwnerId = null,
-                            targetOwnerCode = null,
-                            details = "Global Admin signed in via Unified Portal (${updatedAdmin.adminCode})",
-                            createdAt = now
-                        )
-                    )
-                    SecurityCoordinator.registerLoginSession(
-                        database = database,
-                        sessionPreferences = sessionPreferences,
-                        role = SessionRole.ADMIN,
-                        actorId = updatedAdmin.adminId,
-                        ownerId = null,
-                        dairyId = null,
-                        actorLabel = "${updatedAdmin.adminCode} (${updatedAdmin.adminName})",
-                        sessionVersion = updatedAdmin.sessionVersion,
-                        hadPriorFailures = admin.failedAttempts > 0,
-                        nowMillis = now
-                    )
-                }
-                sessionPreferences.startAdminSession(
-                    adminId = updatedAdmin.adminId,
-                    nowMillis = now,
-                    sessionVersion = updatedAdmin.sessionVersion,
-                    sessionId = registeredSession.sessionId
-                )
-                return@withContext DomainResult.Success(UnifiedLoginOutcome.AdminDashboard)
-            }
-
-            // 2. Check Dairy Owner account (by Owner Code e.g. OWN-00001 or mobile number)
+            // 1. Check Dairy Owner account (by Owner Code e.g. OWN-00001 or mobile number)
             val owner = ownerDao.findByIdentifier(mobileLookup, trimmed)
             if (owner != null) {
                 when (AccountStatus.fromName(owner.accountStatus)) {
@@ -686,7 +592,105 @@ class OwnerRepositoryImpl(
                 return@withContext DomainResult.Success(UnifiedLoginOutcome.CustomerDashboard)
             }
 
-            DomainResult.Failure(AuthError.INVALID_CREDENTIALS)
+            // 3. Server-verified Global Admin login (User ID + Password verified strictly on backend,
+            //    never via local Room password checks or client-side role flags).
+            val verifiedIdentity = when (
+                val adminRes = adminCloudAuthVerifier.loginWithCredentials(trimmed, password)
+            ) {
+                is com.omkar.dairy.data.admin.AdminCredentialLoginResult.Verified -> adminRes.identity
+                is com.omkar.dairy.data.admin.AdminCredentialLoginResult.AccountLocked -> {
+                    return@withContext DomainResult.Failure(AuthError.ACCOUNT_LOCKED)
+                }
+                is com.omkar.dairy.data.admin.AdminCredentialLoginResult.RateLimited -> {
+                    return@withContext DomainResult.Failure(AuthError.RATE_LIMITED)
+                }
+                is com.omkar.dairy.data.admin.AdminCredentialLoginResult.AccountDisabled -> {
+                    return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
+                }
+                is com.omkar.dairy.data.admin.AdminCredentialLoginResult.InsufficientPrivileges -> {
+                    return@withContext DomainResult.Failure(AuthError.UNAUTHORIZED_ADMIN_ACCESS)
+                }
+                is com.omkar.dairy.data.admin.AdminCredentialLoginResult.InvalidCredentials -> {
+                    return@withContext DomainResult.Failure(AuthError.INVALID_CREDENTIALS)
+                }
+                is com.omkar.dairy.data.admin.AdminCredentialLoginResult.ServerError -> {
+                    return@withContext DomainResult.Failure(AuthError.DATABASE_ERROR)
+                }
+            }
+
+            val (syncedAdmin, registeredSession) = database.withTransaction {
+                val existing = adminDao.getAdmin()
+                val entity = if (existing != null) {
+                    val updated = existing.copy(
+                        email = existing.email?.takeIf { it.isNotBlank() } ?: verifiedIdentity.email.ifBlank { null },
+                        failedAttempts = 0,
+                        lockedUntilMillis = null,
+                        sessionVersion = verifiedIdentity.serverSessionVersion.coerceAtLeast(existing.sessionVersion),
+                        lastLoginAt = now,
+                        updatedAt = now
+                    )
+                    adminDao.updateAdmin(updated)
+                    updated
+                } else {
+                    // Fresh install projection with unguessable random PBKDF2 sentinel (no plaintext password stored locally).
+                    val sentinelHash = PasswordHasher.hashSecret(
+                        java.util.UUID.randomUUID().toString() + java.util.UUID.randomUUID().toString()
+                    )
+                    val normalizedMobile = ValidationUseCases.normalizeMobileNumber(verifiedIdentity.mobileNumber)
+                        .takeIf { ValidationUseCases.validateMobileNumber(it) }
+                        ?: "9000000000"
+                    val projected = com.omkar.dairy.data.entity.AdminAccountEntity(
+                        adminId = 1L,
+                        singletonGuard = 1,
+                        adminCode = verifiedIdentity.adminCode.ifBlank { "ADM-001" },
+                        adminName = verifiedIdentity.adminName.ifBlank { "Global Admin" },
+                        mobileNumber = normalizedMobile,
+                        email = verifiedIdentity.email.ifBlank { null },
+                        passwordHash = sentinelHash,
+                        failedAttempts = 0,
+                        lockedUntilMillis = null,
+                        sessionVersion = verifiedIdentity.serverSessionVersion.coerceAtLeast(1L),
+                        lastLoginAt = now,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                    adminDao.insertAdmin(projected)
+                    projected
+                }
+                val bucketKeyId = entity.adminCode.ifBlank { entity.mobileNumber }
+                SecurityCoordinator.clearLoginRateLimit(database, SessionRole.ADMIN, bucketKeyId)
+                adminAuditDao.insertLog(
+                    AdminAuditLogEntity(
+                        adminId = entity.adminId,
+                        actorCode = entity.adminCode,
+                        action = "ADMIN_LOGIN",
+                        targetOwnerId = null,
+                        targetOwnerCode = null,
+                        details = "Global Admin signed in via Unified Portal (${entity.adminCode})",
+                        createdAt = now
+                    )
+                )
+                val sess = SecurityCoordinator.registerLoginSession(
+                    database = database,
+                    sessionPreferences = sessionPreferences,
+                    role = SessionRole.ADMIN,
+                    actorId = entity.adminId,
+                    ownerId = null,
+                    dairyId = null,
+                    actorLabel = "${entity.adminCode} (${entity.adminName})",
+                    sessionVersion = entity.sessionVersion,
+                    hadPriorFailures = false,
+                    nowMillis = now
+                )
+                entity to sess
+            }
+            sessionPreferences.startAdminSession(
+                adminId = syncedAdmin.adminId,
+                nowMillis = now,
+                sessionVersion = syncedAdmin.sessionVersion,
+                sessionId = registeredSession.sessionId
+            )
+            DomainResult.Success(UnifiedLoginOutcome.AdminDashboard)
         } catch (e: Exception) {
             DomainResult.Failure(AuthError.DATABASE_ERROR)
         }

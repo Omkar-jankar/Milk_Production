@@ -12,11 +12,18 @@ const {
   verifyEmailAllowlist,
   provisionGlobalAdminCore,
   verifyAdminRequestCore,
-  getProvisioningStatusCore,
 } = require("./lib/adminProvisioning");
+
+const {
+  EXISTING_ADMIN_UID_DEFAULT,
+  getAdminSetupStatusCore,
+  completeAdminCredentialSetupCore,
+  loginAdminWithCredentialsCore,
+} = require("./lib/adminCredentials");
 
 const REGION = "asia-southeast1";
 const ADMIN_PROVISIONING_SECRET = defineSecret("ADMIN_PROVISIONING_SECRET");
+const ADMIN_SETUP_CODE = defineSecret("ADMIN_SETUP_CODE");
 
 function getFirebaseServices() {
   const app = getApps().length > 0 ? getApps()[0] : initializeApp();
@@ -31,6 +38,14 @@ function extractBearerToken(req) {
   if (!header.startsWith("Bearer ")) return null;
   const token = header.slice("Bearer ".length).trim();
   return token.length > 0 ? token : null;
+}
+
+function extractClientIp(req) {
+  const forwarded = req.get("X-Forwarded-For") || "";
+  if (forwarded.trim().length > 0) {
+    return forwarded.split(",")[0].trim();
+  }
+  return req.ip || null;
 }
 
 function sendError(res, err) {
@@ -103,6 +118,100 @@ exports.provisionGlobalAdmin = onRequest(
 );
 
 /**
+ * One-time Global Admin User ID + Password credential setup endpoint.
+ * Links credentials strictly to the EXISTING Global Admin UID and permanently
+ * locks `/server_locks/admin_setup` and `/app_config/admin_provisioning`.
+ */
+exports.completeAdminCredentialSetup = onRequest(
+  {
+    region: REGION,
+    secrets: [ADMIN_SETUP_CODE],
+    invoker: "public",
+    maxInstances: 2,
+    timeoutSeconds: 30,
+  },
+  async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (req.method !== "POST") {
+      res.set("Allow", "POST").status(405).json({
+        error: "METHOD_NOT_ALLOWED",
+        message: "Only POST requests are permitted.",
+      });
+      return;
+    }
+
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const targetAdminUid = process.env.EXISTING_GLOBAL_ADMIN_UID || EXISTING_ADMIN_UID_DEFAULT;
+      const { db, auth } = getFirebaseServices();
+      const result = await completeAdminCredentialSetupCore({
+        db,
+        auth,
+        serverTimestamp: () => FieldValue.serverTimestamp(),
+        targetAdminUid,
+        input: {
+          userId: body.userId,
+          password: body.password,
+          confirmPassword: body.confirmPassword,
+        },
+        authorization: {
+          setupCode: req.get("X-Admin-Setup-Code") || body.setupCode,
+          configuredSetupCode: ADMIN_SETUP_CODE.value(),
+          idToken: extractBearerToken(req),
+        },
+      });
+      res.status(201).json(result);
+    } catch (err) {
+      sendError(res, err);
+    }
+  }
+);
+
+/**
+ * Server-verified Global Admin User ID + Password login endpoint.
+ * Verifies scrypt password hash, enforces rate limiting & progressive lockout,
+ * validates active `/admins/{uid}` + existing custom claims, and returns a
+ * short-lived Firebase Auth custom token. Never returns hashes or salts.
+ */
+exports.adminLoginWithCredentials = onRequest(
+  {
+    region: REGION,
+    invoker: "public",
+    maxInstances: 10,
+    timeoutSeconds: 20,
+  },
+  async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (req.method !== "POST") {
+      res.set("Allow", "POST").status(405).json({
+        error: "METHOD_NOT_ALLOWED",
+        message: "Only POST requests are permitted.",
+      });
+      return;
+    }
+
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const { db, auth } = getFirebaseServices();
+      const result = await loginAdminWithCredentialsCore({
+        db,
+        auth,
+        serverTimestamp: () => FieldValue.serverTimestamp(),
+        nowMillis: Date.now(),
+        clientIp: extractClientIp(req),
+        input: {
+          userId: body.userId,
+          password: body.password,
+        },
+      });
+      res.status(200).json(result);
+    } catch (err) {
+      sendError(res, err);
+    }
+  }
+);
+
+/**
  * Server-side verification endpoint confirming a caller's Firebase ID token is valid,
  * unrevoked, carries `admin: true && role: "ADMIN"` custom claims, and matches an
  * active `/admins/{uid}` document in the named Firestore database.
@@ -143,8 +252,9 @@ exports.verifyAdminClaim = onRequest(
 );
 
 /**
- * Returns non-PII Global Admin provisioning status (`{ provisioned: boolean }`).
- * Requires any valid signed-in Firebase ID token to prevent unauthenticated probing.
+ * Returns strictly non-PII Global Admin setup & provisioning status flags:
+ * `{ provisioned: boolean, setupCompleted: boolean, schemaVersion: number }`.
+ * Contains zero UID, User ID, email, mobile number, or credential data.
  */
 exports.getAdminProvisioningStatus = onRequest(
   {
@@ -164,22 +274,10 @@ exports.getAdminProvisioningStatus = onRequest(
     }
 
     try {
-      const idToken = extractBearerToken(req);
-      if (!idToken) {
-        throw new ProvisioningError("UNAUTHENTICATED", 401, "Missing Firebase ID token.");
-      }
-      const { db, auth } = getFirebaseServices();
-      await auth.verifyIdToken(idToken, true);
-      const status = await getProvisioningStatusCore({ db });
+      const { db } = getFirebaseServices();
+      const status = await getAdminSetupStatusCore({ db });
       res.status(200).json(status);
     } catch (err) {
-      if (err && err.code && String(err.code).startsWith("auth/")) {
-        sendError(
-          res,
-          new ProvisioningError("UNAUTHENTICATED", 401, "Invalid or revoked Firebase ID token.")
-        );
-        return;
-      }
       sendError(res, err);
     }
   }

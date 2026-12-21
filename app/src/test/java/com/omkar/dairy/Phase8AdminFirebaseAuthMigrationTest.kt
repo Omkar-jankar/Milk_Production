@@ -3,6 +3,7 @@ package com.omkar.dairy
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -106,8 +107,13 @@ class Phase8AdminFirebaseAuthMigrationTest {
                 AuthError.UNAUTHORIZED_ADMIN_ACCESS,
                 (adminRepo.loginAdmin("ADM-001", "AdminPass1") as DomainResult.Failure).error
             )
+            val expectedUnifiedError = if (deniedState is AdminCloudVerificationResult.AccountDisabled) {
+                AuthError.ACCOUNT_INACTIVE
+            } else {
+                AuthError.UNAUTHORIZED_ADMIN_ACCESS
+            }
             assertEquals(
-                AuthError.UNAUTHORIZED_ADMIN_ACCESS,
+                expectedUnifiedError,
                 (ownerRepo.loginUnified("ADM-001", "AdminPass1") as DomainResult.Failure).error
             )
             assertEquals(
@@ -188,7 +194,7 @@ class Phase8AdminFirebaseAuthMigrationTest {
     }
 
     @Test
-    fun adminLoginScreen_rendersGoogleSignInButton() {
+    fun adminLoginScreen_showsUserIdPasswordAndNoGoogleSignInButton() {
         val vm = AdminViewModel(adminRepo, helplineRepo)
         composeRule.setContent {
             ProvideAppLocale(language = AppLanguage.ENGLISH) {
@@ -196,13 +202,13 @@ class Phase8AdminFirebaseAuthMigrationTest {
                     AdminLoginScreen(
                         viewModel = vm,
                         onNavigateBack = {},
-                        onAdminAuthenticated = {},
-                        onSignInWithGoogle = {}
+                        onAdminAuthenticated = {}
                     )
                 }
             }
         }
-        composeRule.onNodeWithTag("admin_google_signin_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_login_screen").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("admin_google_signin_button").fetchSemanticsNodes().isEmpty())
     }
 
     private fun sampleOwner(mobile: String) = OwnerRegistrationRequest(
