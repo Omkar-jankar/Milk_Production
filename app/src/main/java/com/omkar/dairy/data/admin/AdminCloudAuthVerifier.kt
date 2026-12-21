@@ -331,7 +331,12 @@ class FirebaseAdminCloudAuthVerifier(
 
     override suspend fun signInWithGoogle(activity: Activity): Result<AdminCloudIdentity> {
         return try {
-            val webClientId = activity.getString(R.string.default_web_client_id)
+            val webClientIdResId = activity.resources.getIdentifier(
+                "default_web_client_id",
+                "string",
+                activity.packageName
+            )
+            val webClientId = if (webClientIdResId != 0) activity.getString(webClientIdResId) else ""
             if (webClientId.isBlank()) {
                 return Result.failure(IllegalStateException("Missing default_web_client_id"))
             }
