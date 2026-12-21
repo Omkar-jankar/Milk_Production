@@ -96,8 +96,9 @@ class Phase12CustomerAuthRobolectricTest {
         sessionPreferences = SessionPreferences(context, KeystoreCryptoManager())
         val rateProvider = RoomRateProvider(database)
         val receiptRepository = ReceiptRepositoryImpl(context, database)
-        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context)
-        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences)
+        val testAdminVerifier = TestAdminCloudAuthVerifier()
+        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context, testAdminVerifier)
+        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences, testAdminVerifier)
         customerRepository = CustomerRepositoryImpl(database, context, sessionPreferences)
         customerAuthRepository = CustomerAuthRepositoryImpl(database, sessionPreferences, receiptRepository, context)
         rateRepository = RateRepositoryImpl(database, rateProvider, context)
@@ -163,7 +164,7 @@ class Phase12CustomerAuthRobolectricTest {
 
     @Test
     fun `owner registers customers with tenant binding validation hashed password and audit log`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         val owner1 = (adminRepository.registerOwner(
             sampleOwnerRequest("Owner One", "9811111111", "Omkar Dairy One")
         ) as DomainResult.Success).data
@@ -229,7 +230,7 @@ class Phase12CustomerAuthRobolectricTest {
 
     @Test
     fun `global cross role mobile uniqueness blocks collisions across admin owner customers and races`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         adminRepository.registerOwner(sampleOwnerRequest("Owner One", "9811111111", "Dairy One"))
         adminRepository.registerOwner(sampleOwnerRequest("Owner Two", "9822222222", "Dairy Two"))
         adminRepository.logoutAdmin()
@@ -306,7 +307,7 @@ class Phase12CustomerAuthRobolectricTest {
 
     @Test
     fun `customer login enforces active state lockout session invalidation and owner controls`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         val o1 = (adminRepository.registerOwner(sampleOwnerRequest("Owner One", "9811111111", "Dairy One")) as DomainResult.Success).data
         val o2 = (adminRepository.registerOwner(sampleOwnerRequest("Owner Two", "9822222222", "Dairy Two")) as DomainResult.Success).data
         adminRepository.logoutAdmin()
@@ -402,7 +403,7 @@ class Phase12CustomerAuthRobolectricTest {
 
     @Test
     fun `customer otp forgot password enforces hashing expiry retry limit resend limit and single use`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         adminRepository.registerOwner(sampleOwnerRequest("Owner One", "9811111111", "Dairy One"))
         adminRepository.logoutAdmin()
 
@@ -499,7 +500,7 @@ class Phase12CustomerAuthRobolectricTest {
 
     @Test
     fun `legacy existing customer enables login without duplication and preserves milk ledger payments advances`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         val o1 = (adminRepository.registerOwner(sampleOwnerRequest("Owner One", "9811111111", "Heritage Dairy")) as DomainResult.Success).data
         adminRepository.logoutAdmin()
 
@@ -622,7 +623,7 @@ class Phase12CustomerAuthRobolectricTest {
 
     @Test
     fun `customer type filtering and three role RBAC strictly isolate multi dairy and customer data`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         val o1 = (adminRepository.registerOwner(sampleOwnerRequest("Owner One", "9811111111", "Dairy One")) as DomainResult.Success).data
         val o2 = (adminRepository.registerOwner(sampleOwnerRequest("Owner Two", "9822222222", "Dairy Two")) as DomainResult.Success).data
         adminRepository.logoutAdmin()
@@ -845,7 +846,7 @@ class Phase12CustomerAuthRobolectricTest {
 
     @Test
     fun `v12 backup and restore preserves customer auth mappings global registry and audit logs`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         adminRepository.registerOwner(sampleOwnerRequest("Owner One", "9811111111", "Dairy One"))
         adminRepository.logoutAdmin()
 

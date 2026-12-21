@@ -17,6 +17,7 @@ interface AdminRepository {
     fun observeAdminAccount(): Flow<AdminAccount?>
     suspend fun isActiveAdminSession(): Boolean
 
+    @Deprecated("Client-side Global Admin provisioning is permanently disabled. Provision exclusively via trusted server-side Admin SDK.")
     suspend fun initializeGlobalAdmin(
         adminName: String,
         mobileNumber: String,
@@ -28,6 +29,13 @@ interface AdminRepository {
         identifier: String,
         password: String
     ): DomainResult<AdminAccount>
+
+    /**
+     * Authenticates the Global Admin strictly from a verified Firebase Auth ID token
+     * carrying server-issued custom claims (`admin == true && role == "ADMIN"`) and an
+     * active `/admins/{uid}` Firestore profile document.
+     */
+    suspend fun loginAdminWithVerifiedFirebase(): DomainResult<AdminAccount>
 
     suspend fun logoutAdmin(lockedByInactivity: Boolean = false)
 

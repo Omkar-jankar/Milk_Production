@@ -1461,11 +1461,12 @@
     <string name="p11_admin_login_subtitle">डेअरी मालक नोंदणी, सदस्यत्व व खाते व्यवस्थापनासाठी सुरक्षित अ‍ॅडमिन प्रवेश</string>
     <string name="p11_admin_id_or_mobile_label">अ‍ॅडमिन आयडी (ADM-001) किंवा मोबाईल क्रमांक</string>
     <string name="p11_admin_login_btn">अ‍ॅडमिन लॉगिन करा</string>
-    <string name="p11_admin_not_initialized_banner">ग्लोबल अ‍ॅडमिन खाते अद्याप सेट केलेले नाही. प्रथम संरक्षित एकदाच होणारे अ‍ॅडमिन सेटअप पूर्ण करा.</string>
-    <string name="p11_admin_init_link">एकदाच होणारे अ‍ॅडमिन सेटअप सुरू करा</string>
-    <string name="p11_admin_setup_title">ग्लोबल अ‍ॅडमिन प्राथमिक सेटअप</string>
-    <string name="p11_admin_setup_subtitle">संपूर्ण अॅपमध्ये फक्त एकच ग्लोबल अ‍ॅडमिन खाते तयार केले जाईल. पासवर्ड सुरक्षित PBKDF2 हॅशने जतन होतो.</string>
-    <string name="p11_admin_setup_security_note">सुरक्षा सूचना: सार्वजनिक अ‍ॅडमिन नोंदणी पूर्णपणे बंद राहील. हे सेटअप फक्त एकदाच करता येते.</string>
+    <string name="p11_admin_not_initialized_banner">ग्लोबल अ‍ॅडमिन खाते अद्याप सर्व्हरवर तयार केलेले नाही. सार्वजनिक अ‍ॅडमिन नोंदणी कायमची बंद आहे.</string>
+    <string name="p11_admin_server_provision_only_msg">ग्लोबल अ‍ॅडमिन तयार करणे केवळ अधिकृत सर्व्हर-साइड प्रक्रियेसाठी मर्यादित आहे. सार्वजनिक अ‍ॅडमिन नोंदणी कायमची बंद आहे.</string>
+    <string name="p11_admin_init_link">एकदाच होणारे अ‍ॅडमिन सेटअप बंद आहे</string>
+    <string name="p11_admin_setup_title">ग्लोबल अ‍ॅडमिन नोंदणी बंद आहे</string>
+    <string name="p11_admin_setup_subtitle">या अॅपमधून ग्लोबल अ‍ॅडमिन खाते तयार करता येत नाही.</string>
+    <string name="p11_admin_setup_security_note">सुरक्षा धोरण: सार्वजनिक अ‍ॅडमिन नोंदणी कायमची बंद आहे. ग्लोबल अ‍ॅडमिन केवळ अधिकृत सर्व्हर-साइड प्रक्रियेतून तयार केला जातो.</string>
     <string name="p11_admin_name_label">अ‍ॅडमिनचे पूर्ण नाव</string>
     <string name="p11_admin_mobile_label">अ‍ॅडमिन मोबाईल क्रमांक (१० अंक)</string>
     <string name="p11_admin_setup_submit">ग्लोबल अ‍ॅडमिन तयार करा व प्रवेश घ्या</string>
@@ -2214,4 +2215,7 @@
     <string name="action_configure_rate_chart">दरपत्रक सेट करा</string>
     <string name="action_recalculate_rate">दर तपासा</string>
     <string name="salary_slip_rate_missing_error">दरपत्रक उपलब्ध नाही. कृपया वैध फॅट/SNF किंवा दरपत्रक निवडा.</string>
+    <string name="p11_admin_google_signin_btn">Google खात्याने अ‍ॅडमिन लॉगिन करा</string>
+    <string name="p11_admin_google_signin_subtitle">फक्त सर्व्हरने प्रमाणित केलेल्या ग्लोबल अ‍ॅडमिन Google खात्यासाठी प्रवेश</string>
+    <string name="p11_admin_cloud_claim_required_err">या खात्याकडे प्रमाणित ग्लोबल अ‍ॅडमिन परवानगी नाही.</string>
 </resources>

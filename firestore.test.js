@@ -663,13 +663,15 @@ test("Global Admin-only /app_config/helpline access control & validation", async
       uid: ADMIN_UID,
       role: "ADMIN",
       adminCode: "ADM-001",
+      status: "ACTIVE",
+      active: true,
     });
   });
 
   const anonDb = testEnv.unauthenticatedContext().firestore();
   const ownerDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const customerDb = testEnv.authenticatedContext(CUST_UID).firestore();
-  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { admin: true, role: "ADMIN" }).firestore();
 
   const validPayload = (uid = ADMIN_UID, num = "9876543210") => ({
     helplineNumber: num,
@@ -719,6 +721,138 @@ test("Global Admin-only /app_config/helpline access control & validation", async
   // 7. Verified Global Admin can delete helpline
   await assertSucceeds(adminDb.doc("app_config/helpline").delete());
 });
+
+test("Server-only /admins/{uid} and /app_config/admin_provisioning forbid all client writes and role escalation", async () => {
+  const ADMIN_UID = "global_admin_01";
+  const OWNER_UID = "owner_01";
+  const CUST_UID = "customer_01";
+  const now = new Date(Date.now() - 2000);
+
+  // Seed trusted server-side admin doc and provisioning marker (Admin SDK context)
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`admins/${ADMIN_UID}`).set({
+      uid: ADMIN_UID,
+      role: "ADMIN",
+      adminCode: "ADM-001",
+    });
+    await ctx.firestore().doc("app_config/admin_provisioning").set({
+      provisioned: true,
+      updatedAt: now,
+    });
+  });
+
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore();
+  const customerDb = testEnv.authenticatedContext(CUST_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+
+  // 1. Direct unauthorized /admins/{uid} creation is strictly denied for all clients
+  await assertFails(anonDb.doc("admins/anon_uid").set({ uid: "anon_uid", role: "ADMIN" }));
+  await assertFails(ownerDb.doc(`admins/${OWNER_UID}`).set({ uid: OWNER_UID, role: "ADMIN" }));
+  await assertFails(customerDb.doc(`admins/${CUST_UID}`).set({ uid: CUST_UID, role: "ADMIN" }));
+  await assertFails(adminDb.doc("admins/second_admin").set({ uid: "second_admin", role: "ADMIN" }));
+
+  // 2. Direct unauthorized /admins/{uid} role modification, replacement, and deletion are denied
+  await assertFails(ownerDb.doc(`admins/${ADMIN_UID}`).update({ role: "OWNER", uid: OWNER_UID }));
+  await assertFails(customerDb.doc(`admins/${ADMIN_UID}`).update({ role: "CUSTOMER" }));
+  await assertFails(adminDb.doc(`admins/${ADMIN_UID}`).update({ role: "SUPER_ADMIN" }));
+  await assertFails(adminDb.doc(`admins/${ADMIN_UID}`).delete());
+  await assertFails(ownerDb.doc(`admins/${ADMIN_UID}`).delete());
+
+  // 3. Listing /admins is denied to prevent enumeration
+  await assertFails(anonDb.collection("admins").get());
+  await assertFails(ownerDb.collection("admins").get());
+  await assertFails(customerDb.collection("admins").get());
+  await assertFails(adminDb.collection("admins").get());
+
+  // 4. Only the provisioned Admin can read their own /admins/{uid} document
+  await assertSucceeds(adminDb.doc(`admins/${ADMIN_UID}`).get());
+  await assertFails(ownerDb.doc(`admins/${ADMIN_UID}`).get());
+  await assertFails(customerDb.doc(`admins/${ADMIN_UID}`).get());
+
+  // 5. /app_config/admin_provisioning is read-only for signed-in users, never writable/deletable by clients
+  await assertFails(anonDb.doc("app_config/admin_provisioning").get());
+  await assertSucceeds(ownerDb.doc("app_config/admin_provisioning").get());
+  await assertSucceeds(customerDb.doc("app_config/admin_provisioning").get());
+  await assertSucceeds(adminDb.doc("app_config/admin_provisioning").get());
+
+  await assertFails(anonDb.doc("app_config/admin_provisioning").set({ provisioned: false, updatedAt: now }));
+  await assertFails(ownerDb.doc("app_config/admin_provisioning").set({ provisioned: false, updatedAt: now }));
+  await assertFails(customerDb.doc("app_config/admin_provisioning").update({ provisioned: false, updatedAt: now }));
+  await assertFails(adminDb.doc("app_config/admin_provisioning").update({ provisioned: false, updatedAt: now }));
+  await assertFails(adminDb.doc("app_config/admin_provisioning").delete());
+  await assertFails(ownerDb.doc("app_config/admin_provisioning").delete());
+});
+
+test("Phase 8 enforces dual verification (custom claim + active /admins doc) and locks /server_locks", async () => {
+  const ADMIN_UID = "global_admin_active";
+  const DISABLED_ADMIN_UID = "global_admin_disabled";
+  const CLAIM_ONLY_UID = "claim_only_uid";
+  const DOC_ONLY_UID = "doc_only_uid";
+  const OWNER_UID = "owner_01";
+  const now = new Date(Date.now() - 2000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`admins/${ADMIN_UID}`).set({
+      uid: ADMIN_UID,
+      role: "ADMIN",
+      adminCode: "ADM-001",
+      status: "ACTIVE",
+      active: true,
+    });
+    await ctx.firestore().doc(`admins/${DISABLED_ADMIN_UID}`).set({
+      uid: DISABLED_ADMIN_UID,
+      role: "ADMIN",
+      adminCode: "ADM-001",
+      status: "DISABLED",
+      active: false,
+    });
+    await ctx.firestore().doc(`admins/${DOC_ONLY_UID}`).set({
+      uid: DOC_ONLY_UID,
+      role: "ADMIN",
+      adminCode: "ADM-001",
+      status: "ACTIVE",
+      active: true,
+    });
+    await ctx.firestore().doc("server_locks/global_admin").set({
+      lockId: "GLOBAL_ADMIN_SINGLETON",
+      status: "ACTIVE",
+      adminUid: ADMIN_UID,
+    });
+  });
+
+  const payload = (uid) => ({
+    helplineNumber: "9876543210",
+    updatedByUid: uid,
+    updatedByAdminCode: "ADM-001",
+    updatedAt: now,
+  });
+
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore();
+  const claimOnlyDb = testEnv.authenticatedContext(CLAIM_ONLY_UID, { admin: true, role: "ADMIN" }).firestore();
+  const docOnlyDb = testEnv.authenticatedContext(DOC_ONLY_UID).firestore();
+  const disabledAdminDb = testEnv.authenticatedContext(DISABLED_ADMIN_UID, { admin: true, role: "ADMIN" }).firestore();
+  const verifiedAdminDb = testEnv.authenticatedContext(ADMIN_UID, { admin: true, role: "ADMIN" }).firestore();
+
+  // Claim without /admins doc -> denied
+  await assertFails(claimOnlyDb.doc("app_config/helpline").set(payload(CLAIM_ONLY_UID)));
+  // /admins doc without custom claim -> denied
+  await assertFails(docOnlyDb.doc("app_config/helpline").set(payload(DOC_ONLY_UID)));
+  // Disabled admin doc even with custom claim -> denied
+  await assertFails(disabledAdminDb.doc("app_config/helpline").set(payload(DISABLED_ADMIN_UID)));
+  // Verified admin with BOTH claim and active doc -> allowed
+  await assertSucceeds(verifiedAdminDb.doc("app_config/helpline").set(payload(ADMIN_UID)));
+
+  // /server_locks is strictly denied for ALL clients (including verified Global Admin)
+  await assertFails(anonDb.doc("server_locks/global_admin").get());
+  await assertFails(ownerDb.doc("server_locks/global_admin").get());
+  await assertFails(verifiedAdminDb.doc("server_locks/global_admin").get());
+  await assertFails(verifiedAdminDb.collection("server_locks").get());
+  await assertFails(verifiedAdminDb.doc("server_locks/global_admin").delete());
+  await assertFails(verifiedAdminDb.doc("server_locks/other").set({ status: "ACTIVE" }));
+});
+
 
 
 

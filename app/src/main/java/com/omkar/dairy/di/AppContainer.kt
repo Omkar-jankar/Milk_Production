@@ -82,21 +82,35 @@ class AppContainer(context: Context) {
         HelplinePreferences(appContext)
     }
 
+    val adminCloudAuthVerifier: com.omkar.dairy.data.admin.AdminCloudAuthVerifier by lazy {
+        com.omkar.dairy.data.admin.FirebaseAdminCloudAuthVerifier(appContext)
+    }
+
     val helplineConfigRepository: HelplineConfigRepository by lazy {
         HelplineConfigRepositoryImpl(
             database = database,
             sessionPreferences = sessionPreferences,
             helplinePreferences = helplinePreferences,
-            context = appContext
+            context = appContext,
+            adminCloudAuthVerifier = adminCloudAuthVerifier
         )
     }
 
     val adminRepository: AdminRepository by lazy {
-        AdminRepositoryImpl(database, sessionPreferences, appContext)
+        AdminRepositoryImpl(
+            database = database,
+            sessionPreferences = sessionPreferences,
+            context = appContext,
+            adminCloudAuthVerifier = adminCloudAuthVerifier
+        )
     }
 
     val ownerRepository: OwnerRepository by lazy {
-        OwnerRepositoryImpl(database, sessionPreferences)
+        OwnerRepositoryImpl(
+            database = database,
+            sessionPreferences = sessionPreferences,
+            adminCloudAuthVerifier = adminCloudAuthVerifier
+        )
     }
 
     val dairyProfileRepository: DairyProfileRepository by lazy {

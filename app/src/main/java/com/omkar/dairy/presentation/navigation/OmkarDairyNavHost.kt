@@ -27,7 +27,6 @@ import com.omkar.dairy.presentation.admin.AdminDashboardScreen
 import com.omkar.dairy.presentation.admin.AdminLoginScreen
 import com.omkar.dairy.presentation.admin.AdminOwnerDetailScreen
 import com.omkar.dairy.presentation.admin.AdminOwnerRegistrationScreen
-import com.omkar.dairy.presentation.admin.AdminSetupScreen
 import com.omkar.dairy.presentation.admin.AdminViewModel
 import com.omkar.dairy.presentation.audit.AuditHistoryScreen
 import com.omkar.dairy.presentation.audit.AuditViewModel
@@ -144,7 +143,6 @@ object OmkarRoutes {
 
     // Phase 11: Global Admin Portal Routes
     const val ADMIN_LOGIN = "admin/login"
-    const val ADMIN_SETUP = "admin/setup"
     const val ADMIN_DASHBOARD = "admin/dashboard"
     const val ADMIN_OWNER_REGISTER = "admin/owner/register"
     const val ADMIN_OWNER_EDIT = "admin/owner/edit/{ownerId}"
@@ -728,9 +726,6 @@ fun OmkarDairyNavHost(
                 },
                 onForgotPassword = {
                     navController.navigate(OmkarRoutes.FORGOT_PASSWORD)
-                },
-                onOpenAdminSetup = {
-                    navController.navigate(OmkarRoutes.ADMIN_SETUP)
                 }
             )
         }
@@ -833,25 +828,13 @@ fun OmkarDairyNavHost(
                         }
                     }
                 },
-                onOpenAdminSetup = {
-                    navController.navigate(OmkarRoutes.ADMIN_SETUP)
-                },
                 onAdminAuthenticated = {
                     navController.navigate(OmkarRoutes.ADMIN_DASHBOARD) {
                         popUpTo(OmkarRoutes.ADMIN_LOGIN) { inclusive = true }
                     }
-                }
-            )
-        }
-
-        composable(OmkarRoutes.ADMIN_SETUP) {
-            AdminSetupScreen(
-                viewModel = adminViewModel,
-                onNavigateBack = { navController.popBackStack() },
-                onSetupComplete = {
-                    navController.navigate(OmkarRoutes.ADMIN_DASHBOARD) {
-                        popUpTo(OmkarRoutes.ADMIN_LOGIN) { inclusive = true }
-                    }
+                },
+                onSignInWithGoogle = { activity ->
+                    adminViewModel.signInAdminWithGoogle(activity, container.adminCloudAuthVerifier)
                 }
             )
         }

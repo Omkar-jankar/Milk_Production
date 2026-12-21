@@ -29,8 +29,12 @@ service cloud.firestore {
 
     function isGlobalAdmin() {
       return isSignedIn() &&
+             request.auth.token.admin == true &&
+             request.auth.token.role == 'ADMIN' &&
              exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-             get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'ADMIN';
+             get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'ADMIN' &&
+             get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'ACTIVE' &&
+             get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
     }
 
     function isValidHelplineConfigDoc(data) {
@@ -496,17 +500,25 @@ service cloud.firestore {
                        existing().ownerUid == request.auth.uid;
     }
 
-    // Phase 15: Admin identity docs are strictly read-self-only; client self-promotion is forbidden.
-    // Provision /admins/{adminUid} exclusively via trusted Firebase Admin SDK / Console.
+    // Phase 15 / Phase 8: Admin identity docs are strictly read-self-only; client self-promotion is forbidden.
+    // Provision /admins/{adminUid} exclusively via trusted Firebase Admin SDK / Cloud Function.
     match /admins/{adminUid} {
       allow get: if isOwner(adminUid) && isValidId(adminUid);
       allow list: if false;
       allow create, update, delete: if false;
     }
 
-    // Global app helpline configuration: authenticated users can read, only verified Global Admin may write/delete.
+    // Phase 8: Server-only atomic singleton lock documents (never readable or writable by any client).
+    match /server_locks/{lockId} {
+      allow read, write: if false;
+    }
+
+    // Global app configuration:
+    // - /app_config/helpline: signed-in users can read, only verified Global Admin may write/delete.
+    // - /app_config/admin_provisioning: non-PII server-side provisioning marker; read-only for signed-in users,
+    //   written/deleted exclusively via trusted Firebase Admin SDK / Console (never by any client).
     match /app_config/{configDoc} {
-      allow get: if isSignedIn() && configDoc == 'helpline';
+      allow get: if isSignedIn() && configDoc in ['helpline', 'admin_provisioning'];
       allow list: if false;
 
       allow create, update: if isGlobalAdmin() &&

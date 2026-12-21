@@ -142,8 +142,9 @@ class Phase17CloudSlipsContrastAndRateAlertTest {
             database = database,
             cloudSlipService = cloudSlipService
         )
-        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context)
-        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences)
+        val testAdminVerifier = TestAdminCloudAuthVerifier()
+        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context, testAdminVerifier)
+        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences, testAdminVerifier)
         dairyProfileRepository = DairyProfileRepositoryImpl(context, database, sessionPreferences)
         customerRepository = CustomerRepositoryImpl(database, context, sessionPreferences)
         customerAuthRepository = CustomerAuthRepositoryImpl(
@@ -249,7 +250,7 @@ class Phase17CloudSlipsContrastAndRateAlertTest {
     )
 
     private suspend fun setupOwnerAndRateCharts(seedBuffalo: Boolean = true) {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         adminRepository.registerOwner(sampleOwnerRequest())
         adminRepository.logoutAdmin()
         ownerRepository.loginUnified("OWN-00001", "OwnerPass1")
@@ -654,7 +655,7 @@ class Phase17CloudSlipsContrastAndRateAlertTest {
         val customerCode: String
         runBlocking {
             // Setup Owner WITHOUT creating any Rate Charts
-            adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+            TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
             adminRepository.registerOwner(sampleOwnerRequest())
             adminRepository.logoutAdmin()
             ownerRepository.loginUnified("OWN-00001", "OwnerPass1")
@@ -720,7 +721,7 @@ class Phase17CloudSlipsContrastAndRateAlertTest {
     @Test
     fun `owner login field accepts crisp visible User ID input in light mode`() {
         runBlocking {
-            adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+            TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
             adminRepository.logoutAdmin()
         }
         val authVm = createAuthVm()
@@ -734,8 +735,7 @@ class Phase17CloudSlipsContrastAndRateAlertTest {
                         onLoginToDairySetup = {},
                         onLoginToAdminDashboard = {},
                         onLoginToCustomerDashboard = {},
-                        onForgotPassword = {},
-                        onOpenAdminSetup = {}
+                        onForgotPassword = {}
                     )
                 }
             }

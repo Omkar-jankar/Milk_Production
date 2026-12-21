@@ -123,8 +123,9 @@ class CustomerDashboardRedesignRobolectricTest {
         sessionPreferences = SessionPreferences(context, KeystoreCryptoManager())
         val rateProvider = RoomRateProvider(database)
         receiptRepository = ReceiptRepositoryImpl(context, database)
-        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context)
-        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences)
+        val testAdminVerifier = TestAdminCloudAuthVerifier()
+        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context, testAdminVerifier)
+        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences, testAdminVerifier)
         customerAuthRepository = CustomerAuthRepositoryImpl(database, sessionPreferences, receiptRepository, context)
         collectionRepository = MilkCollectionRepositoryImpl(database, rateProvider, context)
     }
@@ -208,7 +209,7 @@ class CustomerDashboardRedesignRobolectricTest {
     @Test
     fun `six menu cards render in english and navigate cleanly with back support`() {
         runBlocking {
-            adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+            TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
             adminRepository.registerOwner(sampleOwnerRequest("Owner One", "9811111111", "Arvind Dairy"))
             adminRepository.logoutAdmin()
 
@@ -337,7 +338,7 @@ class CustomerDashboardRedesignRobolectricTest {
     @Test
     fun `today dashboard displays accurate cow buffalo totals filters by date and resets to today`() {
         runBlocking {
-            adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+            TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
             adminRepository.registerOwner(sampleOwnerRequest("Owner One", "9811111111", "Omkar Dairy"))
             adminRepository.logoutAdmin()
 
@@ -445,7 +446,7 @@ class CustomerDashboardRedesignRobolectricTest {
     @Test
     fun `empty today dashboard shows exact bilingual messages without misleading totals`() {
         runBlocking {
-            adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+            TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
             adminRepository.registerOwner(sampleOwnerRequest("Owner One", "9811111111", "Omkar Dairy"))
             adminRepository.logoutAdmin()
 
@@ -496,7 +497,7 @@ class CustomerDashboardRedesignRobolectricTest {
 
     @Test
     fun `excludes deleted reversed recycle bin duplicates enforces tenant isolation and preserves selected date on refresh`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         adminRepository.registerOwner(sampleOwnerRequest("Owner One", "9811111111", "Dairy One"))
         adminRepository.registerOwner(sampleOwnerRequest("Owner Two", "9822222222", "Dairy Two"))
         adminRepository.logoutAdmin()

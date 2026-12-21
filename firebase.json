@@ -8,6 +8,13 @@
   "storage": {
     "rules": "storage.rules"
   },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "runtime": "nodejs22"
+    }
+  ],
   "emulators": {
     "firestore": {
       "host": "127.0.0.1",

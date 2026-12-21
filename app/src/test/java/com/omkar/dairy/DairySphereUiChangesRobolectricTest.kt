@@ -117,8 +117,9 @@ class DairySphereUiChangesRobolectricTest {
         sessionPreferences = SessionPreferences(context, KeystoreCryptoManager())
         val rateProvider = RoomRateProvider(database)
         receiptRepository = ReceiptRepositoryImpl(context, database)
-        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context)
-        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences)
+        val testAdminVerifier = TestAdminCloudAuthVerifier()
+        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context, testAdminVerifier)
+        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences, testAdminVerifier)
         dairyProfileRepository = DairyProfileRepositoryImpl(context, database, sessionPreferences)
         customerRepository = CustomerRepositoryImpl(database, context, sessionPreferences)
         customerAuthRepository = CustomerAuthRepositoryImpl(database, sessionPreferences, receiptRepository, context)
@@ -204,7 +205,7 @@ class DairySphereUiChangesRobolectricTest {
     @Test
     fun `unified login shows DairySphere Management removes Omkar Dairy and sample User ID helper text in light and dark mode`() {
         runBlocking {
-            adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+            TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
             adminRepository.logoutAdmin()
         }
 
@@ -219,8 +220,7 @@ class DairySphereUiChangesRobolectricTest {
                         onLoginToDairySetup = {},
                         onLoginToAdminDashboard = {},
                         onLoginToCustomerDashboard = {},
-                        onForgotPassword = {},
-                        onOpenAdminSetup = {}
+                        onForgotPassword = {}
                     )
                 }
             }
@@ -252,7 +252,7 @@ class DairySphereUiChangesRobolectricTest {
         val ownerCode: String
         val customerCode: String
         runBlocking {
-            adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+            TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
             val ownerRes = adminRepository.registerOwner(sampleOwnerRequest()) as DomainResult.Success
             ownerCode = ownerRes.data.owner.ownerCode
             adminRepository.logoutAdmin()
@@ -338,7 +338,7 @@ class DairySphereUiChangesRobolectricTest {
         val customerCode: String
         val customerId: Long
         runBlocking {
-            adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+            TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
             adminRepository.registerOwner(sampleOwnerRequest())
             adminRepository.logoutAdmin()
             ownerRepository.loginUnified("OWN-00001", "OwnerPass1")
@@ -511,7 +511,7 @@ class DairySphereUiChangesRobolectricTest {
 
     @Test
     fun `confirmVariationAndSave guards rapid calls cleanly without duplicate inserts`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         adminRepository.registerOwner(sampleOwnerRequest())
         adminRepository.logoutAdmin()
         ownerRepository.loginUnified("OWN-00001", "OwnerPass1")

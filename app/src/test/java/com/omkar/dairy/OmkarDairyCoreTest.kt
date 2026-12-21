@@ -55,8 +55,9 @@ class OmkarDairyCoreTest {
             .allowMainThreadQueries()
             .build()
         sessionPreferences = SessionPreferences(context, KeystoreCryptoManager())
-        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context)
-        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences)
+        val testAdminVerifier = TestAdminCloudAuthVerifier()
+        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context, testAdminVerifier)
+        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences, testAdminVerifier)
         profileRepository = DairyProfileRepositoryImpl(context, database, sessionPreferences)
         settingsRepository = SettingsRepositoryImpl(database)
         dashboardRepository = DashboardRepositoryImpl(database)
@@ -73,8 +74,10 @@ class OmkarDairyCoreTest {
         email: String? = "omkar@example.com",
         password: String = "DairyPassword1"
     ) {
-        if (!adminRepository.isAdminInitialized()) {
-            adminRepository.initializeGlobalAdmin(
+        if (database.adminAccountDao().getAdminCount() == 0) {
+            TestAdminSeeder.seedAndLoginGlobalAdmin(
+                database = database,
+                sessionPreferences = sessionPreferences,
                 adminName = "System Admin",
                 mobileNumber = "9000000001",
                 email = "admin@omkardairy.local",

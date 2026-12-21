@@ -89,10 +89,11 @@ class AdminHelplineManagementTest {
             sessionPrefs.clearSession()
             helplinePrefs.clearHelpline()
         }
-        adminRepo = AdminRepositoryImpl(db, sessionPrefs, context)
-        ownerRepo = OwnerRepositoryImpl(db, sessionPrefs)
+        val testAdminVerifier = TestAdminCloudAuthVerifier()
+        adminRepo = AdminRepositoryImpl(db, sessionPrefs, context, testAdminVerifier)
+        ownerRepo = OwnerRepositoryImpl(db, sessionPrefs, testAdminVerifier)
         customerAuthRepo = CustomerAuthRepositoryImpl(db, sessionPrefs, context = context)
-        helplineRepo = HelplineConfigRepositoryImpl(db, sessionPrefs, helplinePrefs, context)
+        helplineRepo = HelplineConfigRepositoryImpl(db, sessionPrefs, helplinePrefs, context, testAdminVerifier)
     }
 
     @After
@@ -109,7 +110,7 @@ class AdminHelplineManagementTest {
         val adminMobile = "9000000001"
         val ownerMobile = "9000000002"
         val custMobile = "9000000003"
-        val adminRes = adminRepo.initializeGlobalAdmin("Test Admin", adminMobile, null, "AdminPass1")
+        val adminRes = TestAdminSeeder.seedAndLoginGlobalAdmin(db, sessionPrefs, "Test Admin", adminMobile, null, "AdminPass1")
         assertTrue(adminRes is DomainResult.Success<*>)
         val regOwner = adminRepo.registerOwner(
             OwnerRegistrationRequest(

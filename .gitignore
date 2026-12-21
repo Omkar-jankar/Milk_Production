@@ -19,3 +19,7 @@ debug.keystore
 *.jks
 *.keystore
 *-debug.log
+functions/node_modules/
+service-account*.json
+*-credentials.json
+

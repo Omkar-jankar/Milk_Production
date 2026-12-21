@@ -65,6 +65,7 @@ class Phase11AdminAuthRobolectricTest {
     private lateinit var context: Context
     private lateinit var database: OmkarDairyDatabase
     private lateinit var sessionPreferences: SessionPreferences
+    private lateinit var testAdminVerifier: TestAdminCloudAuthVerifier
     private lateinit var adminRepository: AdminRepositoryImpl
     private lateinit var ownerRepository: OwnerRepositoryImpl
     private lateinit var dairyProfileRepository: DairyProfileRepositoryImpl
@@ -79,8 +80,9 @@ class Phase11AdminAuthRobolectricTest {
             .allowMainThreadQueries()
             .build()
         sessionPreferences = SessionPreferences(context, KeystoreCryptoManager())
-        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context)
-        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences)
+        testAdminVerifier = TestAdminCloudAuthVerifier(initialProvisioned = false)
+        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context, testAdminVerifier)
+        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences, testAdminVerifier)
         dairyProfileRepository = DairyProfileRepositoryImpl(context, database, sessionPreferences)
         customerRepository = CustomerRepositoryImpl(database, context, sessionPreferences)
         ledgerRepository = CustomerLedgerRepositoryImpl(database)
@@ -123,13 +125,28 @@ class Phase11AdminAuthRobolectricTest {
     fun `global admin singleton enforces single account and lockout protection`() = runBlocking {
         assertFalse(adminRepository.isAdminInitialized())
 
-        val initRes = adminRepository.initializeGlobalAdmin(
+        // Public client-side Admin creation is permanently blocked
+        val blockedClientRes = adminRepository.initializeGlobalAdmin(
+            adminName = "Omkar Jankar",
+            mobileNumber = "8623010275",
+            email = "omkar@admin.in",
+            password = "AdminSecret1"
+        )
+        assertTrue(blockedClientRes is DomainResult.Failure)
+        assertEquals(AuthError.FORBIDDEN_SELF_REGISTRATION, (blockedClientRes as DomainResult.Failure).error)
+        assertFalse(adminRepository.isAdminInitialized())
+
+        // Simulate trusted server-side provisioning in isolated test database
+        val initRes = TestAdminSeeder.seedAndLoginGlobalAdmin(
+            database = database,
+            sessionPreferences = sessionPreferences,
             adminName = "Omkar Jankar",
             mobileNumber = "8623010275",
             email = "omkar@admin.in",
             password = "AdminSecret1"
         )
         assertTrue(initRes is DomainResult.Success)
+        testAdminVerifier.setProvisioned(true)
         assertTrue(adminRepository.isAdminInitialized())
         assertEquals("ADM-001", (initRes as DomainResult.Success).data.adminCode)
         assertEquals(AuthSessionDecision.AdminAuthenticated, ownerRepository.evaluateStartupRoute())
@@ -139,15 +156,26 @@ class Phase11AdminAuthRobolectricTest {
         assertNotEquals("AdminSecret1", storedAdmin.passwordHash)
         assertTrue(PasswordHasher.verifySecret("AdminSecret1", storedAdmin.passwordHash))
 
-        // Attempting to create a second Admin account must be rejected
-        val secondRes = adminRepository.initializeGlobalAdmin(
+        // Attempting to create a second Admin account via client API or seeder must be rejected
+        val secondClientRes = adminRepository.initializeGlobalAdmin(
             adminName = "Rogue Admin",
             mobileNumber = "9999999999",
             email = null,
             password = "AdminSecret2"
         )
-        assertTrue(secondRes is DomainResult.Failure)
-        assertEquals(AuthError.DUPLICATE_ADMIN, (secondRes as DomainResult.Failure).error)
+        assertTrue(secondClientRes is DomainResult.Failure)
+        assertEquals(AuthError.FORBIDDEN_SELF_REGISTRATION, (secondClientRes as DomainResult.Failure).error)
+
+        val secondSeedRes = TestAdminSeeder.seedAndLoginGlobalAdmin(
+            database = database,
+            sessionPreferences = sessionPreferences,
+            adminName = "Rogue Admin",
+            mobileNumber = "9999999999",
+            email = null,
+            password = "AdminSecret2"
+        )
+        assertTrue(secondSeedRes is DomainResult.Failure)
+        assertEquals(AuthError.DUPLICATE_ADMIN, (secondSeedRes as DomainResult.Failure).error)
 
         // Direct DB singletonGuard unique index also prevents second admin insertion
         var dbConstraintThrown = false
@@ -187,7 +215,7 @@ class Phase11AdminAuthRobolectricTest {
 
     @Test
     fun `unauthorized or owner session is strictly blocked from all admin operations`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         val ownerRec = (adminRepository.registerOwner(sampleOwnerRequest()) as DomainResult.Success).data
         adminRepository.logoutAdmin()
 
@@ -224,7 +252,7 @@ class Phase11AdminAuthRobolectricTest {
 
     @Test
     fun `admin registers multiple owners prevents duplicate mobile edits details and isolates owner data`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
 
         val owner1 = (adminRepository.registerOwner(
             sampleOwnerRequest(name = "Owner One", mobile = "9811111111", dairyName = "Dairy One")
@@ -308,7 +336,7 @@ class Phase11AdminAuthRobolectricTest {
 
     @Test
     fun `owner login rejects unregistered inactive suspended locked accounts and supports safe deletion`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         val inactiveOwner = (adminRepository.registerOwner(
             sampleOwnerRequest(name = "Inactive", mobile = "9833333333", status = AccountStatus.INACTIVE)
         ) as DomainResult.Success).data
@@ -377,7 +405,7 @@ class Phase11AdminAuthRobolectricTest {
 
     @Test
     fun `otp forgot password stores hashed otp enforces expiry and retry limits and resets password`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         adminRepository.registerOwner(sampleOwnerRequest(mobile = "9866666666", password = "OldPassword1"))
         adminRepository.logoutAdmin()
 
@@ -460,7 +488,7 @@ class Phase11AdminAuthRobolectricTest {
 
     @Test
     fun `v11 backup and restore preserves admin owners subscriptions and customers`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         val o1 = (adminRepository.registerOwner(sampleOwnerRequest(mobile = "9877777777")) as DomainResult.Success).data
         adminRepository.logoutAdmin()
 

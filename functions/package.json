@@ -1,0 +1,19 @@
+{
+  "name": "dairysphere-functions",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Trusted server-side Global Admin provisioning and claim verification Cloud Functions for DairySphere Management.",
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "provision:dry-run": "node scripts/provision-global-admin.js --dry-run",
+    "provision": "node scripts/provision-global-admin.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.2.0",
+    "firebase-functions": "^6.3.2"
+  }
+}

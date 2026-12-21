@@ -9,6 +9,9 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
+import com.omkar.dairy.data.admin.AdminCloudAuthVerifier
+import com.omkar.dairy.data.admin.AdminCloudVerificationResult
+import com.omkar.dairy.data.admin.FirebaseAdminCloudAuthVerifier
 import com.omkar.dairy.data.audit.AuditRecorder
 import com.omkar.dairy.data.entity.AdminAccountEntity
 import com.omkar.dairy.data.entity.AdminAuditLogEntity
@@ -46,7 +49,8 @@ class HelplineConfigRepositoryImpl(
     private val database: OmkarDairyDatabase,
     private val sessionPreferences: SessionPreferences,
     private val helplinePreferences: HelplinePreferences,
-    private val context: Context? = null
+    private val context: Context? = null,
+    private val adminCloudAuthVerifier: AdminCloudAuthVerifier = FirebaseAdminCloudAuthVerifier(context)
 ) : HelplineConfigRepository {
 
     companion object {
@@ -370,6 +374,10 @@ class HelplineConfigRepositoryImpl(
             ) {
                 return null
             }
+        }
+        val cloudCheck = adminCloudAuthVerifier.verifyCurrentAdmin(forceRefresh = false)
+        if (cloudCheck !is AdminCloudVerificationResult.Verified) {
+            return null
         }
         return admin
     }

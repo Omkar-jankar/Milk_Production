@@ -99,8 +99,9 @@ class DairySphereFourChangesVerificationTest {
             .build()
         sessionPreferences = SessionPreferences(context, KeystoreCryptoManager())
         runBlocking { sessionPreferences.clearSession() }
-        adminRepository = AdminRepositoryImpl(database, sessionPreferences)
-        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences)
+        val testAdminVerifier = TestAdminCloudAuthVerifier()
+        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context, testAdminVerifier)
+        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences, testAdminVerifier)
         dairyProfileRepository = DairyProfileRepositoryImpl(context, database, sessionPreferences)
         customerRepository = CustomerRepositoryImpl(database, context, sessionPreferences)
         customerAuthRepository = CustomerAuthRepositoryImpl(database, sessionPreferences)
@@ -203,7 +204,7 @@ class DairySphereFourChangesVerificationTest {
 
     @Test
     fun `change 3 - owner dashboard logout button confirms, revokes session, and preserves data`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminPass1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminPass1")
         val ownerCreated = (adminRepository.registerOwner(sampleOwnerRequest()) as DomainResult.Success).data
         adminRepository.logoutAdmin()
 
@@ -267,7 +268,7 @@ class DairySphereFourChangesVerificationTest {
 
     @Test
     fun `change 4 - reset password handles anti-enumeration, blocks admin on-device otp, fixes customer mapping lookup, and revokes sessions`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         val regOwner = (adminRepository.registerOwner(
             sampleOwnerRequest(mobile = "9833333333", password = "OldOwnerPass1")
         ) as DomainResult.Success).data

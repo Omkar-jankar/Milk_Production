@@ -216,55 +216,15 @@ class AdminViewModel(
     fun toggleSetupConfirmPasswordVisibility() = _setupState.update { it.copy(confirmPasswordVisible = !it.confirmPasswordVisible) }
 
     fun submitAdminSetup() {
-        val s = _setupState.value
-        if (s.isLoading) return
-
-        val nameErr = if (ValidationUseCases.validateOwnerName(s.adminName)) null else R.string.err_owner_name_required
-        val mobileErr = if (ValidationUseCases.validateMobileNumber(s.mobileNumber)) null else R.string.err_mobile_invalid
-        val emailErr = if (ValidationUseCases.validateOptionalEmail(s.email)) null else R.string.err_email_invalid
-        val passErr = if (ValidationUseCases.validatePasswordStrength(s.password)) null else R.string.err_password_weak
-        val confirmErr = if (s.password == s.confirmPassword && s.confirmPassword.isNotEmpty()) null else R.string.err_password_mismatch
-
-        if (nameErr != null || mobileErr != null || emailErr != null || passErr != null || confirmErr != null) {
-            _setupState.update {
-                it.copy(
-                    nameError = nameErr,
-                    mobileError = mobileErr,
-                    emailError = emailErr,
-                    passwordError = passErr,
-                    confirmPasswordError = confirmErr
-                )
-            }
-            return
-        }
-
-        viewModelScope.launch {
-            _setupState.update { it.copy(isLoading = true, formError = null) }
-            when (val res = adminRepository.initializeGlobalAdmin(
-                adminName = s.adminName,
-                mobileNumber = s.mobileNumber,
-                email = s.email,
-                password = s.password
-            )) {
-                is DomainResult.Success -> {
-                    _setupState.update {
-                        it.copy(
-                            isLoading = false,
-                            password = "",
-                            confirmPassword = "",
-                            setupSuccess = true
-                        )
-                    }
-                }
-                is DomainResult.Failure -> {
-                    val err = when (res.error) {
-                        AuthError.DUPLICATE_ADMIN -> R.string.p11_admin_already_initialized
-                        AuthError.INVALID_INPUT -> R.string.p11_err_invalid_input
-                        else -> R.string.err_generic_db
-                    }
-                    _setupState.update { it.copy(isLoading = false, formError = err) }
-                }
-            }
+        // Security policy: public/client-side Global Admin creation is permanently disabled.
+        _setupState.update {
+            it.copy(
+                password = "",
+                confirmPassword = "",
+                isLoading = false,
+                setupSuccess = false,
+                formError = R.string.p11_admin_server_provision_only_msg
+            )
         }
     }
 
@@ -312,9 +272,50 @@ class AdminViewModel(
                     val err = when (res.error) {
                         AuthError.ADMIN_NOT_INITIALIZED -> R.string.p11_admin_not_initialized_banner
                         AuthError.ACCOUNT_LOCKED -> R.string.p15_err_account_locked_15m
+                        AuthError.UNAUTHORIZED_ADMIN_ACCESS -> R.string.p11_admin_cloud_claim_required_err
                         else -> R.string.p15_err_login_generic
                     }
                     _loginState.update { it.copy(isLoading = false, formError = err) }
+                }
+            }
+        }
+    }
+
+    fun signInAdminWithGoogle(
+        activity: android.app.Activity,
+        verifier: com.omkar.dairy.data.admin.AdminCloudAuthVerifier
+    ) {
+        if (_loginState.value.isLoading) return
+        viewModelScope.launch {
+            _loginState.update { it.copy(isLoading = true, formError = null) }
+            val googleResult = verifier.signInWithGoogle(activity)
+            if (googleResult.isFailure) {
+                val err = googleResult.exceptionOrNull()
+                val msgRes = if (err is androidx.credentials.exceptions.GetCredentialCancellationException) {
+                    null
+                } else {
+                    R.string.p11_admin_cloud_claim_required_err
+                }
+                _loginState.update { it.copy(isLoading = false, formError = msgRes) }
+                return@launch
+            }
+            when (val res = adminRepository.loginAdminWithVerifiedFirebase()) {
+                is DomainResult.Success -> {
+                    _loginState.update {
+                        it.copy(
+                            isLoading = false,
+                            password = "",
+                            loginSuccess = true
+                        )
+                    }
+                }
+                is DomainResult.Failure -> {
+                    val errRes = when (res.error) {
+                        AuthError.ADMIN_NOT_INITIALIZED -> R.string.p11_admin_not_initialized_banner
+                        AuthError.UNAUTHORIZED_ADMIN_ACCESS -> R.string.p11_admin_cloud_claim_required_err
+                        else -> R.string.p15_err_login_generic
+                    }
+                    _loginState.update { it.copy(isLoading = false, formError = errRes) }
                 }
             }
         }

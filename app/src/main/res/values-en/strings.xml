@@ -1461,11 +1461,12 @@
     <string name="p11_admin_login_subtitle">Restricted developer access for Dairy Owner onboarding, subscriptions, and lifecycle control</string>
     <string name="p11_admin_id_or_mobile_label">Admin ID (ADM-001) or Mobile Number</string>
     <string name="p11_admin_login_btn">Admin Sign In</string>
-    <string name="p11_admin_not_initialized_banner">Global Admin account is not initialized yet. Complete the protected one-time setup first.</string>
-    <string name="p11_admin_init_link">Run One-Time Protected Admin Setup</string>
-    <string name="p11_admin_setup_title">Global Admin Initial Setup</string>
-    <string name="p11_admin_setup_subtitle">Only one Global Admin account can exist across the entire system. Credentials are stored using PBKDF2 hashing.</string>
-    <string name="p11_admin_setup_security_note">Security Policy: Public Admin registration stays disabled permanently after this one-time setup.</string>
+    <string name="p11_admin_not_initialized_banner">Global Admin account is not provisioned on this device. Public Admin registration is permanently disabled.</string>
+    <string name="p11_admin_server_provision_only_msg">Global Admin provisioning is restricted to authorized server-side setup. Public Admin registration is permanently disabled.</string>
+    <string name="p11_admin_init_link">Admin Setup Disabled</string>
+    <string name="p11_admin_setup_title">Admin Registration Disabled</string>
+    <string name="p11_admin_setup_subtitle">Creating a Global Admin account from the app is permanently disabled.</string>
+    <string name="p11_admin_setup_security_note">Security Policy: Public Admin registration is permanently disabled. Global Admin provisioning is performed exclusively via authorized server-side tooling.</string>
     <string name="p11_admin_name_label">Admin Full Name</string>
     <string name="p11_admin_mobile_label">Admin Mobile Number (10 digits)</string>
     <string name="p11_admin_setup_submit">Initialize Global Admin &amp; Enter</string>
@@ -2214,4 +2215,7 @@
     <string name="action_configure_rate_chart">Configure Rate Chart</string>
     <string name="action_recalculate_rate">Recalculate Rate</string>
     <string name="salary_slip_rate_missing_error">Rate chart unavailable for entered Fat/SNF.</string>
+    <string name="p11_admin_google_signin_btn">Sign in with Google (Global Admin)</string>
+    <string name="p11_admin_google_signin_subtitle">Restricted to the server-verified Global Admin Google account</string>
+    <string name="p11_admin_cloud_claim_required_err">This account does not hold verified Global Admin privileges.</string>
 </resources>

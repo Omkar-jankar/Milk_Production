@@ -121,7 +121,9 @@ private fun AppSettingsEntity.toDomain() = AppSettings(
 @OptIn(ExperimentalCoroutinesApi::class)
 class OwnerRepositoryImpl(
     private val database: OmkarDairyDatabase,
-    private val sessionPreferences: SessionPreferences
+    private val sessionPreferences: SessionPreferences,
+    private val adminCloudAuthVerifier: com.omkar.dairy.data.admin.AdminCloudAuthVerifier =
+        com.omkar.dairy.data.admin.FirebaseAdminCloudAuthVerifier(null)
 ) : OwnerRepository {
 
     private val adminDao = database.adminAccountDao()
@@ -152,7 +154,8 @@ class OwnerRepositoryImpl(
         }.map { it?.toDomain() }
     }
 
-    override fun observeIsAdminInitialized(): Flow<Boolean> = adminDao.observeIsAdminInitialized()
+    override fun observeIsAdminInitialized(): Flow<Boolean> =
+        adminCloudAuthVerifier.observeAdminProvisionedOnServer()
 
     override suspend fun hasRegisteredOwner(): Boolean = withContext(Dispatchers.IO) {
         ownerDao.getOwnerCount() > 0
@@ -208,7 +211,12 @@ class OwnerRepositoryImpl(
             SessionRole.ADMIN -> {
                 val admin = adminDao.getAdmin()
                 val versionMatches = session.sessionVersion <= 0L || admin?.sessionVersion == session.sessionVersion
-                if (admin == null || admin.adminId != session.adminId || !versionMatches) {
+                val cloudVerified = adminCloudAuthVerifier.verifyCurrentAdmin(forceRefresh = true)
+                if (admin == null ||
+                    admin.adminId != session.adminId ||
+                    !versionMatches ||
+                    cloudVerified !is com.omkar.dairy.data.admin.AdminCloudVerificationResult.Verified
+                ) {
                     sessionPreferences.clearSession(lockedByInactivity = false)
                     AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
                 } else {
@@ -378,6 +386,21 @@ class OwnerRepositoryImpl(
             val admin = adminDao.findByIdentifier(trimmed)
                 ?: (if (mobileLookup != "__NO_MOBILE__") adminDao.findByIdentifier(mobileLookup) else null)
             if (admin != null) {
+                // Security gate: Admin login via Unified Portal also requires a verified Firebase Auth
+                // ID token with server-issued custom claims (`admin == true && role == "ADMIN"`).
+                val cloudRes = adminCloudAuthVerifier.verifyCurrentAdmin(forceRefresh = true)
+                if (cloudRes !is com.omkar.dairy.data.admin.AdminCloudVerificationResult.Verified) {
+                    return@withContext DomainResult.Failure(AuthError.UNAUTHORIZED_ADMIN_ACCESS)
+                }
+                val identity = cloudRes.identity
+                val identityMatches =
+                    (identity.email.isNotBlank() && !admin.email.isNullOrBlank() && admin.email.equals(identity.email, ignoreCase = true)) ||
+                    (identity.mobileNumber.isNotBlank() && admin.mobileNumber == identity.mobileNumber) ||
+                    (identity.adminCode.isNotBlank() && admin.adminCode.equals(identity.adminCode, ignoreCase = true))
+                if (!identityMatches) {
+                    return@withContext DomainResult.Failure(AuthError.UNAUTHORIZED_ADMIN_ACCESS)
+                }
+
                 val bucketKeyId = admin.adminCode.ifBlank { admin.mobileNumber }
                 val bucketLockedUntil = SecurityCoordinator.isLoginCurrentlyLocked(
                     database = database,

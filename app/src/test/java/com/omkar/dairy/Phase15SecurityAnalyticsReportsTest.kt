@@ -158,8 +158,9 @@ class Phase15SecurityAnalyticsReportsTest {
 
         val rateProvider = RoomRateProvider(database)
         receiptRepository = ReceiptRepositoryImpl(context, database)
-        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context)
-        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences)
+        val testAdminVerifier = TestAdminCloudAuthVerifier()
+        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context, testAdminVerifier)
+        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences, testAdminVerifier)
         customerRepository = CustomerRepositoryImpl(database, context, sessionPreferences)
         customerAuthRepository = CustomerAuthRepositoryImpl(database, sessionPreferences, receiptRepository, context)
         collectionRepository = MilkCollectionRepositoryImpl(database, rateProvider, context)
@@ -241,7 +242,7 @@ class Phase15SecurityAnalyticsReportsTest {
     )
 
     private suspend fun setupTwoDairies(): Pair<Long, Long> {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         val o1 = (adminRepository.registerOwner(
             sampleOwnerRequest("Owner One", "9811111111", "Omkar Dairy One")
         ) as DomainResult.Success).data

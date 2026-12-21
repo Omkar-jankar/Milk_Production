@@ -56,18 +56,30 @@ import com.omkar.dairy.presentation.components.InfoBannerCard
 import com.omkar.dairy.presentation.components.appString
 import com.omkar.dairy.presentation.theme.OmkarColors
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.ui.platform.LocalContext
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminLoginScreen(
     viewModel: AdminViewModel,
     onNavigateBack: () -> Unit,
-    onOpenAdminSetup: () -> Unit,
-    onAdminAuthenticated: () -> Unit
+    onAdminAuthenticated: () -> Unit,
+    onSignInWithGoogle: ((Activity) -> Unit)? = null
 ) {
     BackHandler(onBack = onNavigateBack)
 
     val state by viewModel.loginState.collectAsStateWithLifecycle()
     val isAdminInitialized by viewModel.isAdminInitialized.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     LaunchedEffect(state.loginSuccess) {
         if (state.loginSuccess) {
@@ -145,29 +157,40 @@ fun AdminLoginScreen(
 
                 if (!isAdminInitialized) {
                     InfoBannerCard(
-                        text = appString(R.string.p11_admin_not_initialized_banner),
+                        text = appString(R.string.p11_admin_server_provision_only_msg),
                         icon = Icons.Rounded.Shield,
                         containerColor = OmkarColors.WarningBg,
                         contentColor = OmkarColors.WarningAmber
                     )
-                    OutlinedButton(
-                        onClick = onOpenAdminSetup,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("admin_open_setup_button")
+                }
+
+                if (onSignInWithGoogle != null) {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Security,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text(
-                            text = appString(R.string.p11_admin_init_link),
-                            fontWeight = FontWeight.Bold
-                        )
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = appString(R.string.p11_admin_google_signin_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            DairyPrimaryButton(
+                                text = appString(R.string.p11_admin_google_signin_btn),
+                                onClick = {
+                                    context.findActivity()?.let { activity ->
+                                        onSignInWithGoogle(activity)
+                                    }
+                                },
+                                isLoading = state.isLoading,
+                                testTag = "admin_google_signin_button"
+                            )
+                        }
                     }
                 }
 
@@ -234,16 +257,6 @@ fun AdminSetupScreen(
 ) {
     BackHandler(onBack = onNavigateBack)
 
-    val state by viewModel.setupState.collectAsStateWithLifecycle()
-    val isAdminInitialized by viewModel.isAdminInitialized.collectAsStateWithLifecycle()
-
-    LaunchedEffect(state.setupSuccess) {
-        if (state.setupSuccess) {
-            viewModel.consumeSetupSuccess()
-            onSetupComplete()
-        }
-    }
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -276,120 +289,28 @@ fun AdminSetupScreen(
                     .widthIn(max = 540.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 16.dp)
-                    .testTag("admin_setup_screen"),
+                    .testTag("admin_setup_disabled_screen"),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                if (isAdminInitialized && !state.setupSuccess) {
-                    InfoBannerCard(
-                        text = appString(R.string.p11_admin_already_initialized),
-                        icon = Icons.Rounded.Security,
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                    OutlinedButton(
-                        onClick = onNavigateBack,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                    ) {
-                        Text(appString(R.string.action_back))
-                    }
-                } else {
-                    Text(
-                        text = appString(R.string.p11_admin_setup_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    InfoBannerCard(
-                        text = appString(R.string.p11_admin_setup_security_note),
-                        icon = Icons.Rounded.Shield
-                    )
-
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            DairyFormTextField(
-                                value = state.adminName,
-                                onValueChange = viewModel::onSetupNameChange,
-                                label = appString(R.string.p11_admin_name_label),
-                                leadingIcon = Icons.Rounded.Person,
-                                enabled = !state.isLoading,
-                                testTag = "admin_setup_name_input",
-                                errorText = state.nameError?.let { appString(it) }
-                            )
-
-                            DairyFormTextField(
-                                value = state.mobileNumber,
-                                onValueChange = viewModel::onSetupMobileChange,
-                                label = appString(R.string.p11_admin_mobile_label),
-                                leadingIcon = Icons.Rounded.PhoneAndroid,
-                                keyboardType = KeyboardType.Number,
-                                enabled = !state.isLoading,
-                                testTag = "admin_setup_mobile_input",
-                                errorText = state.mobileError?.let { appString(it) }
-                            )
-
-                            DairyFormTextField(
-                                value = state.email,
-                                onValueChange = viewModel::onSetupEmailChange,
-                                label = appString(R.string.label_email_optional),
-                                leadingIcon = Icons.Rounded.Email,
-                                keyboardType = KeyboardType.Email,
-                                enabled = !state.isLoading,
-                                testTag = "admin_setup_email_input",
-                                errorText = state.emailError?.let { appString(it) }
-                            )
-
-                            DairyPasswordField(
-                                value = state.password,
-                                onValueChange = viewModel::onSetupPasswordChange,
-                                label = appString(R.string.label_password),
-                                leadingIcon = Icons.Rounded.Lock,
-                                passwordVisible = state.passwordVisible,
-                                onToggleVisibility = viewModel::toggleSetupPasswordVisibility,
-                                enabled = !state.isLoading,
-                                testTag = "admin_setup_password_input",
-                                errorText = state.passwordError?.let { appString(it) },
-                                supportingHint = appString(R.string.password_rules_hint)
-                            )
-
-                            DairyPasswordField(
-                                value = state.confirmPassword,
-                                onValueChange = viewModel::onSetupConfirmPasswordChange,
-                                label = appString(R.string.label_confirm_password),
-                                leadingIcon = Icons.Rounded.Lock,
-                                passwordVisible = state.confirmPasswordVisible,
-                                onToggleVisibility = viewModel::toggleSetupConfirmPasswordVisibility,
-                                enabled = !state.isLoading,
-                                testTag = "admin_setup_confirm_password_input",
-                                errorText = state.confirmPasswordError?.let { appString(it) }
-                            )
-
-                            state.formError?.let { errId ->
-                                InfoBannerCard(
-                                    text = appString(errId),
-                                    icon = Icons.Rounded.Security,
-                                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            }
-
-                            DairyPrimaryButton(
-                                text = appString(R.string.p11_admin_setup_submit),
-                                onClick = viewModel::submitAdminSetup,
-                                isLoading = state.isLoading,
-                                testTag = "admin_setup_submit_button"
-                            )
-                        }
-                    }
+                InfoBannerCard(
+                    text = appString(R.string.p11_admin_server_provision_only_msg),
+                    icon = Icons.Rounded.Security,
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                )
+                Text(
+                    text = appString(R.string.p11_admin_setup_security_note),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = onNavigateBack,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("admin_setup_disabled_back_button")
+                ) {
+                    Text(appString(R.string.action_back))
                 }
             }
         }

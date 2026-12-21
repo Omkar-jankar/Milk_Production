@@ -104,8 +104,9 @@ class Phase13AnimalFeedRobolectricTest {
         sessionPreferences = SessionPreferences(context, KeystoreCryptoManager())
         val rateProvider = RoomRateProvider(database)
         receiptRepository = ReceiptRepositoryImpl(context, database)
-        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context)
-        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences)
+        val testAdminVerifier = TestAdminCloudAuthVerifier()
+        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context, testAdminVerifier)
+        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences, testAdminVerifier)
         customerRepository = CustomerRepositoryImpl(database, context, sessionPreferences)
         customerAuthRepository = CustomerAuthRepositoryImpl(database, sessionPreferences, receiptRepository, context)
         rateRepository = RateRepositoryImpl(database, rateProvider, context)
@@ -165,7 +166,7 @@ class Phase13AnimalFeedRobolectricTest {
     )
 
     private suspend fun setupOwnerAndCustomer(): Long {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         adminRepository.registerOwner(sampleOwnerRequest("Owner One", "9811111111", "Omkar Dairy One"))
         adminRepository.logoutAdmin()
         assertTrue(ownerRepository.login("9811111111", "OwnerPass1") is DomainResult.Success)
@@ -559,7 +560,7 @@ class Phase13AnimalFeedRobolectricTest {
 
     @Test
     fun `multi tenant isolation and read only customer portal feed ledger`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         adminRepository.registerOwner(sampleOwnerRequest("Owner One", "9811111111", "Dairy One"))
         adminRepository.registerOwner(sampleOwnerRequest("Owner Two", "9822222222", "Dairy Two"))
         adminRepository.logoutAdmin()

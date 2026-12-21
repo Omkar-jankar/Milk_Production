@@ -2,6 +2,10 @@ package com.omkar.dairy.data.repository
 
 import android.content.Context
 import androidx.room.withTransaction
+import com.omkar.dairy.data.admin.AdminCloudAuthVerifier
+import com.omkar.dairy.data.admin.AdminCloudIdentity
+import com.omkar.dairy.data.admin.AdminCloudVerificationResult
+import com.omkar.dairy.data.admin.FirebaseAdminCloudAuthVerifier
 import com.omkar.dairy.data.audit.AuditRecorder
 import com.omkar.dairy.data.entity.AdminAccountEntity
 import com.omkar.dairy.data.entity.AdminAuditLogEntity
@@ -120,7 +124,8 @@ private fun DairyProfileEntity.toAdminDomainDairy() = DairyProfile(
 class AdminRepositoryImpl(
     private val database: OmkarDairyDatabase,
     private val sessionPreferences: SessionPreferences,
-    private val context: Context? = null
+    private val context: Context? = null,
+    private val adminCloudAuthVerifier: AdminCloudAuthVerifier = FirebaseAdminCloudAuthVerifier(context)
 ) : AdminRepository {
 
     private val adminDao = database.adminAccountDao()
@@ -138,11 +143,11 @@ class AdminRepositoryImpl(
     private val securityDao = database.phase15SecurityDao()
 
     override fun observeIsAdminInitialized(): Flow<Boolean> {
-        return adminDao.observeIsAdminInitialized()
+        return adminCloudAuthVerifier.observeAdminProvisionedOnServer()
     }
 
     override suspend fun isAdminInitialized(): Boolean = withContext(Dispatchers.IO) {
-        adminDao.getAdminCount() > 0
+        adminCloudAuthVerifier.isAdminProvisionedOnServer()
     }
 
     override fun observeAdminAccount(): Flow<AdminAccount?> {
@@ -159,106 +164,127 @@ class AdminRepositoryImpl(
         requireAdminSession() != null
     }
 
+    @Deprecated("Client-side Global Admin provisioning is permanently disabled. Provision exclusively via trusted server-side Admin SDK.")
     override suspend fun initializeGlobalAdmin(
         adminName: String,
         mobileNumber: String,
         email: String?,
         password: String
     ): DomainResult<AdminAccount> = withContext(Dispatchers.IO) {
-        val cleanName = adminName.trim()
-        val normalizedMobile = ValidationUseCases.normalizeMobileNumber(mobileNumber)
-        val cleanEmail = email?.trim()?.takeIf { it.isNotEmpty() }
-
-        if (!ValidationUseCases.validateOwnerName(cleanName) ||
-            !ValidationUseCases.validateMobileNumber(normalizedMobile) ||
-            !ValidationUseCases.validateOptionalEmail(cleanEmail.orEmpty()) ||
-            !ValidationUseCases.validatePasswordStrength(password)
-        ) {
-            return@withContext DomainResult.Failure(AuthError.INVALID_INPUT)
-        }
-
-        try {
-            val now = System.currentTimeMillis()
-            val passwordHash = PasswordHasher.hashSecret(password)
-            val created = database.withTransaction {
-                if (adminDao.getAdminCount() > 0) {
-                    return@withTransaction DomainResult.Failure(AuthError.DUPLICATE_ADMIN)
-                }
-                if (!GlobalMobileRegistryHelper.isMobileAvailableForActor(
-                        database = database,
-                        normalizedMobile = normalizedMobile,
-                        targetRole = SessionRole.ADMIN,
-                        excludeActorId = 1L
-                    )
-                ) {
-                    return@withTransaction DomainResult.Failure(AuthError.DUPLICATE_GLOBAL_MOBILE)
-                }
-                val entity = AdminAccountEntity(
-                    adminId = 1L,
-                    singletonGuard = 1,
-                    adminCode = "ADM-001",
-                    adminName = cleanName,
-                    mobileNumber = normalizedMobile,
-                    email = cleanEmail,
-                    passwordHash = passwordHash,
-                    failedAttempts = 0,
-                    lockedUntilMillis = null,
-                    lastLoginAt = now,
-                    createdAt = now,
-                    updatedAt = now
-                )
-                adminDao.insertAdmin(entity)
-                GlobalMobileRegistryHelper.claimMobile(
-                    database = database,
-                    normalizedMobile = normalizedMobile,
-                    ownerRole = SessionRole.ADMIN,
-                    actorId = 1L,
-                    ownerId = null,
-                    dairyId = null,
-                    nowMillis = now
-                )
-                adminAuditDao.insertLog(
-                    AdminAuditLogEntity(
-                        adminId = 1L,
-                        actorCode = "ADM-001",
-                        action = "GLOBAL_ADMIN_INITIALIZED",
-                        targetOwnerId = null,
-                        targetOwnerCode = null,
-                        details = "Protected single Global Admin account initialized: $cleanName ($normalizedMobile)",
-                        createdAt = now
-                    )
-                )
-                DomainResult.Success(entity)
-            }
-            when (created) {
-                is DomainResult.Success -> {
-                    val registeredSession = database.withTransaction {
-                        SecurityCoordinator.registerLoginSession(
-                            database = database,
-                            sessionPreferences = sessionPreferences,
-                            role = SessionRole.ADMIN,
-                            actorId = created.data.adminId,
-                            ownerId = null,
-                            dairyId = null,
-                            actorLabel = "${created.data.adminCode} (${created.data.adminName})",
-                            sessionVersion = created.data.sessionVersion,
-                            nowMillis = now
-                        )
-                    }
-                    sessionPreferences.startAdminSession(
-                        adminId = created.data.adminId,
-                        nowMillis = now,
-                        sessionVersion = created.data.sessionVersion,
-                        sessionId = registeredSession.sessionId
-                    )
-                    DomainResult.Success(created.data.toDomain())
-                }
-                is DomainResult.Failure -> created
-            }
-        } catch (e: Exception) {
-            DomainResult.Failure(AuthError.DATABASE_ERROR)
-        }
+        // Security policy: the Android client must NEVER create or promote a Global Admin account.
+        // Provisioning is restricted exclusively to a trusted server-side Admin SDK process.
+        DomainResult.Failure(AuthError.FORBIDDEN_SELF_REGISTRATION)
     }
+
+    private fun matchesCloudIdentity(admin: AdminAccountEntity, identity: AdminCloudIdentity): Boolean {
+        val emailMatch = identity.email.isNotBlank() &&
+            !admin.email.isNullOrBlank() &&
+            admin.email.equals(identity.email, ignoreCase = true)
+        val mobileMatch = identity.mobileNumber.isNotBlank() &&
+            admin.mobileNumber == identity.mobileNumber
+        val codeMatch = identity.adminCode.isNotBlank() &&
+            admin.adminCode.equals(identity.adminCode, ignoreCase = true)
+        return emailMatch || mobileMatch || codeMatch
+    }
+
+    override suspend fun loginAdminWithVerifiedFirebase(): DomainResult<AdminAccount> =
+        withContext(Dispatchers.IO) {
+            val verified = when (val res = adminCloudAuthVerifier.verifyCurrentAdmin(forceRefresh = true)) {
+                is AdminCloudVerificationResult.Verified -> res.identity
+                is AdminCloudVerificationResult.NotProvisioned -> {
+                    return@withContext DomainResult.Failure(AuthError.ADMIN_NOT_INITIALIZED)
+                }
+                is AdminCloudVerificationResult.NotSignedIn,
+                is AdminCloudVerificationResult.InsufficientPrivileges,
+                is AdminCloudVerificationResult.AccountDisabled -> {
+                    return@withContext DomainResult.Failure(AuthError.UNAUTHORIZED_ADMIN_ACCESS)
+                }
+                is AdminCloudVerificationResult.ServerError -> {
+                    return@withContext DomainResult.Failure(AuthError.DATABASE_ERROR)
+                }
+            }
+
+            try {
+                val now = System.currentTimeMillis()
+                val (updatedAdmin, registeredSession) = database.withTransaction {
+                    val existing = adminDao.getAdmin()
+                    val adminEntity = if (existing != null) {
+                        // Preserve existing Admin row, PBKDF2 password hash, and createdAt untouched.
+                        val synced = existing.copy(
+                            email = existing.email?.takeIf { it.isNotBlank() } ?: verified.email.ifBlank { null },
+                            failedAttempts = 0,
+                            lockedUntilMillis = null,
+                            lastLoginAt = now,
+                            updatedAt = now
+                        )
+                        adminDao.updateAdmin(synced)
+                        synced
+                    } else {
+                        // Project verified server identity locally with an unguessable random PBKDF2 sentinel.
+                        val sentinelHash = PasswordHasher.hashSecret(
+                            java.util.UUID.randomUUID().toString() + java.util.UUID.randomUUID().toString()
+                        )
+                        val normalizedMobile = ValidationUseCases.normalizeMobileNumber(verified.mobileNumber)
+                            .takeIf { ValidationUseCases.validateMobileNumber(it) }
+                            ?: "9000000000"
+                        val projected = AdminAccountEntity(
+                            adminId = 1L,
+                            singletonGuard = 1,
+                            adminCode = verified.adminCode.ifBlank { "ADM-001" },
+                            adminName = verified.adminName.ifBlank { "Global Admin" },
+                            mobileNumber = normalizedMobile,
+                            email = verified.email.ifBlank { null },
+                            passwordHash = sentinelHash,
+                            failedAttempts = 0,
+                            lockedUntilMillis = null,
+                            sessionVersion = verified.serverSessionVersion.coerceAtLeast(1L),
+                            lastLoginAt = now,
+                            createdAt = now,
+                            updatedAt = now
+                        )
+                        adminDao.insertAdmin(projected)
+                        projected
+                    }
+
+                    val bucketKeyId = adminEntity.adminCode.ifBlank { adminEntity.mobileNumber }
+                    SecurityCoordinator.clearLoginRateLimit(database, SessionRole.ADMIN, bucketKeyId)
+                    adminAuditDao.insertLog(
+                        AdminAuditLogEntity(
+                            adminId = adminEntity.adminId,
+                            actorCode = adminEntity.adminCode,
+                            action = "ADMIN_FIREBASE_LOGIN",
+                            targetOwnerId = null,
+                            targetOwnerCode = null,
+                            details = "Global Admin authenticated via Firebase Auth verified custom claim",
+                            createdAt = now
+                        )
+                    )
+                    val sess = SecurityCoordinator.registerLoginSession(
+                        database = database,
+                        sessionPreferences = sessionPreferences,
+                        role = SessionRole.ADMIN,
+                        actorId = adminEntity.adminId,
+                        ownerId = null,
+                        dairyId = null,
+                        actorLabel = "${adminEntity.adminCode} (${adminEntity.adminName})",
+                        sessionVersion = adminEntity.sessionVersion,
+                        hadPriorFailures = false,
+                        nowMillis = now
+                    )
+                    adminEntity to sess
+                }
+
+                sessionPreferences.startAdminSession(
+                    adminId = updatedAdmin.adminId,
+                    nowMillis = now,
+                    sessionVersion = updatedAdmin.sessionVersion,
+                    sessionId = registeredSession.sessionId
+                )
+                DomainResult.Success(updatedAdmin.toDomain())
+            } catch (e: Exception) {
+                DomainResult.Failure(AuthError.DATABASE_ERROR)
+            }
+        }
 
     override suspend fun loginAdmin(
         identifier: String,
@@ -269,6 +295,23 @@ class AdminRepositoryImpl(
             return@withContext DomainResult.Failure(AuthError.INVALID_CREDENTIALS)
         }
 
+        // Security gate: local Room credentials alone can NEVER authenticate a Global Admin.
+        // Require a verified Firebase Auth ID token carrying server-issued Admin custom claims.
+        val cloudIdentity = when (val cloudRes = adminCloudAuthVerifier.verifyCurrentAdmin(forceRefresh = true)) {
+            is AdminCloudVerificationResult.Verified -> cloudRes.identity
+            is AdminCloudVerificationResult.NotProvisioned -> {
+                return@withContext DomainResult.Failure(AuthError.ADMIN_NOT_INITIALIZED)
+            }
+            is AdminCloudVerificationResult.NotSignedIn,
+            is AdminCloudVerificationResult.InsufficientPrivileges,
+            is AdminCloudVerificationResult.AccountDisabled -> {
+                return@withContext DomainResult.Failure(AuthError.UNAUTHORIZED_ADMIN_ACCESS)
+            }
+            is AdminCloudVerificationResult.ServerError -> {
+                return@withContext DomainResult.Failure(AuthError.DATABASE_ERROR)
+            }
+        }
+
         try {
             if (adminDao.getAdminCount() == 0) {
                 return@withContext DomainResult.Failure(AuthError.ADMIN_NOT_INITIALIZED)
@@ -277,6 +320,10 @@ class AdminRepositoryImpl(
             val admin = adminDao.findByIdentifier(trimmed)
                 ?: normalizedDigits.takeIf { it.length == 10 }?.let { adminDao.findByIdentifier(it) }
                 ?: return@withContext DomainResult.Failure(AuthError.INVALID_CREDENTIALS)
+
+            if (!matchesCloudIdentity(admin, cloudIdentity)) {
+                return@withContext DomainResult.Failure(AuthError.UNAUTHORIZED_ADMIN_ACCESS)
+            }
 
             val now = System.currentTimeMillis()
             val bucketKeyId = admin.adminCode.ifBlank { admin.mobileNumber }
@@ -363,6 +410,7 @@ class AdminRepositoryImpl(
     override suspend fun logoutAdmin(lockedByInactivity: Boolean) = withContext(Dispatchers.IO) {
         val currentSession = sessionPreferences.getSessionState()
         sessionPreferences.clearSession(lockedByInactivity = lockedByInactivity)
+        adminCloudAuthVerifier.signOut()
         val now = System.currentTimeMillis()
         if (currentSession.role == SessionRole.ADMIN && currentSession.adminId != null) {
             val admin = adminDao.getAdmin()
@@ -1173,7 +1221,33 @@ class AdminRepositoryImpl(
             return null
         }
         val admin = adminDao.getAdmin() ?: return null
-        return if (admin.adminId == session.adminId) admin else null
+        if (admin.adminId != session.adminId) return null
+        if (session.sessionVersion > 0L && admin.sessionVersion != session.sessionVersion) {
+            return null
+        }
+        val sid = session.sessionId
+        if (!sid.isNullOrBlank()) {
+            val tracked = securityDao.getSessionById(sid)
+            if (tracked != null) {
+                val now = System.currentTimeMillis()
+                if (tracked.isRevoked ||
+                    tracked.expiresAtMillis <= now ||
+                    tracked.actorRole != SessionRole.ADMIN.name ||
+                    tracked.actorId != admin.adminId ||
+                    tracked.sessionVersion != admin.sessionVersion
+                ) {
+                    return null
+                }
+            }
+        }
+        val cloudCheck = adminCloudAuthVerifier.verifyCurrentAdmin(forceRefresh = false)
+        if (cloudCheck !is AdminCloudVerificationResult.Verified) {
+            return null
+        }
+        if (!matchesCloudIdentity(admin, cloudCheck.identity)) {
+            return null
+        }
+        return admin
     }
 
     private suspend fun allocateNextUniqueOwnerCodeLocked(): String {

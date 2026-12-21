@@ -105,8 +105,9 @@ class Phase16UnifiedAndSlipsRobolectricTest {
         sessionPreferences = SessionPreferences(context, KeystoreCryptoManager())
         val rateProvider = RoomRateProvider(database)
         receiptRepository = ReceiptRepositoryImpl(context, database)
-        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context)
-        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences)
+        val testAdminVerifier = TestAdminCloudAuthVerifier()
+        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context, testAdminVerifier)
+        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences, testAdminVerifier)
         customerRepository = CustomerRepositoryImpl(database, context, sessionPreferences)
         customerAuthRepository = CustomerAuthRepositoryImpl(database, sessionPreferences, receiptRepository, context)
         rateRepository = RateRepositoryImpl(database, rateProvider, context)
@@ -172,7 +173,7 @@ class Phase16UnifiedAndSlipsRobolectricTest {
 
     @Test
     fun `unified login authenticates admin owner and customer by user id and mobile with role routing`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Super Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Super Admin", "8623010275", null, "AdminSecret1")
         val ownerCreated = (adminRepository.registerOwner(
             sampleOwnerRequest(name = "Owner Active", mobile = "9811111111")
         ) as DomainResult.Success).data
@@ -226,7 +227,7 @@ class Phase16UnifiedAndSlipsRobolectricTest {
 
     @Test
     fun `milk variation evaluator detects high low normal and isolates cow vs buffalo baselines`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         adminRepository.registerOwner(sampleOwnerRequest())
         adminRepository.logoutAdmin()
         ownerRepository.loginUnified("OWN-00001", "OwnerPass1")
@@ -292,7 +293,7 @@ class Phase16UnifiedAndSlipsRobolectricTest {
 
     @Test
     fun `delete confirmation soft deletes pending and calculated entries voids ledger and restores cleanly`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         adminRepository.registerOwner(sampleOwnerRequest())
         adminRepository.logoutAdmin()
         ownerRepository.loginUnified("OWN-00001", "OwnerPass1")
@@ -370,7 +371,7 @@ class Phase16UnifiedAndSlipsRobolectricTest {
 
     @Test
     fun `ten day receipt separates cow and buffalo and edited salary slips sync readonly to customer portal`() = runBlocking {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         adminRepository.registerOwner(sampleOwnerRequest(dairyName = "Arvind Dudh Sangh"))
         adminRepository.logoutAdmin()
         ownerRepository.loginUnified("OWN-00001", "OwnerPass1")
@@ -590,7 +591,7 @@ class Phase16UnifiedAndSlipsRobolectricTest {
         context.deleteDatabase(dbName)
 
         // Part B: Backup & Restore round-trip for v16 tables (app_settings + salary_slips)
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         adminRepository.registerOwner(sampleOwnerRequest())
         adminRepository.logoutAdmin()
         ownerRepository.loginUnified("OWN-00001", "OwnerPass1")

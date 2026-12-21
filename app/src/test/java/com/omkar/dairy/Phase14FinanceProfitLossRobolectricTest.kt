@@ -105,8 +105,9 @@ class Phase14FinanceProfitLossRobolectricTest {
         sessionPreferences = SessionPreferences(context, KeystoreCryptoManager())
         val rateProvider = RoomRateProvider(database)
         receiptRepository = ReceiptRepositoryImpl(context, database)
-        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context)
-        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences)
+        val testAdminVerifier = TestAdminCloudAuthVerifier()
+        adminRepository = AdminRepositoryImpl(database, sessionPreferences, context, testAdminVerifier)
+        ownerRepository = OwnerRepositoryImpl(database, sessionPreferences, testAdminVerifier)
         customerRepository = CustomerRepositoryImpl(database, context, sessionPreferences)
         customerAuthRepository = CustomerAuthRepositoryImpl(database, sessionPreferences, receiptRepository, context)
         rateRepository = RateRepositoryImpl(database, rateProvider, context)
@@ -168,7 +169,7 @@ class Phase14FinanceProfitLossRobolectricTest {
     )
 
     private suspend fun setupSingleOwner(): Long {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         val ownerReg = (adminRepository.registerOwner(
             sampleOwnerRequest("Owner One", "9811111111", "Omkar Dairy One")
         ) as DomainResult.Success).data
@@ -178,7 +179,7 @@ class Phase14FinanceProfitLossRobolectricTest {
     }
 
     private suspend fun setupTwoOwners(): Pair<Long, Long> {
-        adminRepository.initializeGlobalAdmin("Admin", "8623010275", null, "AdminSecret1")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPreferences, "Admin", "8623010275", null, "AdminSecret1")
         val o1 = (adminRepository.registerOwner(
             sampleOwnerRequest("Owner One", "9811111111", "Omkar Dairy One")
         ) as DomainResult.Success).data

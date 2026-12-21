@@ -506,6 +506,54 @@
         "updatedByAdminCode",
         "updatedAt"
       ]
+    },
+    "AdminProvisioningStatus": {
+      "title": "AdminProvisioningStatus",
+      "description": "Server-provisioned singleton marker indicating whether Global Admin has been provisioned via trusted Admin SDK. Never contains UID, credentials, or PII; never writable by any client.",
+      "type": "object",
+      "properties": {
+        "provisioned": {
+          "type": "boolean",
+          "description": "True when the single Global Admin account has been provisioned server-side."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Provisioning schema version."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via trusted Admin SDK."
+        }
+      },
+      "required": [
+        "provisioned",
+        "schemaVersion",
+        "updatedAt"
+      ]
+    },
+    "GlobalAdminProfile": {
+      "title": "GlobalAdminProfile",
+      "description": "Server-provisioned Global Admin record read-self-only and paired with Firebase Auth custom claims (admin=true, role='ADMIN'). Never writable or listable by clients.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN"] },
+        "adminCode": { "type": "string" },
+        "adminName": { "type": "string" },
+        "email": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE", "DISABLED"] },
+        "active": { "type": "boolean" },
+        "sessionVersion": { "type": "integer" },
+        "authProvider": { "type": "string", "enum": ["FIREBASE_AUTH"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "role", "adminCode", "adminName", "email", "mobileNumber",
+        "status", "active", "sessionVersion", "authProvider", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -562,6 +610,12 @@
         "$ref": "#/entities/AppHelplineConfig"
       },
       "description": "Global Admin-managed helpline number configuration readable by authenticated users and writable/deletable only by verified Global Admin."
+    },
+    "/app_config/admin_provisioning": {
+      "schema": {
+        "$ref": "#/entities/AdminProvisioningStatus"
+      },
+      "description": "Read-only server-side Global Admin provisioning status flag writable exclusively via trusted Firebase Admin SDK."
     }
   }
 }

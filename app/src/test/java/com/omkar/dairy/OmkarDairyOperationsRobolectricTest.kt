@@ -86,8 +86,8 @@ class OmkarDairyOperationsRobolectricTest {
     @Test
     fun `forgot password sets recovery-key-only validation message when recovery key is wrong`() = runBlocking {
         val sessionPrefs = SessionPreferences(context, KeystoreCryptoManager())
-        val adminRepo = com.omkar.dairy.data.repository.AdminRepositoryImpl(database, sessionPrefs, context)
-        adminRepo.initializeGlobalAdmin("Admin", "9000000001", null, "AdminPass1")
+        val adminRepo = com.omkar.dairy.data.repository.AdminRepositoryImpl(database, sessionPrefs, context, TestAdminCloudAuthVerifier())
+        TestAdminSeeder.seedAndLoginGlobalAdmin(database, sessionPrefs, "Admin", "9000000001", null, "AdminPass1")
         val regRes = adminRepo.registerOwner(
             com.omkar.dairy.domain.model.OwnerRegistrationRequest(
                 ownerName = "Omkar Jankar",

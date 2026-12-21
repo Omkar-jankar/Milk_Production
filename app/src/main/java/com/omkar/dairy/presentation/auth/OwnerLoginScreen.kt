@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -72,8 +71,7 @@ fun OwnerLoginScreen(
     onLoginToDairySetup: () -> Unit,
     onLoginToAdminDashboard: () -> Unit = {},
     onLoginToCustomerDashboard: () -> Unit = {},
-    onForgotPassword: () -> Unit,
-    onOpenAdminSetup: () -> Unit = {}
+    onForgotPassword: () -> Unit
 ) {
     val state by viewModel.loginState.collectAsStateWithLifecycle()
 
@@ -225,27 +223,6 @@ fun OwnerLoginScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
-
-            if (!state.isAdminInitialized) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    TextButton(
-                        onClick = onOpenAdminSetup,
-                        enabled = !state.isLoading,
-                        modifier = Modifier.testTag("login_admin_setup_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AdminPanelSettings,
-                            contentDescription = appString(R.string.p11_cd_admin_shield),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Text(appString(R.string.p11_first_time_admin_setup_link))
-                    }
-                }
-            }
         }
 
         AnimatedVisibility(
