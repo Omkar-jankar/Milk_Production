@@ -128,12 +128,15 @@ import com.omkar.dairy.presentation.splash.SplashScreen
 import com.omkar.dairy.presentation.splash.SplashViewModel
 import com.omkar.dairy.presentation.sync.SyncStatusScreen
 import com.omkar.dairy.presentation.sync.SyncViewModel
+import com.omkar.dairy.data.local.FreshInstallWelcomeManager
+import com.omkar.dairy.presentation.welcome.DeveloperWelcomeScreen
 import com.omkar.dairy.presentation.theme.OmkarDairyTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 object OmkarRoutes {
     const val SPLASH = "splash"
+    const val DEVELOPER_WELCOME = "welcome/developer_contact"
     const val LOGIN = "owner_login?locked={locked}"
     const val FORGOT_PASSWORD = "forgot_password"
     const val DAIRY_SETUP = "dairy_profile_setup"
@@ -671,9 +674,18 @@ fun OmkarDairyNavHost(
             SplashScreen(
                 viewModel = vm,
                 onNavigate = { decision ->
+                    val showWelcome = FreshInstallWelcomeManager.shouldShowWelcome(appContext)
                     val target = when (decision) {
-                        AuthSessionDecision.NeedsRegistration -> OmkarRoutes.loginRoute(false)
-                        is AuthSessionDecision.NeedsLogin -> OmkarRoutes.loginRoute(decision.lockedByInactivity)
+                        AuthSessionDecision.NeedsRegistration -> {
+                            if (showWelcome) OmkarRoutes.DEVELOPER_WELCOME else OmkarRoutes.loginRoute(false)
+                        }
+                        is AuthSessionDecision.NeedsLogin -> {
+                            if (showWelcome && !decision.lockedByInactivity) {
+                                OmkarRoutes.DEVELOPER_WELCOME
+                            } else {
+                                OmkarRoutes.loginRoute(decision.lockedByInactivity)
+                            }
+                        }
                         AuthSessionDecision.NeedsDairyProfileSetup -> OmkarRoutes.DAIRY_SETUP
                         AuthSessionDecision.Authenticated -> OmkarRoutes.DASHBOARD
                         AuthSessionDecision.AdminAuthenticated -> OmkarRoutes.ADMIN_DASHBOARD
@@ -681,6 +693,17 @@ fun OmkarDairyNavHost(
                     }
                     navController.navigate(target) {
                         popUpTo(OmkarRoutes.SPLASH) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable(OmkarRoutes.DEVELOPER_WELCOME) {
+            DeveloperWelcomeScreen(
+                onContinueToLogin = {
+                    FreshInstallWelcomeManager.markWelcomeCompleted(appContext)
+                    navController.navigate(OmkarRoutes.loginRoute(false)) {
+                        popUpTo(OmkarRoutes.DEVELOPER_WELCOME) { inclusive = true }
                     }
                 }
             )

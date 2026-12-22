@@ -21,6 +21,8 @@ class OmkarDairyApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // Evaluate fresh-install welcome status BEFORE AppContainer/Room/DataStore create local files.
+        com.omkar.dairy.data.local.FreshInstallWelcomeManager.evaluateOnAppStart(this)
         initializeFirebaseAndAppCheck()
         container = AppContainer(this)
         runCatching {

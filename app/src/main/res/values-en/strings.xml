@@ -2238,9 +2238,17 @@
     <string name="err_admin_setup_already_locked">One-time setup is already completed and permanently locked.</string>
     <string name="err_setup_server_failed">Unable to complete request on the server. Please try again.</string>
     <string name="err_rate_limited">Too many attempts. Please wait and try again later.</string>
-    <string name="diag_open_report_button">View Diagnostic Report (DEBUG)</string>
-    <string name="diag_report_dialog_title">Admin Login Diagnostic Report (DEBUG)</string>
-    <string name="diag_action_copy_report">Copy Report</string>
-    <string name="diag_action_clear_report">Clear</string>
-    <string name="diag_msg_report_copied">Diagnostic report copied.</string>
+    <string name="welcome_card_title">DairySphere मध्ये आपले स्वागत आहे!</string>
+    <string name="welcome_card_developer_label">ॲप विकसित करणारे:</string>
+    <string name="welcome_card_developer_name">Omkar Jindas Jankar</string>
+    <string name="welcome_card_contact_label">संपर्क क्रमांक:</string>
+    <string name="welcome_card_address_label">पत्ता:</string>
+    <string name="welcome_card_address_value">मु. पो. पळसावडे, ता. माण, जि. सातारा.</string>
+    <string name="welcome_btn_call_primary">पहिल्या क्रमांकावर फोन करा</string>
+    <string name="welcome_btn_call_secondary">दुसऱ्या क्रमांकावर फोन करा</string>
+    <string name="welcome_btn_whatsapp_primary">पहिल्या क्रमांकावर WhatsApp करा</string>
+    <string name="welcome_btn_whatsapp_secondary">दुसऱ्या क्रमांकावर WhatsApp करा</string>
+    <string name="welcome_btn_continue">पुढे जा / लॉगिन करा</string>
+    <string name="welcome_msg_whatsapp_unavailable">WhatsApp उपलब्ध नाही. कृपया फोन करून संपर्क साधा किंवा WhatsApp इन्स्टॉल करा.</string>
+    <string name="welcome_msg_dialer_unavailable">फोन डायलर उपलब्ध नाही.</string>
 </resources>
