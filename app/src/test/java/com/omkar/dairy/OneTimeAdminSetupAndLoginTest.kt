@@ -294,7 +294,7 @@ class OneTimeAdminSetupAndLoginTest {
     fun sparkConstantsAndRoomSchemaVersion_remainUnchanged() {
         assertEquals("h9K4s20x5LOQ9tOHUBxreDj9GZU2", FirebaseAdminCloudAuthVerifier.EXISTING_GLOBAL_ADMIN_UID)
         assertEquals("ADM-001", FirebaseAdminCloudAuthVerifier.DEFAULT_ADMIN_CODE)
-        assertEquals(16, db.openHelper.readableDatabase.version)
+        assertEquals(17, db.openHelper.readableDatabase.version)
     }
 
     private fun sampleOwner(mobile: String) = OwnerRegistrationRequest(

@@ -125,7 +125,9 @@ class AdminRepositoryImpl(
     private val database: OmkarDairyDatabase,
     private val sessionPreferences: SessionPreferences,
     private val context: Context? = null,
-    private val adminCloudAuthVerifier: AdminCloudAuthVerifier = FirebaseAdminCloudAuthVerifier(context)
+    private val adminCloudAuthVerifier: AdminCloudAuthVerifier = FirebaseAdminCloudAuthVerifier(context),
+    private val ownerCloudAuthGateway: com.omkar.dairy.data.owner.OwnerCloudAuthGateway =
+        com.omkar.dairy.data.owner.FirebaseOwnerCloudAuthGateway(null)
 ) : AdminRepository {
 
     private val adminDao = database.adminAccountDao()
@@ -884,6 +886,63 @@ class AdminRepositoryImpl(
                 }
 
                 if (outcome is DomainResult.Success) {
+                    val created = outcome.data
+                    val authEmail = com.omkar.dairy.data.owner.OwnerCloudIdentifierUtil.syntheticAuthEmail(
+                        created.owner.ownerCode
+                    )
+                    if (ownerCloudAuthGateway.isConfigured()) {
+                        val cloudProfile = com.omkar.dairy.data.owner.CloudOwnerProfile(
+                            ownerUid = "",
+                            ownerCode = created.owner.ownerCode,
+                            tenantDairyId = created.owner.tenantDairyId,
+                            authEmail = authEmail,
+                            ownerName = created.owner.ownerName,
+                            mobileNumber = created.owner.mobileNumber,
+                            alternateMobile = created.owner.alternateMobile,
+                            email = created.owner.email,
+                            fullAddress = created.owner.fullAddress.orEmpty(),
+                            village = created.owner.village,
+                            taluka = created.owner.taluka,
+                            district = created.owner.district,
+                            state = created.owner.state,
+                            registrationDate = created.owner.registrationDate,
+                            accountStatus = created.owner.accountStatus,
+                            sessionVersion = 1L,
+                            dairyName = created.dairyProfile?.dairyName.orEmpty(),
+                            dairyCode = created.dairyProfile?.dairyCode,
+                            dairyContactNumber = created.dairyProfile?.contactNumber.orEmpty(),
+                            planType = created.subscription?.planType?.name ?: request.planType.name,
+                            validFrom = created.subscription?.validFrom ?: cleanValidFrom,
+                            validTill = created.subscription?.validTill,
+                            paymentStatus = created.subscription?.paymentStatus?.name ?: request.paymentStatus.name,
+                            updatedAtMillis = now
+                        )
+                        val provisionRes = ownerCloudAuthGateway.provisionOwnerAccount(
+                            profile = cloudProfile,
+                            initialPassword = request.password
+                        )
+                        if (provisionRes is com.omkar.dairy.data.owner.OwnerCloudProvisionResult.Provisioned) {
+                            database.withTransaction {
+                                ownerDao.getOwnerById(created.owner.ownerId)?.let { localOwner ->
+                                    ownerDao.updateOwner(
+                                        localOwner.copy(
+                                            firebaseUid = provisionRes.firebaseUid,
+                                            authEmail = provisionRes.authEmail,
+                                            updatedAt = System.currentTimeMillis()
+                                        )
+                                    )
+                                }
+                                authMappingDao.getByOwnerId(created.owner.ownerId)?.let { mapping ->
+                                    authMappingDao.upsertMapping(
+                                        mapping.copy(
+                                            firebaseUid = provisionRes.firebaseUid,
+                                            updatedAt = System.currentTimeMillis()
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
                     SyncScheduler.enqueueImmediateSync(context)
                 }
                 outcome
@@ -938,9 +997,11 @@ class AdminRepositoryImpl(
 
             try {
                 val now = System.currentTimeMillis()
+                var previousMobileNumber: String? = null
                 val outcome = database.withTransaction {
                     val existingOwner = ownerDao.getOwnerById(request.ownerId)
                         ?: return@withTransaction DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+                    previousMobileNumber = existingOwner.mobileNumber
                     if (!GlobalMobileRegistryHelper.isMobileAvailableForActor(
                             database = database,
                             normalizedMobile = normalizedMobile,
@@ -1053,6 +1114,7 @@ class AdminRepositoryImpl(
                             tenantDairyId = tenantDairyId,
                             mobileNumber = normalizedMobile,
                             accountStatus = request.accountStatus.name,
+                            firebaseUid = existingMapping?.firebaseUid ?: existingOwner.firebaseUid,
                             updatedAt = now
                         )
                     )
@@ -1096,6 +1158,46 @@ class AdminRepositoryImpl(
                     )
                 }
                 if (outcome is DomainResult.Success) {
+                    val updated = outcome.data
+                    val localOwner = ownerDao.getOwnerById(updated.owner.ownerId)
+                    val uid = localOwner?.firebaseUid
+                    if (ownerCloudAuthGateway.isConfigured() && !uid.isNullOrBlank()) {
+                        val cloudProfile = com.omkar.dairy.data.owner.CloudOwnerProfile(
+                            ownerUid = uid,
+                            ownerCode = updated.owner.ownerCode,
+                            tenantDairyId = updated.owner.tenantDairyId,
+                            authEmail = localOwner.authEmail
+                                ?: com.omkar.dairy.data.owner.OwnerCloudIdentifierUtil.syntheticAuthEmail(updated.owner.ownerCode),
+                            ownerName = updated.owner.ownerName,
+                            mobileNumber = updated.owner.mobileNumber,
+                            alternateMobile = updated.owner.alternateMobile,
+                            email = updated.owner.email,
+                            fullAddress = updated.owner.fullAddress.orEmpty(),
+                            village = updated.owner.village,
+                            taluka = updated.owner.taluka,
+                            district = updated.owner.district,
+                            state = updated.owner.state,
+                            registrationDate = updated.owner.registrationDate,
+                            accountStatus = updated.owner.accountStatus,
+                            sessionVersion = localOwner.sessionVersion,
+                            dairyName = updated.dairyProfile?.dairyName.orEmpty(),
+                            dairyCode = updated.dairyProfile?.dairyCode,
+                            dairyContactNumber = updated.dairyProfile?.contactNumber.orEmpty(),
+                            planType = updated.subscription?.planType?.name ?: request.planType.name,
+                            validFrom = updated.subscription?.validFrom ?: cleanValidFrom,
+                            validTill = updated.subscription?.validTill,
+                            paymentStatus = updated.subscription?.paymentStatus?.name ?: request.paymentStatus.name,
+                            updatedAtMillis = now
+                        )
+                        val prevNormalized = previousMobileNumber
+                            ?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { ValidationUseCases.normalizeMobileNumber(it) }
+                        ownerCloudAuthGateway.syncOwnerProfileByAdmin(
+                            profile = cloudProfile,
+                            previousMobileNumber = prevNormalized?.takeIf { it != normalizedMobile }
+                        )
+                    }
                     SyncScheduler.enqueueImmediateSync(context)
                 }
                 outcome
@@ -1158,6 +1260,20 @@ class AdminRepositoryImpl(
                 )
                 DomainResult.Success(Unit)
             }
+            if (outcome is DomainResult.Success && ownerCloudAuthGateway.isConfigured()) {
+                val localOwner = ownerDao.getOwnerById(ownerId)
+                val uid = localOwner?.firebaseUid
+                if (localOwner != null && !uid.isNullOrBlank()) {
+                    ownerCloudAuthGateway.updateOwnerStatusByAdmin(
+                        ownerUid = uid,
+                        ownerCode = localOwner.ownerCode.ifBlank { String.format(Locale.US, "OWN-%05d", localOwner.ownerId) },
+                        tenantDairyId = localOwner.tenantDairyId,
+                        mobileNumber = localOwner.mobileNumber,
+                        newStatus = newStatus,
+                        reason = reason
+                    )
+                }
+            }
             outcome
         } catch (e: Exception) {
             DomainResult.Failure(AuthError.DATABASE_ERROR)
@@ -1178,7 +1294,7 @@ class AdminRepositoryImpl(
         try {
             val now = System.currentTimeMillis()
             val passwordHash = PasswordHasher.hashSecret(newPassword)
-            database.withTransaction {
+            val outcome = database.withTransaction {
                 val owner = ownerDao.getOwnerById(ownerId)
                     ?: return@withTransaction DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
                 val ownerCode = owner.ownerCode.ifBlank { String.format(Locale.US, "OWN-%05d", owner.ownerId) }
@@ -1222,6 +1338,19 @@ class AdminRepositoryImpl(
                 )
                 DomainResult.Success(Unit)
             }
+            if (outcome is DomainResult.Success && ownerCloudAuthGateway.isConfigured()) {
+                val localOwner = ownerDao.getOwnerById(ownerId)
+                val uid = localOwner?.firebaseUid
+                if (localOwner != null && !uid.isNullOrBlank()) {
+                    ownerCloudAuthGateway.recordAdminPasswordResetNotice(
+                        ownerUid = uid,
+                        tenantDairyId = localOwner.tenantDairyId,
+                        ownerEmail = localOwner.email,
+                        newSessionVersion = localOwner.sessionVersion
+                    )
+                }
+            }
+            outcome
         } catch (e: Exception) {
             DomainResult.Failure(AuthError.DATABASE_ERROR)
         }

@@ -9,6 +9,7 @@ import com.omkar.dairy.data.entity.AuthSessionEntity
 import com.omkar.dairy.data.entity.RegisteredDeviceEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.owner.OwnerCloudAuthGateway
 import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.domain.model.AuditActionType
 import com.omkar.dairy.domain.model.AuditHistoryRecord
@@ -91,7 +92,8 @@ class SecurityRepositoryImpl(
     private val database: OmkarDairyDatabase,
     private val sessionPreferences: SessionPreferences,
     private val backupPreferences: BackupPreferences,
-    private val firebaseBackupService: FirebaseBackupService
+    private val firebaseBackupService: FirebaseBackupService,
+    private val ownerCloudAuthGateway: OwnerCloudAuthGateway? = null
 ) : SecurityRepository {
 
     private val securityDao = database.phase15SecurityDao()
@@ -261,7 +263,20 @@ class SecurityRepositoryImpl(
                 createdAtMillis = now
             )
         }
+        if (current.role == SessionRole.OWNER && !current.tenantDairyId.isNullOrBlank() && !current.ownerFirebaseUid.isNullOrBlank()) {
+            runCatching {
+                ownerCloudAuthGateway?.revokeDeviceSession(
+                    tenantDairyId = current.tenantDairyId,
+                    ownerUid = current.ownerFirebaseUid,
+                    sessionId = sessionId,
+                    reason = "Revoked by ${current.role.name}"
+                )
+            }
+        }
         if (sessionId == current.sessionId) {
+            if (current.role == SessionRole.OWNER) {
+                runCatching { ownerCloudAuthGateway?.signOutOwner() }
+            }
             sessionPreferences.clearSession(lockedByInactivity = false)
         }
         SecurityResult.Success(Unit)
@@ -284,6 +299,17 @@ class SecurityRepositoryImpl(
                     createdAtMillis = now
                 )
             }
+            if (current.role == SessionRole.OWNER && !current.tenantDairyId.isNullOrBlank() && !current.ownerFirebaseUid.isNullOrBlank()) {
+                runCatching {
+                    ownerCloudAuthGateway?.revokeDeviceSession(
+                        tenantDairyId = current.tenantDairyId,
+                        ownerUid = current.ownerFirebaseUid,
+                        sessionId = current.sessionId,
+                        reason = "User signed out"
+                    )
+                }
+                runCatching { ownerCloudAuthGateway?.signOutOwner() }
+            }
         }
         sessionPreferences.clearSession(lockedByInactivity = false)
         SecurityResult.Success(Unit)
@@ -299,7 +325,7 @@ class SecurityRepositoryImpl(
         val keepSid = current.sessionId ?: ""
         val now = System.currentTimeMillis()
 
-        val revokedCount = database.withTransaction {
+        val revokedSessionIds = database.withTransaction {
             val existing = securityDao.getActiveSessionsForActor(current.role.name, actorId)
             val others = existing.filter { it.sessionId != keepSid && !it.isRevoked }
             securityDao.revokeOtherSessionsForActor(
@@ -340,10 +366,23 @@ class SecurityRepositoryImpl(
                 performedByOverride = current.role.name,
                 createdAtMillis = now
             )
-            others.size
+            others.map { it.sessionId }
         }
 
-        SecurityResult.Success(revokedCount)
+        if (current.role == SessionRole.OWNER && !current.tenantDairyId.isNullOrBlank() && !current.ownerFirebaseUid.isNullOrBlank()) {
+            revokedSessionIds.forEach { sid ->
+                runCatching {
+                    ownerCloudAuthGateway?.revokeDeviceSession(
+                        tenantDairyId = current.tenantDairyId,
+                        ownerUid = current.ownerFirebaseUid,
+                        sessionId = sid,
+                        reason = "All other sessions revoked"
+                    )
+                }
+            }
+        }
+
+        SecurityResult.Success(revokedSessionIds.size)
     }
 
     override suspend fun toggleDeviceTrust(deviceId: String, trusted: Boolean): SecurityResult<Unit> =
@@ -370,6 +409,11 @@ class SecurityRepositoryImpl(
                     performedByOverride = current.role.name,
                     createdAtMillis = now
                 )
+            }
+            if (current.role == SessionRole.OWNER && !current.tenantDairyId.isNullOrBlank()) {
+                runCatching {
+                    ownerCloudAuthGateway?.updateDeviceTrust(current.tenantDairyId, deviceId, trusted)
+                }
             }
             SecurityResult.Success(Unit)
         }

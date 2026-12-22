@@ -475,31 +475,38 @@ class AnimalFeedRepositoryImpl(
                         remarks = cleanRemarks,
                         isDeleted = false,
                         createdAt = now,
-                        updatedAt = now
+                        updatedAt = now,
+                        recordVersion = 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = SyncQueueEnqueuer.newSyncUuid("FPROD")
                     )
                     val newId = feedDao.insertProduct(entity)
                     val saved = entity.copy(productId = newId)
+                    SyncQueueEnqueuer.enqueueFeedProduct(database, saved, "CREATE", now)
 
                     if (roundedStock > 0.0) {
-                        feedDao.insertStockMovement(
-                            FeedStockMovementEntity(
-                                ownerId = tenant.ownerId,
-                                dairyId = tenant.dairyId,
-                                productId = newId,
-                                productNameSnapshot = cleanName,
-                                unitSnapshot = unit.name,
-                                movementType = FeedMovementType.ADJUSTMENT_IN.name,
-                                quantityDelta = roundedStock,
-                                stockAfter = roundedStock,
-                                unitCost = pPriceStr,
-                                referenceType = "OPENING_STOCK",
-                                referenceId = newId,
-                                remarks = cleanRemarks ?: "Opening stock",
-                                actorName = tenant.actorName,
-                                movementDate = today,
-                                createdAt = now
-                            )
+                        val mov = FeedStockMovementEntity(
+                            ownerId = tenant.ownerId,
+                            dairyId = tenant.dairyId,
+                            productId = newId,
+                            productNameSnapshot = cleanName,
+                            unitSnapshot = unit.name,
+                            movementType = FeedMovementType.ADJUSTMENT_IN.name,
+                            quantityDelta = roundedStock,
+                            stockAfter = roundedStock,
+                            unitCost = pPriceStr,
+                            referenceType = "OPENING_STOCK",
+                            referenceId = newId,
+                            remarks = cleanRemarks ?: "Opening stock",
+                            actorName = tenant.actorName,
+                            movementDate = today,
+                            createdAt = now,
+                            recordVersion = 1,
+                            syncStatus = SyncRecordStatus.PENDING.name,
+                            syncUuid = SyncQueueEnqueuer.newSyncUuid("FMOV")
                         )
+                        val movId = feedDao.insertStockMovement(mov)
+                        SyncQueueEnqueuer.enqueueFeedStockMovement(database, mov.copy(movementId = movId), saved.productCode, saved.syncUuid, "CREATE", now)
                     }
 
                     recordFeedAuditLocked(
@@ -531,9 +538,13 @@ class AnimalFeedRepositoryImpl(
                         isActive = isActive,
                         supplierName = cleanSupplier,
                         remarks = cleanRemarks,
-                        updatedAt = now
+                        updatedAt = now,
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = existing.syncUuid.ifBlank { SyncQueueEnqueuer.newSyncUuid("FPROD") }
                     )
                     feedDao.updateProduct(updated)
+                    SyncQueueEnqueuer.enqueueFeedProduct(database, updated, "UPDATE", now)
                     recordFeedAuditLocked(
                         action = AuditActionType.ANIMAL_FEED_PRODUCT_SAVED,
                         recordId = "FEED_PROD_${updated.productId}",
@@ -547,7 +558,7 @@ class AnimalFeedRepositoryImpl(
                     )
                     FeedResult.Success(updated.toDomain())
                 }
-            }
+            }.also { if (it is FeedResult.Success) SyncScheduler.enqueueImmediateSync(context) }
         } catch (_: Throwable) {
             FeedResult.Failure(FeedError.DATABASE_ERROR)
         }
@@ -565,7 +576,15 @@ class AnimalFeedRepositoryImpl(
                     if (existing.ownerId != tenant.ownerId || existing.dairyId != tenant.dairyId) {
                         return@withTransaction FeedResult.Failure(FeedError.UNAUTHORIZED_ACCESS)
                     }
-                    feedDao.updateProductActive(productId, active, now)
+                    val updated = existing.copy(
+                        isActive = active,
+                        updatedAt = now,
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = existing.syncUuid.ifBlank { SyncQueueEnqueuer.newSyncUuid("FPROD") }
+                    )
+                    feedDao.updateProduct(updated)
+                    SyncQueueEnqueuer.enqueueFeedProduct(database, updated, "UPDATE", now)
                     recordFeedAuditLocked(
                         action = AuditActionType.ANIMAL_FEED_PRODUCT_SAVED,
                         recordId = "FEED_PROD_$productId",
@@ -578,7 +597,7 @@ class AnimalFeedRepositoryImpl(
                         now = now
                     )
                     FeedResult.Success(Unit)
-                }
+                }.also { if (it is FeedResult.Success) SyncScheduler.enqueueImmediateSync(context) }
             } catch (_: Throwable) {
                 FeedResult.Failure(FeedError.DATABASE_ERROR)
             }
@@ -655,27 +674,38 @@ class AnimalFeedRepositoryImpl(
                     return@withTransaction FeedResult.Failure(FeedError.INSUFFICIENT_STOCK)
                 }
 
-                val updatedProduct = product.copy(stockQuantity = nextStock, updatedAt = now)
-                feedDao.updateProduct(updatedProduct)
-                feedDao.insertStockMovement(
-                    FeedStockMovementEntity(
-                        ownerId = tenant.ownerId,
-                        dairyId = tenant.dairyId,
-                        productId = product.productId,
-                        productNameSnapshot = product.productName,
-                        unitSnapshot = product.unit,
-                        movementType = movementType.name,
-                        quantityDelta = delta,
-                        stockAfter = nextStock,
-                        unitCost = unitCost?.let { AnimalFeedValidation.scale2(it).toPlainString() },
-                        referenceType = "MANUAL_STOCK_ADJUSTMENT",
-                        referenceId = product.productId,
-                        remarks = cleanRemarks,
-                        actorName = tenant.actorName,
-                        movementDate = movementDate,
-                        createdAt = now
-                    )
+                val prodUuid = product.syncUuid.ifBlank { SyncQueueEnqueuer.newSyncUuid("FPROD") }
+                val updatedProduct = product.copy(
+                    stockQuantity = nextStock,
+                    updatedAt = now,
+                    recordVersion = product.recordVersion + 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = prodUuid
                 )
+                feedDao.updateProduct(updatedProduct)
+                SyncQueueEnqueuer.enqueueFeedProduct(database, updatedProduct, "UPDATE", now)
+                val mov = FeedStockMovementEntity(
+                    ownerId = tenant.ownerId,
+                    dairyId = tenant.dairyId,
+                    productId = product.productId,
+                    productNameSnapshot = product.productName,
+                    unitSnapshot = product.unit,
+                    movementType = movementType.name,
+                    quantityDelta = delta,
+                    stockAfter = nextStock,
+                    unitCost = unitCost?.let { AnimalFeedValidation.scale2(it).toPlainString() },
+                    referenceType = "MANUAL_STOCK_ADJUSTMENT",
+                    referenceId = product.productId,
+                    remarks = cleanRemarks,
+                    actorName = tenant.actorName,
+                    movementDate = movementDate,
+                    createdAt = now,
+                    recordVersion = 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = SyncQueueEnqueuer.newSyncUuid("FMOV")
+                )
+                val movId = feedDao.insertStockMovement(mov)
+                SyncQueueEnqueuer.enqueueFeedStockMovement(database, mov.copy(movementId = movId), updatedProduct.productCode, prodUuid, "CREATE", now)
                 recordFeedAuditLocked(
                     action = AuditActionType.ANIMAL_FEED_STOCK_ADJUSTED,
                     recordId = "FEED_PROD_${product.productId}",
@@ -688,7 +718,7 @@ class AnimalFeedRepositoryImpl(
                     now = now
                 )
                 FeedResult.Success(updatedProduct.toDomain())
-            }
+            }.also { if (it is FeedResult.Success) SyncScheduler.enqueueImmediateSync(context) }
         } catch (_: Throwable) {
             FeedResult.Failure(FeedError.DATABASE_ERROR)
         }
@@ -763,7 +793,10 @@ class AnimalFeedRepositoryImpl(
                     remarks = cleanRemarks,
                     isDeleted = false,
                     createdAt = now,
-                    updatedAt = now
+                    updatedAt = now,
+                    recordVersion = 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = SyncQueueEnqueuer.newSyncUuid("FPUR")
                 )
                 val purchaseId = feedDao.insertPurchase(purchaseEntity)
                 val savedPurchase = purchaseEntity.copy(purchaseId = purchaseId)
@@ -783,32 +816,39 @@ class AnimalFeedRepositoryImpl(
                         addedStock = addQty,
                         addedUnitCost = line.unitCost
                     )
-                    feedDao.updateProduct(
-                        latestProd.copy(
-                            stockQuantity = newStock,
-                            purchasePrice = newAvgCost.toPlainString(),
-                            updatedAt = now
-                        )
+                    val prodUuid = latestProd.syncUuid.ifBlank { SyncQueueEnqueuer.newSyncUuid("FPROD") }
+                    val updatedProd = latestProd.copy(
+                        stockQuantity = newStock,
+                        purchasePrice = newAvgCost.toPlainString(),
+                        updatedAt = now,
+                        recordVersion = latestProd.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = prodUuid
                     )
-                    feedDao.insertStockMovement(
-                        FeedStockMovementEntity(
-                            ownerId = tenant.ownerId,
-                            dairyId = tenant.dairyId,
-                            productId = latestProd.productId,
-                            productNameSnapshot = latestProd.productName,
-                            unitSnapshot = latestProd.unit,
-                            movementType = FeedMovementType.PURCHASE_IN.name,
-                            quantityDelta = addQty,
-                            stockAfter = newStock,
-                            unitCost = line.unitCost.toPlainString(),
-                            referenceType = "FEED_PURCHASE",
-                            referenceId = purchaseId,
-                            remarks = "$purchaseNo • $cleanSupplier",
-                            actorName = tenant.actorName,
-                            movementDate = purchaseDate,
-                            createdAt = now + index
-                        )
+                    feedDao.updateProduct(updatedProd)
+                    SyncQueueEnqueuer.enqueueFeedProduct(database, updatedProd, "UPDATE", now)
+                    val mov = FeedStockMovementEntity(
+                        ownerId = tenant.ownerId,
+                        dairyId = tenant.dairyId,
+                        productId = latestProd.productId,
+                        productNameSnapshot = latestProd.productName,
+                        unitSnapshot = latestProd.unit,
+                        movementType = FeedMovementType.PURCHASE_IN.name,
+                        quantityDelta = addQty,
+                        stockAfter = newStock,
+                        unitCost = line.unitCost.toPlainString(),
+                        referenceType = "FEED_PURCHASE",
+                        referenceId = purchaseId,
+                        remarks = "$purchaseNo • $cleanSupplier",
+                        actorName = tenant.actorName,
+                        movementDate = purchaseDate,
+                        createdAt = now + index,
+                        recordVersion = 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = SyncQueueEnqueuer.newSyncUuid("FMOV")
                     )
+                    val movId = feedDao.insertStockMovement(mov)
+                    SyncQueueEnqueuer.enqueueFeedStockMovement(database, mov.copy(movementId = movId), updatedProd.productCode, prodUuid, "CREATE", now)
                     itemEntities.add(
                         FeedPurchaseItemEntity(
                             purchaseId = purchaseId,
@@ -822,7 +862,9 @@ class AnimalFeedRepositoryImpl(
                     )
                 }
                 feedDao.insertPurchaseItems(itemEntities)
-                val savedItems = feedDao.getPurchaseItems(purchaseId).map { it.toDomain() }
+                val savedItemEntities = feedDao.getPurchaseItems(purchaseId)
+                val savedItems = savedItemEntities.map { it.toDomain() }
+                SyncQueueEnqueuer.enqueueFeedPurchase(database, savedPurchase, savedItemEntities, "CREATE", now)
 
                 recordFeedAuditLocked(
                     action = AuditActionType.ANIMAL_FEED_PURCHASE_CREATED,
@@ -843,7 +885,7 @@ class AnimalFeedRepositoryImpl(
                     )
                 )
                 FeedResult.Success(savedPurchase.toDomain(savedItems))
-            }
+            }.also { if (it is FeedResult.Success) SyncScheduler.enqueueImmediateSync(context) }
         } catch (_: Throwable) {
             FeedResult.Failure(FeedError.DATABASE_ERROR)
         }
@@ -889,10 +931,15 @@ class AnimalFeedRepositoryImpl(
                     paidAmount = nextPaid.toPlainString(),
                     pendingAmount = nextPending.toPlainString(),
                     paymentMode = paymentMode.name,
-                    updatedAt = now
+                    updatedAt = now,
+                    recordVersion = existing.recordVersion + 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = existing.syncUuid.ifBlank { SyncQueueEnqueuer.newSyncUuid("FPUR") }
                 )
                 feedDao.updatePurchase(updated)
-                val items = feedDao.getPurchaseItems(purchaseId).map { it.toDomain() }
+                val itemEntities = feedDao.getPurchaseItems(purchaseId)
+                val items = itemEntities.map { it.toDomain() }
+                SyncQueueEnqueuer.enqueueFeedPurchase(database, updated, itemEntities, "UPDATE", now)
                 recordFeedAuditLocked(
                     action = AuditActionType.ANIMAL_FEED_PAYMENT_RECORDED,
                     recordId = "FEED_PUR_$purchaseId",
@@ -905,7 +952,7 @@ class AnimalFeedRepositoryImpl(
                     now = now
                 )
                 FeedResult.Success(updated.toDomain(items))
-            }
+            }.also { if (it is FeedResult.Success) SyncScheduler.enqueueImmediateSync(context) }
         } catch (_: Throwable) {
             FeedResult.Failure(FeedError.DATABASE_ERROR)
         }
@@ -946,35 +993,50 @@ class AnimalFeedRepositoryImpl(
                     items.forEachIndexed { idx, line ->
                         val prod = feedDao.getProductById(line.productId)!!
                         val nextStock = AnimalFeedValidation.roundStock3((prod.stockQuantity - line.quantity).coerceAtLeast(0.0))
-                        feedDao.updateProduct(prod.copy(stockQuantity = nextStock, updatedAt = now))
-                        feedDao.insertStockMovement(
-                            FeedStockMovementEntity(
-                                ownerId = tenant.ownerId,
-                                dairyId = tenant.dairyId,
-                                productId = prod.productId,
-                                productNameSnapshot = prod.productName,
-                                unitSnapshot = prod.unit,
-                                movementType = FeedMovementType.PURCHASE_REVERSAL.name,
-                                quantityDelta = -line.quantity,
-                                stockAfter = nextStock,
-                                unitCost = line.unitCost,
-                                referenceType = "FEED_PURCHASE_CANCEL",
-                                referenceId = purchaseId,
-                                remarks = cleanReason ?: "Cancelled ${existing.purchaseNumber}",
-                                actorName = tenant.actorName,
-                                movementDate = today,
-                                createdAt = now + idx
-                            )
+                        val prodUuid = prod.syncUuid.ifBlank { SyncQueueEnqueuer.newSyncUuid("FPROD") }
+                        val updatedProd = prod.copy(
+                            stockQuantity = nextStock,
+                            updatedAt = now,
+                            recordVersion = prod.recordVersion + 1,
+                            syncStatus = SyncRecordStatus.PENDING.name,
+                            syncUuid = prodUuid
                         )
+                        feedDao.updateProduct(updatedProd)
+                        SyncQueueEnqueuer.enqueueFeedProduct(database, updatedProd, "UPDATE", now)
+                        val mov = FeedStockMovementEntity(
+                            ownerId = tenant.ownerId,
+                            dairyId = tenant.dairyId,
+                            productId = prod.productId,
+                            productNameSnapshot = prod.productName,
+                            unitSnapshot = prod.unit,
+                            movementType = FeedMovementType.PURCHASE_REVERSAL.name,
+                            quantityDelta = -line.quantity,
+                            stockAfter = nextStock,
+                            unitCost = line.unitCost,
+                            referenceType = "FEED_PURCHASE_CANCEL",
+                            referenceId = purchaseId,
+                            remarks = cleanReason ?: "Cancelled ${existing.purchaseNumber}",
+                            actorName = tenant.actorName,
+                            movementDate = today,
+                            createdAt = now + idx,
+                            recordVersion = 1,
+                            syncStatus = SyncRecordStatus.PENDING.name,
+                            syncUuid = SyncQueueEnqueuer.newSyncUuid("FMOV")
+                        )
+                        val movId = feedDao.insertStockMovement(mov)
+                        SyncQueueEnqueuer.enqueueFeedStockMovement(database, mov.copy(movementId = movId), updatedProd.productCode, prodUuid, "CREATE", now)
                     }
 
-                    feedDao.updatePurchase(
-                        existing.copy(
-                            status = FeedPurchaseStatus.CANCELLED.name,
-                            pendingAmount = AnimalFeedValidation.ZERO.toPlainString(),
-                            updatedAt = now
-                        )
+                    val cancelledPurchase = existing.copy(
+                        status = FeedPurchaseStatus.CANCELLED.name,
+                        pendingAmount = AnimalFeedValidation.ZERO.toPlainString(),
+                        updatedAt = now,
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = existing.syncUuid.ifBlank { SyncQueueEnqueuer.newSyncUuid("FPUR") }
                     )
+                    feedDao.updatePurchase(cancelledPurchase)
+                    SyncQueueEnqueuer.enqueueFeedPurchase(database, cancelledPurchase, items, "REVERSE_OR_CORRECT", now)
                     recordFeedAuditLocked(
                         action = AuditActionType.ANIMAL_FEED_PURCHASE_CANCELLED,
                         recordId = "FEED_PUR_$purchaseId",
@@ -987,7 +1049,7 @@ class AnimalFeedRepositoryImpl(
                         now = now
                     )
                     FeedResult.Success(Unit)
-                }
+                }.also { if (it is FeedResult.Success) SyncScheduler.enqueueImmediateSync(context) }
             } catch (_: Throwable) {
                 FeedResult.Failure(FeedError.DATABASE_ERROR)
             }
@@ -1101,7 +1163,10 @@ class AnimalFeedRepositoryImpl(
                     remarks = cleanRemarks,
                     isDeleted = false,
                     createdAt = now,
-                    updatedAt = now
+                    updatedAt = now,
+                    recordVersion = 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = SyncQueueEnqueuer.newSyncUuid("FORD")
                 )
                 val orderId = feedDao.insertOrder(orderEntity)
 
@@ -1116,27 +1181,38 @@ class AnimalFeedRepositoryImpl(
                     val nextStock = AnimalFeedValidation.roundStock3((latestProd.stockQuantity - saleQty).coerceAtLeast(0.0))
                     val linePrice = AnimalFeedValidation.scale2(line.unitPrice)
                     val lineTotal = AnimalFeedValidation.scale2(BigDecimal.valueOf(saleQty).multiply(linePrice))
-
-                    feedDao.updateProduct(latestProd.copy(stockQuantity = nextStock, updatedAt = now))
-                    feedDao.insertStockMovement(
-                        FeedStockMovementEntity(
-                            ownerId = tenant.ownerId,
-                            dairyId = tenant.dairyId,
-                            productId = latestProd.productId,
-                            productNameSnapshot = latestProd.productName,
-                            unitSnapshot = latestProd.unit,
-                            movementType = FeedMovementType.SALE_OUT.name,
-                            quantityDelta = -saleQty,
-                            stockAfter = nextStock,
-                            unitCost = latestProd.purchasePrice,
-                            referenceType = "FEED_ORDER",
-                            referenceId = orderId,
-                            remarks = "$orderNo • ${customer.customerName}",
-                            actorName = tenant.actorName,
-                            movementDate = saleDate,
-                            createdAt = now + idx
-                        )
+                    val prodUuid = latestProd.syncUuid.ifBlank { SyncQueueEnqueuer.newSyncUuid("FPROD") }
+                    val updatedProd = latestProd.copy(
+                        stockQuantity = nextStock,
+                        updatedAt = now,
+                        recordVersion = latestProd.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = prodUuid
                     )
+                    feedDao.updateProduct(updatedProd)
+                    SyncQueueEnqueuer.enqueueFeedProduct(database, updatedProd, "UPDATE", now)
+                    val mov = FeedStockMovementEntity(
+                        ownerId = tenant.ownerId,
+                        dairyId = tenant.dairyId,
+                        productId = latestProd.productId,
+                        productNameSnapshot = latestProd.productName,
+                        unitSnapshot = latestProd.unit,
+                        movementType = FeedMovementType.SALE_OUT.name,
+                        quantityDelta = -saleQty,
+                        stockAfter = nextStock,
+                        unitCost = latestProd.purchasePrice,
+                        referenceType = "FEED_ORDER",
+                        referenceId = orderId,
+                        remarks = "$orderNo • ${customer.customerName}",
+                        actorName = tenant.actorName,
+                        movementDate = saleDate,
+                        createdAt = now + idx,
+                        recordVersion = 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = SyncQueueEnqueuer.newSyncUuid("FMOV")
+                    )
+                    val movId = feedDao.insertStockMovement(mov)
+                    SyncQueueEnqueuer.enqueueFeedStockMovement(database, mov.copy(movementId = movId), updatedProd.productCode, prodUuid, "CREATE", now)
                     itemEntities.add(
                         FeedOrderItemEntity(
                             orderId = orderId,
@@ -1151,6 +1227,7 @@ class AnimalFeedRepositoryImpl(
                     summaryParts.add("${latestProd.productName} x${formatQty(saleQty)}")
                 }
                 feedDao.insertOrderItems(itemEntities)
+                val savedOrderItems = feedDao.getOrderItems(orderId)
                 val itemsSummary = summaryParts.joinToString(", ")
 
                 var duesTxId: Long? = null
@@ -1242,7 +1319,8 @@ class AnimalFeedRepositoryImpl(
                     )
                 }
 
-                val savedItems = feedDao.getOrderItems(orderId).map { it.toDomain() }
+                val savedItems = savedOrderItems.map { it.toDomain() }
+                SyncQueueEnqueuer.enqueueFeedOrder(database, finalOrder, savedOrderItems, "CREATE", now)
                 recordFeedAuditLocked(
                     action = AuditActionType.ANIMAL_FEED_SALE_CREATED,
                     recordId = "FEED_ORD_$orderId",
@@ -1363,9 +1441,13 @@ class AnimalFeedRepositoryImpl(
                         settlementMode = FeedSettlementMode.DEDUCT_FROM_BILL.name,
                         linkedDuesTxId = duesTxId,
                         linkedAdjustmentTxId = adjTxId,
-                        updatedAt = now
+                        updatedAt = now,
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = existing.syncUuid.ifBlank { SyncQueueEnqueuer.newSyncUuid("FORD") }
                     )
                     feedDao.updateOrder(updatedOrder)
+                    SyncQueueEnqueuer.enqueueFeedOrder(database, updatedOrder, feedDao.getOrderItems(orderId), "UPDATE", now)
 
                     ledgerAuditDao.insert(
                         LedgerAuditEntity(
@@ -1430,26 +1512,38 @@ class AnimalFeedRepositoryImpl(
                     items.forEachIndexed { idx, item ->
                         feedDao.getProductById(item.productId)?.let { prod ->
                             val restoredStock = AnimalFeedValidation.roundStock3(prod.stockQuantity + item.quantity)
-                            feedDao.updateProduct(prod.copy(stockQuantity = restoredStock, updatedAt = now))
-                            feedDao.insertStockMovement(
-                                FeedStockMovementEntity(
-                                    ownerId = tenant.ownerId,
-                                    dairyId = tenant.dairyId,
-                                    productId = prod.productId,
-                                    productNameSnapshot = prod.productName,
-                                    unitSnapshot = prod.unit,
-                                    movementType = FeedMovementType.SALE_REVERSAL.name,
-                                    quantityDelta = item.quantity,
-                                    stockAfter = restoredStock,
-                                    unitCost = prod.purchasePrice,
-                                    referenceType = "FEED_ORDER_CANCEL",
-                                    referenceId = orderId,
-                                    remarks = cleanReason ?: "Cancelled ${existing.orderNumber}",
-                                    actorName = tenant.actorName,
-                                    movementDate = today,
-                                    createdAt = now + idx
-                                )
+                            val prodUuid = prod.syncUuid.ifBlank { SyncQueueEnqueuer.newSyncUuid("FPROD") }
+                            val updatedProd = prod.copy(
+                                stockQuantity = restoredStock,
+                                updatedAt = now,
+                                recordVersion = prod.recordVersion + 1,
+                                syncStatus = SyncRecordStatus.PENDING.name,
+                                syncUuid = prodUuid
                             )
+                            feedDao.updateProduct(updatedProd)
+                            SyncQueueEnqueuer.enqueueFeedProduct(database, updatedProd, "UPDATE", now)
+                            val mov = FeedStockMovementEntity(
+                                ownerId = tenant.ownerId,
+                                dairyId = tenant.dairyId,
+                                productId = prod.productId,
+                                productNameSnapshot = prod.productName,
+                                unitSnapshot = prod.unit,
+                                movementType = FeedMovementType.SALE_REVERSAL.name,
+                                quantityDelta = item.quantity,
+                                stockAfter = restoredStock,
+                                unitCost = prod.purchasePrice,
+                                referenceType = "FEED_ORDER_CANCEL",
+                                referenceId = orderId,
+                                remarks = cleanReason ?: "Cancelled ${existing.orderNumber}",
+                                actorName = tenant.actorName,
+                                movementDate = today,
+                                createdAt = now + idx,
+                                recordVersion = 1,
+                                syncStatus = SyncRecordStatus.PENDING.name,
+                                syncUuid = SyncQueueEnqueuer.newSyncUuid("FMOV")
+                            )
+                            val movId = feedDao.insertStockMovement(mov)
+                            SyncQueueEnqueuer.enqueueFeedStockMovement(database, mov.copy(movementId = movId), updatedProd.productCode, prodUuid, "CREATE", now)
                         }
                     }
 
@@ -1480,14 +1574,17 @@ class AnimalFeedRepositoryImpl(
                         }
                     }
 
-                    feedDao.updateOrder(
-                        existing.copy(
-                            status = FeedOrderStatus.CANCELLED.name,
-                            pendingDueAmount = AnimalFeedValidation.ZERO.toPlainString(),
-                            billDeductedAmount = AnimalFeedValidation.ZERO.toPlainString(),
-                            updatedAt = now
-                        )
+                    val cancelledOrder = existing.copy(
+                        status = FeedOrderStatus.CANCELLED.name,
+                        pendingDueAmount = AnimalFeedValidation.ZERO.toPlainString(),
+                        billDeductedAmount = AnimalFeedValidation.ZERO.toPlainString(),
+                        updatedAt = now,
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = existing.syncUuid.ifBlank { SyncQueueEnqueuer.newSyncUuid("FORD") }
                     )
+                    feedDao.updateOrder(cancelledOrder)
+                    SyncQueueEnqueuer.enqueueFeedOrder(database, cancelledOrder, items, "REVERSE_OR_CORRECT", now)
                     recordFeedAuditLocked(
                         action = AuditActionType.ANIMAL_FEED_SALE_CREATED,
                         recordId = "FEED_ORD_$orderId",
@@ -1594,14 +1691,17 @@ class AnimalFeedRepositoryImpl(
                         description = "${ord.orderNumber}: $itemsSummary",
                         now = now
                     )
-                    feedDao.updateOrder(
-                        ord.copy(
-                            paidLaterAmount = nextPaidLater.toPlainString(),
-                            pendingDueAmount = nextPend.toPlainString(),
-                            linkedDuesTxId = updatedDuesTxId,
-                            updatedAt = now
-                        )
+                    val updatedOrd = ord.copy(
+                        paidLaterAmount = nextPaidLater.toPlainString(),
+                        pendingDueAmount = nextPend.toPlainString(),
+                        linkedDuesTxId = updatedDuesTxId,
+                        updatedAt = now,
+                        recordVersion = ord.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = ord.syncUuid.ifBlank { SyncQueueEnqueuer.newSyncUuid("FORD") }
                     )
+                    feedDao.updateOrder(updatedOrd)
+                    SyncQueueEnqueuer.enqueueFeedOrder(database, updatedOrd, feedDao.getOrderItems(ord.orderId), "UPDATE", now)
                     allocations.put(
                         JSONObject().apply {
                             put("orderId", ord.orderId)
@@ -1629,10 +1729,14 @@ class AnimalFeedRepositoryImpl(
                     status = FeedPaymentStatus.POSTED.name,
                     reversedAt = null,
                     createdAt = now,
-                    updatedAt = now
+                    updatedAt = now,
+                    recordVersion = 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = SyncQueueEnqueuer.newSyncUuid("FPAY")
                 )
                 val paymentId = feedDao.insertPayment(paymentEntity)
                 val savedPayment = paymentEntity.copy(paymentId = paymentId)
+                SyncQueueEnqueuer.enqueueFeedPayment(database, savedPayment, "CREATE", now)
 
                 recordFeedAuditLocked(
                     action = AuditActionType.ANIMAL_FEED_PAYMENT_RECORDED,
@@ -1713,28 +1817,34 @@ class AnimalFeedRepositoryImpl(
                                             description = "${ord.orderNumber}: $itemsSummary",
                                             now = now
                                         )
-                                        feedDao.updateOrder(
-                                            ord.copy(
-                                                paidLaterAmount = nextPaidLater.toPlainString(),
-                                                pendingDueAmount = nextPending.toPlainString(),
-                                                linkedDuesTxId = updatedDuesTxId,
-                                                updatedAt = now
-                                            )
+                                        val updatedOrd = ord.copy(
+                                            paidLaterAmount = nextPaidLater.toPlainString(),
+                                            pendingDueAmount = nextPending.toPlainString(),
+                                            linkedDuesTxId = updatedDuesTxId,
+                                            updatedAt = now,
+                                            recordVersion = ord.recordVersion + 1,
+                                            syncStatus = SyncRecordStatus.PENDING.name,
+                                            syncUuid = ord.syncUuid.ifBlank { SyncQueueEnqueuer.newSyncUuid("FORD") }
                                         )
+                                        feedDao.updateOrder(updatedOrd)
+                                        SyncQueueEnqueuer.enqueueFeedOrder(database, updatedOrd, feedDao.getOrderItems(ord.orderId), "UPDATE", now)
                                     }
                                 }
                             }
                         }
                     }
 
-                    feedDao.updatePayment(
-                        payment.copy(
-                            status = FeedPaymentStatus.REVERSED.name,
-                            reversedAt = now,
-                            remarks = cleanReason ?: payment.remarks,
-                            updatedAt = now
-                        )
+                    val reversedPay = payment.copy(
+                        status = FeedPaymentStatus.REVERSED.name,
+                        reversedAt = now,
+                        remarks = cleanReason ?: payment.remarks,
+                        updatedAt = now,
+                        recordVersion = payment.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = payment.syncUuid.ifBlank { SyncQueueEnqueuer.newSyncUuid("FPAY") }
                     )
+                    feedDao.updatePayment(reversedPay)
+                    SyncQueueEnqueuer.enqueueFeedPayment(database, reversedPay, "REVERSE_OR_CORRECT", now)
                     recordFeedAuditLocked(
                         action = AuditActionType.ANIMAL_FEED_PAYMENT_RECORDED,
                         recordId = "FEED_PAY_$paymentId",

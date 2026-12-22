@@ -11,7 +11,8 @@ import androidx.room.PrimaryKey
     indices = [
         Index(value = ["mobileNumber"], unique = true),
         Index(value = ["ownerCode"]),
-        Index(value = ["accountStatus"])
+        Index(value = ["accountStatus"]),
+        Index(value = ["firebaseUid"])
     ]
 )
 data class OwnerEntity(
@@ -48,7 +49,9 @@ data class OwnerEntity(
     val lockedUntilMillis: Long? = null,
     val lastLoginAt: Long? = null,
     @ColumnInfo(defaultValue = "1")
-    val sessionVersion: Long = 1L
+    val sessionVersion: Long = 1L,
+    val firebaseUid: String? = null,
+    val authEmail: String? = null
 )
 
 @Entity(

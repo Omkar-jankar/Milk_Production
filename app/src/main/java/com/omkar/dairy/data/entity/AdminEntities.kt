@@ -82,7 +82,8 @@ data class OwnerSubscriptionEntity(
         Index(value = ["ownerId"], unique = true),
         Index(value = ["mobileNumber"], unique = true),
         Index(value = ["ownerCode"], unique = true),
-        Index(value = ["tenantDairyId"])
+        Index(value = ["tenantDairyId"]),
+        Index(value = ["firebaseUid"])
     ]
 )
 data class OwnerAuthMappingEntity(
@@ -94,7 +95,8 @@ data class OwnerAuthMappingEntity(
     val tenantDairyId: String,
     val mobileNumber: String,
     val accountStatus: String, // ACTIVE, INACTIVE, SUSPENDED
-    val updatedAt: Long
+    val updatedAt: Long,
+    val firebaseUid: String? = null
 )
 
 @Entity(

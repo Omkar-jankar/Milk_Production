@@ -3,12 +3,15 @@ package com.omkar.dairy.data.sync
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.omkar.dairy.data.local.KeystoreCryptoManager
 import com.omkar.dairy.data.local.OmkarDairyDatabase
+import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.owner.FirebaseOwnerCloudAuthGateway
 import com.omkar.dairy.domain.model.SyncRunResult
 import com.omkar.dairy.utils.ConnectivityMonitor
 
 /**
- * Phase 9: Background WorkManager worker for automatic offline-first cloud sync retry.
+ * Phase 9 + Phase 17: Background WorkManager worker for automatic offline-first bidirectional cloud sync.
  */
 class CloudSyncWorker(
     appContext: Context,
@@ -27,7 +30,9 @@ class CloudSyncWorker(
             context = applicationContext,
             database = db,
             syncPreferences = syncPrefs,
-            connectivityMonitor = ConnectivityMonitor(applicationContext)
+            connectivityMonitor = ConnectivityMonitor(applicationContext),
+            sessionPreferences = SessionPreferences(applicationContext, KeystoreCryptoManager()),
+            ownerCloudAuthGateway = FirebaseOwnerCloudAuthGateway(applicationContext)
         )
         return when (val outcome = service.syncPendingQueue(includeFailed = true)) {
             is SyncRunResult.Completed -> {

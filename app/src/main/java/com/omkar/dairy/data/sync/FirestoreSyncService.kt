@@ -18,9 +18,16 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.omkar.dairy.data.entity.AuthSessionEntity
+import com.omkar.dairy.data.entity.RegisteredDeviceEntity
 import com.omkar.dairy.data.entity.SyncQueueEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
+import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.local.SessionState
+import com.omkar.dairy.data.owner.OwnerCloudAuthGateway
+import com.omkar.dairy.data.owner.OwnerCloudStatusCheck
 import com.omkar.dairy.data.receipt.CustomerCloudSlipService
+import com.omkar.dairy.domain.model.SessionRole
 import com.omkar.dairy.domain.model.SyncEntityType
 import com.omkar.dairy.domain.model.SyncRecordStatus
 import com.omkar.dairy.domain.model.SyncRunResult
@@ -45,7 +52,10 @@ class FirestoreSyncService(
     private val context: Context,
     private val database: OmkarDairyDatabase,
     private val syncPreferences: SyncPreferences,
-    private val connectivityMonitor: ConnectivityMonitor
+    private val connectivityMonitor: ConnectivityMonitor,
+    private val sessionPreferences: SessionPreferences? = null,
+    private val ownerCloudAuthGateway: OwnerCloudAuthGateway? = null,
+    private val tenantTransport: TenantCloudSyncTransport? = null
 ) {
     private val auth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
     private val firestore: FirebaseFirestore by lazy {
@@ -53,6 +63,11 @@ class FirestoreSyncService(
             FirebaseApp.getInstance(),
             context.getString(R.string.firestore_database_id)
         )
+    }
+    private val resolvedTenantTransport: TenantCloudSyncTransport by lazy {
+        tenantTransport ?: FirestoreTenantCloudSyncTransport {
+            runCatching { firestore }.getOrNull()
+        }
     }
 
     fun getCurrentUser(): FirebaseUser? = runCatching { auth.currentUser }.getOrNull()
@@ -107,6 +122,20 @@ class FirestoreSyncService(
 
     suspend fun syncPendingQueue(includeFailed: Boolean = true): SyncRunResult =
         withContext(Dispatchers.IO) {
+            val activeSession = sessionPreferences?.getSessionState()
+            if (activeSession != null &&
+                activeSession.isLoggedIn &&
+                activeSession.role == SessionRole.OWNER &&
+                !activeSession.tenantDairyId.isNullOrBlank() &&
+                !activeSession.ownerFirebaseUid.isNullOrBlank() &&
+                activeSession.ownerId != null
+            ) {
+                return@withContext syncTenantBidirectional(
+                    session = activeSession,
+                    includeFailed = includeFailed
+                )
+            }
+
             val user = getCurrentUser()
             if (user == null) {
                 val reason = "Google Sign-In required for Cloud Sync"
@@ -199,6 +228,329 @@ class FirestoreSyncService(
                 conflictCount = conflicts
             )
         }
+
+    private suspend fun syncTenantBidirectional(
+        session: SessionState,
+        includeFailed: Boolean
+    ): SyncRunResult {
+        val tenantDairyId = session.tenantDairyId.orEmpty()
+        val ownerUid = session.ownerFirebaseUid.orEmpty()
+        val localOwnerId = session.ownerId ?: return SyncRunResult.AuthRequired("Owner session missing")
+        val localDairyId = session.dairyId
+            ?: database.dairyProfileDao().getDairyProfileByOwnerId(localOwnerId)?.dairyId
+            ?: localOwnerId
+
+        val checkNow = System.currentTimeMillis()
+        if (!connectivityMonitor.isCurrentlyOnline()) {
+            if (ownerUid.isNotBlank() && sessionPreferences?.isOfflineGraceExpired(session, checkNow) == true) {
+                val reason = "Offline verification grace period expired; online verification required"
+                syncPreferences.recordSyncResult(state = "AUTH_REQUIRED", errorMessage = reason)
+                return SyncRunResult.AuthRequired(reason)
+            }
+            val reason = "Device offline; changes saved locally"
+            syncPreferences.recordSyncResult(state = "OFFLINE", errorMessage = reason)
+            return SyncRunResult.Completed(0, 0, 0, skippedReason = reason)
+        }
+
+        // 1. Enforce cloud Owner ACTIVE status, sessionVersion, and single-device session revocation before syncing data.
+        ownerCloudAuthGateway?.let { gateway ->
+            when (
+                val statusCheck = gateway.checkOwnerAndSessionStatus(
+                    ownerUid = ownerUid,
+                    tenantDairyId = tenantDairyId,
+                    sessionId = session.sessionId,
+                    localSessionVersion = session.sessionVersion
+                )
+            ) {
+                is OwnerCloudStatusCheck.Blocked -> {
+                    database.ownerDao().getOwnerById(localOwnerId)?.let { owner ->
+                        database.ownerDao().updateOwner(owner.copy(accountStatus = statusCheck.status.name))
+                    }
+                    sessionPreferences?.clearCloudVerification()
+                    runCatching { gateway.signOutOwner() }
+                    sessionPreferences?.clearSession(lockedByInactivity = false)
+                    val reason = "Account status is ${statusCheck.status.name}"
+                    syncPreferences.recordSyncResult(state = "AUTH_REQUIRED", errorMessage = reason)
+                    return SyncRunResult.AuthRequired(reason)
+                }
+                OwnerCloudStatusCheck.NotFound -> {
+                    session.sessionId?.let { sid ->
+                        database.phase15SecurityDao().revokeSessionById(
+                            sid,
+                            System.currentTimeMillis(),
+                            "Owner cloud account not found or deleted"
+                        )
+                    }
+                    sessionPreferences?.clearCloudVerification()
+                    runCatching { gateway.signOutOwner() }
+                    sessionPreferences?.clearSession(lockedByInactivity = false)
+                    val reason = "Owner cloud account not found or deleted"
+                    syncPreferences.recordSyncResult(state = "AUTH_REQUIRED", errorMessage = reason)
+                    return SyncRunResult.AuthRequired(reason)
+                }
+                is OwnerCloudStatusCheck.SessionVersionStale -> {
+                    database.ownerDao().getOwnerById(localOwnerId)?.let { owner ->
+                        database.ownerDao().updateOwner(
+                            owner.copy(
+                                sessionVersion = maxOf(owner.sessionVersion, statusCheck.remoteSessionVersion),
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                    session.sessionId?.let { sid ->
+                        database.phase15SecurityDao().revokeSessionById(
+                            sid,
+                            System.currentTimeMillis(),
+                            "Session expired due to newer account version"
+                        )
+                    }
+                    runCatching { gateway.signOutOwner() }
+                    sessionPreferences?.clearSession(lockedByInactivity = false)
+                    val reason = "Session expired due to newer account version"
+                    syncPreferences.recordSyncResult(state = "AUTH_REQUIRED", errorMessage = reason)
+                    return SyncRunResult.AuthRequired(reason)
+                }
+                OwnerCloudStatusCheck.SessionRevoked -> {
+                    session.sessionId?.let { sid ->
+                        database.phase15SecurityDao().revokeSessionById(
+                            sid,
+                            System.currentTimeMillis(),
+                            "Revoked from another device"
+                        )
+                    }
+                    runCatching { gateway.signOutOwner() }
+                    sessionPreferences?.clearSession(lockedByInactivity = false)
+                    val reason = "This device session was revoked"
+                    syncPreferences.recordSyncResult(state = "AUTH_REQUIRED", errorMessage = reason)
+                    return SyncRunResult.AuthRequired(reason)
+                }
+                is OwnerCloudStatusCheck.Active -> {
+                    val verifiedNow = System.currentTimeMillis()
+                    sessionPreferences?.recordCloudVerification(ownerUid, verifiedNow)
+                    database.ownerDao().getOwnerById(localOwnerId)?.let { owner ->
+                        val remoteProfile = statusCheck.profile
+                        if (owner.accountStatus != remoteProfile.accountStatus.name ||
+                            (remoteProfile.ownerName.isNotBlank() && owner.ownerName != remoteProfile.ownerName) ||
+                            remoteProfile.sessionVersion > owner.sessionVersion
+                        ) {
+                            database.ownerDao().updateOwner(
+                                owner.copy(
+                                    ownerName = remoteProfile.ownerName.ifBlank { owner.ownerName },
+                                    accountStatus = remoteProfile.accountStatus.name,
+                                    sessionVersion = maxOf(owner.sessionVersion, remoteProfile.sessionVersion),
+                                    updatedAt = verifiedNow
+                                )
+                            )
+                        }
+                    }
+                }
+                OwnerCloudStatusCheck.OfflineOrUnavailable -> {
+                    val offlineNow = System.currentTimeMillis()
+                    if (ownerUid.isNotBlank() && sessionPreferences?.isOfflineGraceExpired(session, offlineNow) == true) {
+                        val reason = "Offline verification grace period expired; online verification required"
+                        syncPreferences.recordSyncResult(state = "AUTH_REQUIRED", errorMessage = reason)
+                        return SyncRunResult.AuthRequired(reason)
+                    }
+                    val reason = "Cloud verification unavailable; changes saved locally"
+                    syncPreferences.recordSyncResult(state = "OFFLINE", errorMessage = reason)
+                    return SyncRunResult.Completed(0, 0, 0, skippedReason = reason)
+                }
+            }
+        }
+
+        syncPreferences.setSyncing()
+        val queueDao = database.syncQueueDao()
+        val pendingItems = queueDao.getPendingOrFailedItems().filter {
+            includeFailed || it.status == SyncRecordStatus.PENDING.name
+        }
+
+        var synced = 0
+        var failed = 0
+        var conflicts = 0
+        var lastErr: String? = null
+
+        // 2. PUSH local pending domain mutations to /dairies/{tenantDairyId}/sync_records
+        for (item in pendingItems) {
+            val entityType = SyncEntityType.fromCode(item.entityType)
+            if (entityType == SyncEntityType.AUDIT_HISTORY || entityType == SyncEntityType.RECYCLE_BIN) {
+                continue
+            }
+            when (val outcome = pushTenantQueueItem(tenantDairyId, ownerUid, item, entityType)) {
+                ItemOutcome.SYNCED -> synced++
+                ItemOutcome.CONFLICT -> conflicts++
+                is ItemOutcome.FAILED -> {
+                    failed++
+                    lastErr = outcome.reason
+                }
+            }
+        }
+
+        // 3. PULL remote tenant mutations since lastPulledAt and apply in dependency order without duplicates
+        val lastPulledAt = syncPreferences.getLastPulledAt(tenantDairyId)
+        val pullResult = resolvedTenantTransport.pullRecords(tenantDairyId, lastPulledAt)
+        if (pullResult.isSuccess) {
+            val pulledRecords = pullResult.getOrNull().orEmpty()
+            if (pulledRecords.isNotEmpty()) {
+                val applySummary = TenantRecordApplier(database).applyRemoteBatch(
+                    expectedTenantDairyId = tenantDairyId,
+                    ownerId = localOwnerId,
+                    dairyId = localDairyId,
+                    records = pulledRecords
+                )
+                synced += applySummary.appliedCount
+                conflicts += applySummary.conflictCount
+                val maxTs = pulledRecords.maxOfOrNull { it.updatedAtMillis } ?: lastPulledAt
+                if (maxTs > lastPulledAt) {
+                    syncPreferences.setLastPulledAt(tenantDairyId, maxTs)
+                }
+            }
+        } else {
+            val pullErr = pullResult.exceptionOrNull()?.let {
+                com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(
+                    it.localizedMessage ?: it.javaClass.simpleName
+                )
+            } ?: "Cloud pull failed"
+            failed++
+            lastErr = pullErr
+        }
+
+        // 4. Synchronize multi-device registry and session list into local Room for Security Dashboard
+        ownerCloudAuthGateway?.let { gateway ->
+            runCatching {
+                val securityDao = database.phase15SecurityDao()
+                val remoteDevices = gateway.fetchDevices(tenantDairyId)
+                for (rd in remoteDevices) {
+                    val existing = securityDao.getDeviceById(rd.deviceId)
+                    securityDao.upsertDevice(
+                        RegisteredDeviceEntity(
+                            deviceId = rd.deviceId,
+                            actorRole = SessionRole.OWNER.name,
+                            actorId = localOwnerId,
+                            ownerId = localOwnerId,
+                            dairyId = localDairyId,
+                            deviceName = rd.deviceName,
+                            deviceModel = rd.deviceModel,
+                            osVersion = rd.osVersion,
+                            isTrusted = rd.isTrusted,
+                            firstSeenAtMillis = existing?.firstSeenAtMillis?.let { minOf(it, rd.firstSeenAtMillis) } ?: rd.firstSeenAtMillis,
+                            lastSeenAtMillis = maxOf(existing?.lastSeenAtMillis ?: 0L, rd.lastSeenAtMillis),
+                            loginCount = maxOf(existing?.loginCount ?: 1, rd.loginCount)
+                        )
+                    )
+                }
+                val remoteSessions = gateway.fetchSessions(tenantDairyId)
+                for (rs in remoteSessions) {
+                    val isCurrent = rs.sessionId == session.sessionId
+                    val existing = securityDao.getSessionById(rs.sessionId)
+                    securityDao.upsertSession(
+                        AuthSessionEntity(
+                            sessionId = rs.sessionId,
+                            actorRole = SessionRole.OWNER.name,
+                            actorId = localOwnerId,
+                            ownerId = localOwnerId,
+                            dairyId = localDairyId,
+                            actorLabel = existing?.actorLabel ?: (database.ownerDao().getOwnerById(localOwnerId)?.ownerName ?: "Dairy Owner"),
+                            deviceId = rs.deviceId,
+                            deviceName = rs.deviceName,
+                            sessionVersion = rs.sessionVersion,
+                            createdAtMillis = if (rs.createdAtMillis > 0L) rs.createdAtMillis else (existing?.createdAtMillis ?: System.currentTimeMillis()),
+                            lastActiveAtMillis = maxOf(existing?.lastActiveAtMillis ?: 0L, rs.lastActiveAtMillis),
+                            expiresAtMillis = if (rs.expiresAtMillis > 0L) rs.expiresAtMillis else (existing?.expiresAtMillis ?: (System.currentTimeMillis() + 86_400_000L)),
+                            isCurrentDevice = isCurrent,
+                            isRevoked = rs.isRevoked || (existing?.isRevoked == true),
+                            revokedAtMillis = rs.revokedAtMillis ?: existing?.revokedAtMillis,
+                            revokedReason = rs.revokedReason ?: existing?.revokedReason,
+                            suspiciousFlag = existing?.suspiciousFlag ?: false,
+                            suspiciousReason = existing?.suspiciousReason
+                        )
+                    )
+                }
+            }
+        }
+
+        val finishedAt = System.currentTimeMillis()
+        val finalState = when {
+            conflicts > 0 -> "CONFLICT"
+            failed > 0 -> "PARTIAL_ERROR"
+            else -> "SYNCED"
+        }
+        syncPreferences.recordSyncResult(
+            state = finalState,
+            succeededAt = if (failed == 0) finishedAt else syncPreferences.getState().lastSuccessfulSyncAt,
+            attemptAt = finishedAt,
+            errorMessage = lastErr
+        )
+        return SyncRunResult.Completed(
+            syncedCount = synced,
+            failedCount = failed,
+            conflictCount = conflicts
+        )
+    }
+
+    private suspend fun pushTenantQueueItem(
+        tenantDairyId: String,
+        ownerUid: String,
+        item: SyncQueueEntity,
+        entityType: SyncEntityType
+    ): ItemOutcome {
+        val queueDao = database.syncQueueDao()
+        val now = System.currentTimeMillis()
+        queueDao.update(item.copy(status = SyncRecordStatus.SYNCING.name, updatedAt = now))
+
+        val opId = sanitizeId(item.operationId)
+        val syncUuid = sanitizeId(item.syncUuid)
+        val recordKey = sanitizeId("${entityType.name}_$syncUuid")
+        val localJsonObj = runCatching { JSONObject(item.payloadJson) }.getOrElse { JSONObject() }
+        val isDeleted = localJsonObj.optBoolean("isDeleted", false) || localJsonObj.optInt("isDeleted", 0) == 1
+        val localRecordIdLong = item.localRecordId.toLongOrNull() ?: 0L
+        val checksum = SyncQueueEnqueuer.sha256Hex(item.payloadJson)
+
+        val request = TenantPushRequest(
+            tenantDairyId = tenantDairyId,
+            ownerUid = ownerUid,
+            recordKey = recordKey,
+            operationId = opId,
+            entityType = entityType,
+            localRecordId = localRecordIdLong,
+            syncUuid = syncUuid,
+            operationType = item.operationType,
+            recordVersion = item.recordVersion.coerceAtLeast(1),
+            deleted = isDeleted,
+            financialProtected = item.isFinancialProtected,
+            checksumSha256 = checksum,
+            payloadJson = item.payloadJson
+        )
+
+        return when (val res = resolvedTenantTransport.pushRecord(request)) {
+            TenantPushResult.Committed,
+            TenantPushResult.AlreadyApplied -> {
+                markQueueAndEntitySynced(item)
+                ItemOutcome.SYNCED
+            }
+            is TenantPushResult.Conflict -> {
+                val detectedAt = System.currentTimeMillis()
+                database.withTransaction {
+                    database.syncQueueDao().update(
+                        item.copy(
+                            status = SyncRecordStatus.CONFLICT.name,
+                            conflictLocalJson = item.payloadJson,
+                            conflictRemoteJson = res.remote.payloadJson,
+                            conflictRemoteVersion = res.remote.recordVersion,
+                            conflictRemoteUpdatedAt = res.remote.updatedAtMillis,
+                            conflictDetectedAt = detectedAt,
+                            updatedAt = detectedAt
+                        )
+                    )
+                    updateEntitySyncStatusLocked(entityType, localRecordIdLong, SyncRecordStatus.CONFLICT.name)
+                }
+                ItemOutcome.CONFLICT
+            }
+            is TenantPushResult.Failed -> {
+                markQueueFailed(item, res.reason)
+                ItemOutcome.FAILED(res.reason)
+            }
+        }
+    }
 
     private sealed interface ItemOutcome {
         data object SYNCED : ItemOutcome
@@ -567,14 +919,46 @@ class FirestoreSyncService(
                     database.salarySlipDao().update(it.copy(syncStatus = syncStatus))
                 }
             }
-            SyncEntityType.ADVANCE_ADJUSTMENT,
-            SyncEntityType.FEED_PRODUCT,
-            SyncEntityType.FEED_STOCK_MOVEMENT,
-            SyncEntityType.FEED_PURCHASE,
-            SyncEntityType.FEED_ORDER,
-            SyncEntityType.FEED_PAYMENT,
-            SyncEntityType.DAIRY_EXPENSE,
-            SyncEntityType.DAIRY_INCOME,
+            SyncEntityType.ADVANCE_ADJUSTMENT -> {
+                database.advanceAdjustmentDao().getById(localId)?.let {
+                    database.tenantSyncDao().updateAdvanceAdjustment(it.copy(syncStatus = syncStatus))
+                }
+            }
+            SyncEntityType.FEED_PRODUCT -> {
+                database.tenantSyncDao().getFeedProductById(localId)?.let {
+                    database.tenantSyncDao().updateFeedProduct(it.copy(syncStatus = syncStatus))
+                }
+            }
+            SyncEntityType.FEED_STOCK_MOVEMENT -> {
+                database.tenantSyncDao().getFeedMovementById(localId)?.let {
+                    database.tenantSyncDao().updateFeedMovement(it.copy(syncStatus = syncStatus))
+                }
+            }
+            SyncEntityType.FEED_PURCHASE -> {
+                database.tenantSyncDao().getFeedPurchaseById(localId)?.let {
+                    database.tenantSyncDao().updateFeedPurchase(it.copy(syncStatus = syncStatus))
+                }
+            }
+            SyncEntityType.FEED_ORDER -> {
+                database.tenantSyncDao().getFeedOrderById(localId)?.let {
+                    database.tenantSyncDao().updateFeedOrder(it.copy(syncStatus = syncStatus))
+                }
+            }
+            SyncEntityType.FEED_PAYMENT -> {
+                database.tenantSyncDao().getFeedPaymentById(localId)?.let {
+                    database.tenantSyncDao().updateFeedPayment(it.copy(syncStatus = syncStatus))
+                }
+            }
+            SyncEntityType.DAIRY_EXPENSE -> {
+                database.tenantSyncDao().getDairyExpenseById(localId)?.let {
+                    database.tenantSyncDao().updateDairyExpense(it.copy(syncStatus = syncStatus))
+                }
+            }
+            SyncEntityType.DAIRY_INCOME -> {
+                database.tenantSyncDao().getDairyIncomeById(localId)?.let {
+                    database.tenantSyncDao().updateDairyIncome(it.copy(syncStatus = syncStatus))
+                }
+            }
             SyncEntityType.SECURITY_EVENT -> Unit
         }
     }

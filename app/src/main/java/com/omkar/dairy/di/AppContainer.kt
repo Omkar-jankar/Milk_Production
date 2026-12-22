@@ -86,6 +86,10 @@ class AppContainer(context: Context) {
         com.omkar.dairy.data.admin.FirebaseAdminCloudAuthVerifier(appContext)
     }
 
+    val ownerCloudAuthGateway: com.omkar.dairy.data.owner.OwnerCloudAuthGateway by lazy {
+        com.omkar.dairy.data.owner.FirebaseOwnerCloudAuthGateway(appContext)
+    }
+
     val helplineConfigRepository: HelplineConfigRepository by lazy {
         HelplineConfigRepositoryImpl(
             database = database,
@@ -101,7 +105,8 @@ class AppContainer(context: Context) {
             database = database,
             sessionPreferences = sessionPreferences,
             context = appContext,
-            adminCloudAuthVerifier = adminCloudAuthVerifier
+            adminCloudAuthVerifier = adminCloudAuthVerifier,
+            ownerCloudAuthGateway = ownerCloudAuthGateway
         )
     }
 
@@ -109,7 +114,9 @@ class AppContainer(context: Context) {
         OwnerRepositoryImpl(
             database = database,
             sessionPreferences = sessionPreferences,
-            adminCloudAuthVerifier = adminCloudAuthVerifier
+            adminCloudAuthVerifier = adminCloudAuthVerifier,
+            context = appContext,
+            ownerCloudAuthGateway = ownerCloudAuthGateway
         )
     }
 
@@ -236,7 +243,9 @@ class AppContainer(context: Context) {
             context = appContext,
             database = database,
             syncPreferences = syncPreferences,
-            connectivityMonitor = connectivityMonitor
+            connectivityMonitor = connectivityMonitor,
+            sessionPreferences = sessionPreferences,
+            ownerCloudAuthGateway = ownerCloudAuthGateway
         )
     }
 
@@ -289,7 +298,8 @@ class AppContainer(context: Context) {
             database = database,
             sessionPreferences = sessionPreferences,
             backupPreferences = backupPreferences,
-            firebaseBackupService = firebaseBackupService
+            firebaseBackupService = firebaseBackupService,
+            ownerCloudAuthGateway = ownerCloudAuthGateway
         )
     }
 }

@@ -45,6 +45,7 @@ import com.omkar.dairy.data.dao.ReportAuditDao
 import com.omkar.dairy.data.dao.ReportDao
 import com.omkar.dairy.data.dao.SalarySlipDao
 import com.omkar.dairy.data.dao.SyncQueueDao
+import com.omkar.dairy.data.dao.TenantSyncDao
 import com.omkar.dairy.data.entity.AdminAccountEntity
 import com.omkar.dairy.data.entity.AdminAuditLogEntity
 import com.omkar.dairy.data.entity.AdvanceAdjustmentEntity
@@ -151,7 +152,7 @@ import com.omkar.dairy.data.entity.SyncQueueEntity
         RestoreHistoryEntity::class,
         SalarySlipEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = false
 )
 abstract class OmkarDairyDatabase : RoomDatabase() {
@@ -194,6 +195,7 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
     abstract fun dairyFinanceDao(): DairyFinanceDao
     abstract fun phase15SecurityDao(): Phase15SecurityDao
     abstract fun salarySlipDao(): SalarySlipDao
+    abstract fun tenantSyncDao(): TenantSyncDao
 
     companion object {
         const val DATABASE_NAME = "omkar_dairy.db"
@@ -1946,6 +1948,37 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v16 -> v17 non-destructive migration.
+         * Phase 17 Multi-Device Owner Login & Bidirectional Cloud Sync:
+         * - Links local owners and owner_auth_mappings to cloud Firebase Auth UID / synthetic authEmail
+         *   (never stores plaintext passwords or password hashes in Firestore).
+         * - Adds recordVersion, syncStatus, and syncUuid to Animal Feed tables for idempotent pull/push sync.
+         */
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `firebaseUid` TEXT")
+                db.execSQL("ALTER TABLE `owners` ADD COLUMN `authEmail` TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_owners_firebaseUid` ON `owners` (`firebaseUid`)")
+
+                db.execSQL("ALTER TABLE `owner_auth_mappings` ADD COLUMN `firebaseUid` TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_owner_auth_mappings_firebaseUid` ON `owner_auth_mappings` (`firebaseUid`)")
+
+                val feedTables = listOf(
+                    "feed_products",
+                    "feed_stock_movements",
+                    "feed_purchases",
+                    "feed_orders",
+                    "feed_customer_payments"
+                )
+                for (table in feedTables) {
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `recordVersion` INTEGER NOT NULL DEFAULT 1")
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `syncStatus` TEXT NOT NULL DEFAULT 'PENDING'")
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `syncUuid` TEXT NOT NULL DEFAULT ''")
+                }
+            }
+        }
+
         val MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -1961,7 +1994,8 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
             MIGRATION_12_13,
             MIGRATION_13_14,
             MIGRATION_14_15,
-            MIGRATION_15_16
+            MIGRATION_15_16,
+            MIGRATION_16_17
         )
 
         @Volatile

@@ -13,6 +13,7 @@ import com.omkar.dairy.data.local.SessionPreferences
 import com.omkar.dairy.data.local.SessionState
 import com.omkar.dairy.data.receipt.FinancePdfAndExportGenerator
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
+import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.AdminDairyFinancialSummaryRow
 import com.omkar.dairy.domain.model.AdminFinancialOverview
 import com.omkar.dairy.domain.model.AuditActionType
@@ -433,6 +434,7 @@ class DairyFinanceRepositoryImpl(
                     )
                     val id = expenseDao.insert(entity)
                     val saved = entity.copy(expenseId = id)
+                    SyncQueueEnqueuer.enqueueDairyExpense(database, saved, "CREATE", now)
                     activityDao.insertActivity(
                         ApplicationActivityEntity(
                             action = "DAIRY_EXPENSE_RECORDED",
@@ -463,7 +465,7 @@ class DairyFinanceRepositoryImpl(
                         createdAtMillis = now
                     )
                     FinanceResult.Success(saved.toDomain())
-                }
+                }.also { if (it is FinanceResult.Success) SyncScheduler.enqueueImmediateSync(context) }
             }.getOrElse {
                 FinanceResult.Failure(FinanceError.DATABASE_ERROR, it.message)
             }
@@ -536,6 +538,7 @@ class DairyFinanceRepositoryImpl(
                     syncStatus = SyncRecordStatus.PENDING.name
                 )
                 expenseDao.update(updated)
+                SyncQueueEnqueuer.enqueueDairyExpense(database, updated, "UPDATE", now)
                 val beforeMap = mapOf(
                     "title" to existing.title,
                     "category" to (existing.customCategoryName ?: existing.category),
@@ -567,7 +570,7 @@ class DairyFinanceRepositoryImpl(
                     createdAtMillis = now
                 )
                 FinanceResult.Success(updated.toDomain())
-            }
+            }.also { if (it is FinanceResult.Success) SyncScheduler.enqueueImmediateSync(context) }
         }.getOrElse {
             FinanceResult.Failure(FinanceError.DATABASE_ERROR, it.message)
         }
@@ -597,9 +600,11 @@ class DairyFinanceRepositoryImpl(
                     paymentMode = paymentMode.name,
                     updatedBy = scope.actorName,
                     updatedAt = now,
-                    recordVersion = existing.recordVersion + 1
+                    recordVersion = existing.recordVersion + 1,
+                    syncStatus = SyncRecordStatus.PENDING.name
                 )
                 expenseDao.update(updated)
+                SyncQueueEnqueuer.enqueueDairyExpense(database, updated, "UPDATE", now)
                 AuditRecorder.recordInTransaction(
                     database = database,
                     module = AuditModule.EXPENSE,
@@ -612,7 +617,7 @@ class DairyFinanceRepositoryImpl(
                     createdAtMillis = now
                 )
                 FinanceResult.Success(updated.toDomain())
-            }
+            }.also { if (it is FinanceResult.Success) SyncScheduler.enqueueImmediateSync(context) }
         }.getOrElse { FinanceResult.Failure(FinanceError.DATABASE_ERROR, it.message) }
     }
 
@@ -633,17 +638,18 @@ class DairyFinanceRepositoryImpl(
             val now = System.currentTimeMillis()
             return@withContext runCatching {
                 database.withTransaction {
-                    expenseDao.update(
-                        existing.copy(
-                            isDeleted = 1,
-                            deletedAt = now,
-                            deletedBy = scope.actorName,
-                            deletionReason = reason?.trim()?.takeIf { it.isNotEmpty() },
-                            updatedBy = scope.actorName,
-                            updatedAt = now,
-                            recordVersion = existing.recordVersion + 1
-                        )
+                    val deleted = existing.copy(
+                        isDeleted = 1,
+                        deletedAt = now,
+                        deletedBy = scope.actorName,
+                        deletionReason = reason?.trim()?.takeIf { it.isNotEmpty() },
+                        updatedBy = scope.actorName,
+                        updatedAt = now,
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name
                     )
+                    expenseDao.update(deleted)
+                    SyncQueueEnqueuer.enqueueDairyExpense(database, deleted, "SOFT_DELETE", now)
                     AuditRecorder.recordInTransaction(
                         database = database,
                         module = AuditModule.EXPENSE,
@@ -656,7 +662,7 @@ class DairyFinanceRepositoryImpl(
                         createdAtMillis = now
                     )
                     FinanceResult.Success(Unit)
-                }
+                }.also { if (it is FinanceResult.Success) SyncScheduler.enqueueImmediateSync(context) }
             }.getOrElse { FinanceResult.Failure(FinanceError.DATABASE_ERROR, it.message) }
         }
 
@@ -684,9 +690,11 @@ class DairyFinanceRepositoryImpl(
                         deletionReason = null,
                         updatedBy = scope.actorName,
                         updatedAt = now,
-                        recordVersion = existing.recordVersion + 1
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name
                     )
                     expenseDao.update(restored)
+                    SyncQueueEnqueuer.enqueueDairyExpense(database, restored, "RESTORE", now)
                     AuditRecorder.recordInTransaction(
                         database = database,
                         module = AuditModule.EXPENSE,
@@ -698,7 +706,7 @@ class DairyFinanceRepositoryImpl(
                         createdAtMillis = now
                     )
                     FinanceResult.Success(restored.toDomain())
-                }
+                }.also { if (it is FinanceResult.Success) SyncScheduler.enqueueImmediateSync(context) }
             }.getOrElse { FinanceResult.Failure(FinanceError.DATABASE_ERROR, it.message) }
         }
 
@@ -974,6 +982,7 @@ class DairyFinanceRepositoryImpl(
                     )
                     val id = financeDao.insertIncome(entity)
                     val saved = entity.copy(incomeId = id)
+                    SyncQueueEnqueuer.enqueueDairyIncome(database, saved, "CREATE", now)
                     activityDao.insertActivity(
                         ApplicationActivityEntity(
                             action = "DAIRY_INCOME_RECORDED",
@@ -1004,7 +1013,7 @@ class DairyFinanceRepositoryImpl(
                         createdAtMillis = now
                     )
                     FinanceResult.Success(saved.toDomain())
-                }
+                }.also { if (it is FinanceResult.Success) SyncScheduler.enqueueImmediateSync(context) }
             }.getOrElse { FinanceResult.Failure(FinanceError.DATABASE_ERROR, it.message) }
         }
 
@@ -1078,6 +1087,7 @@ class DairyFinanceRepositoryImpl(
                     syncStatus = SyncRecordStatus.PENDING.name
                 )
                 financeDao.updateIncome(updated)
+                SyncQueueEnqueuer.enqueueDairyIncome(database, updated, "UPDATE", now)
                 val beforeMap = mapOf(
                     "title" to existing.incomeTitle,
                     "category" to existing.incomeCategory,
@@ -1106,7 +1116,7 @@ class DairyFinanceRepositoryImpl(
                     createdAtMillis = now
                 )
                 FinanceResult.Success(updated.toDomain())
-            }
+            }.also { if (it is FinanceResult.Success) SyncScheduler.enqueueImmediateSync(context) }
         }.getOrElse { FinanceResult.Failure(FinanceError.DATABASE_ERROR, it.message) }
     }
 
@@ -1127,17 +1137,18 @@ class DairyFinanceRepositoryImpl(
             val now = System.currentTimeMillis()
             return@withContext runCatching {
                 database.withTransaction {
-                    financeDao.updateIncome(
-                        existing.copy(
-                            isDeleted = 1,
-                            deletedAt = now,
-                            deletedBy = scope.actorName,
-                            deletionReason = reason?.trim()?.takeIf { it.isNotEmpty() },
-                            updatedBy = scope.actorName,
-                            updatedAt = now,
-                            recordVersion = existing.recordVersion + 1
-                        )
+                    val deleted = existing.copy(
+                        isDeleted = 1,
+                        deletedAt = now,
+                        deletedBy = scope.actorName,
+                        deletionReason = reason?.trim()?.takeIf { it.isNotEmpty() },
+                        updatedBy = scope.actorName,
+                        updatedAt = now,
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name
                     )
+                    financeDao.updateIncome(deleted)
+                    SyncQueueEnqueuer.enqueueDairyIncome(database, deleted, "SOFT_DELETE", now)
                     AuditRecorder.recordInTransaction(
                         database = database,
                         module = AuditModule.INCOME,
@@ -1150,7 +1161,7 @@ class DairyFinanceRepositoryImpl(
                         createdAtMillis = now
                     )
                     FinanceResult.Success(Unit)
-                }
+                }.also { if (it is FinanceResult.Success) SyncScheduler.enqueueImmediateSync(context) }
             }.getOrElse { FinanceResult.Failure(FinanceError.DATABASE_ERROR, it.message) }
         }
 
@@ -1178,9 +1189,11 @@ class DairyFinanceRepositoryImpl(
                         deletionReason = null,
                         updatedBy = scope.actorName,
                         updatedAt = now,
-                        recordVersion = existing.recordVersion + 1
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name
                     )
                     financeDao.updateIncome(restored)
+                    SyncQueueEnqueuer.enqueueDairyIncome(database, restored, "RESTORE", now)
                     AuditRecorder.recordInTransaction(
                         database = database,
                         module = AuditModule.INCOME,
@@ -1192,7 +1205,7 @@ class DairyFinanceRepositoryImpl(
                         createdAtMillis = now
                     )
                     FinanceResult.Success(restored.toDomain())
-                }
+                }.also { if (it is FinanceResult.Success) SyncScheduler.enqueueImmediateSync(context) }
             }.getOrElse { FinanceResult.Failure(FinanceError.DATABASE_ERROR, it.message) }
         }
 
@@ -1217,9 +1230,11 @@ class DairyFinanceRepositoryImpl(
                         transactionStatus = FinanceTransactionStatus.REVERSED.name,
                         updatedBy = scope.actorName,
                         updatedAt = now,
-                        recordVersion = existing.recordVersion + 1
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name
                     )
                     financeDao.updateIncome(reversed)
+                    SyncQueueEnqueuer.enqueueDairyIncome(database, reversed, "REVERSE_OR_CORRECT", now)
                     AuditRecorder.recordInTransaction(
                         database = database,
                         module = AuditModule.INCOME,
@@ -1233,7 +1248,7 @@ class DairyFinanceRepositoryImpl(
                         createdAtMillis = now
                     )
                     FinanceResult.Success(reversed.toDomain())
-                }
+                }.also { if (it is FinanceResult.Success) SyncScheduler.enqueueImmediateSync(context) }
             }.getOrElse { FinanceResult.Failure(FinanceError.DATABASE_ERROR, it.message) }
         }
 

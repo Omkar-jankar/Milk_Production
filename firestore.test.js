@@ -924,6 +924,612 @@ test("Server-only credential, User ID index, rate limit, and setup lock collecti
   }
 });
 
+// --- Phase 17 Security Hardening Tests ---
 
+const P17_ADMIN_UID = "h9K4s20x5LOQ9tOHUBxreDj9GZU2";
+const P17_OWNER_A_UID = "owner_a_uid_01";
+const P17_OWNER_B_UID = "owner_b_uid_02";
+const P17_TENANT_A = "dairy_own_00001";
+const P17_TENANT_B = "dairy_own_00002";
+const P17_DIR_KEY_A = "0123456789abcdef0123456789abcdef";
+const P17_DIR_KEY_B = "fedcba9876543210fedcba9876543210";
 
+function pastDate(msAgo = 2000) {
+  return new Date(Date.now() - msAgo);
+}
 
+function buildOwnerProfile(uid, ownerCode, tenantDairyId, status = "ACTIVE", now = pastDate()) {
+  const emailLocal = ownerCode.toLowerCase().replace(/[^a-z0-9-]/g, "-");
+  return {
+    ownerUid: uid,
+    ownerCode,
+    tenantDairyId,
+    authEmail: `${emailLocal}@owners.dairysphere.app`,
+    ownerName: "Test Owner",
+    mobileNumber: "9876543210",
+    fullAddress: "Pune",
+    village: "Baramati",
+    taluka: "Baramati",
+    district: "Pune",
+    state: "Maharashtra",
+    registrationDate: "2026-01-01",
+    status,
+    sessionVersion: 1,
+    dairyName: "Test Dairy",
+    dairyContactNumber: "9876543210",
+    planType: "MONTHLY",
+    validFrom: "2026-01-01",
+    paymentStatus: "PAID",
+    updatedAt: now,
+  };
+}
+
+function buildAccessMeta(ownerUid, ownerCode, tenantDairyId, status = "ACTIVE", now = pastDate()) {
+  return {
+    ownerUid,
+    ownerCode,
+    tenantDairyId,
+    status,
+    updatedAt: now,
+  };
+}
+
+function buildDeviceDoc(ownerUid, tenantDairyId, deviceId, overrides = {}) {
+  const nowMs = Date.now() - 5000;
+  return {
+    deviceId,
+    ownerUid,
+    tenantDairyId,
+    deviceName: "Pixel 8",
+    deviceModel: "Google Pixel 8",
+    osVersion: "Android 15",
+    isTrusted: true,
+    firstSeenAtMillis: nowMs,
+    lastSeenAtMillis: nowMs,
+    loginCount: 1,
+    updatedAt: pastDate(),
+    ...overrides,
+  };
+}
+
+function buildSessionDoc(ownerUid, tenantDairyId, sessionId, deviceId, overrides = {}) {
+  const nowMs = Date.now() - 5000;
+  return {
+    sessionId,
+    ownerUid,
+    tenantDairyId,
+    deviceId,
+    deviceName: "Pixel 8",
+    sessionVersion: 1,
+    createdAtMillis: nowMs,
+    lastActiveAtMillis: nowMs,
+    expiresAtMillis: nowMs + 86400000,
+    isRevoked: false,
+    updatedAt: pastDate(),
+    ...overrides,
+  };
+}
+
+function buildTenantSyncRecord(ownerUid, tenantDairyId, recordKey, overrides = {}) {
+  const now = pastDate();
+  return {
+    tenantDairyId,
+    ownerUid,
+    recordKey,
+    entityType: "CUSTOMER",
+    localRecordId: 101,
+    syncUuid: "cust-uuid-101",
+    recordVersion: 1,
+    deleted: false,
+    financialProtected: false,
+    checksumSha256: VALID_SHA256,
+    payloadJson: '{"name":"Ramesh","code":"C001"}',
+    lastOperationId: "op_001",
+    clientUpdatedAtMillis: Date.now() - 2000,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function buildTenantSyncOperation(ownerUid, tenantDairyId, operationId, overrides = {}) {
+  return {
+    tenantDairyId,
+    ownerUid,
+    operationId,
+    entityType: "CUSTOMER",
+    localRecordId: 101,
+    syncUuid: "cust-uuid-101",
+    operationType: "CREATE",
+    recordVersion: 1,
+    appliedAt: pastDate(),
+    ...overrides,
+  };
+}
+
+async function seedPhase17Fixtures({ statusA = "ACTIVE", metaStatusA = statusA, statusB = "ACTIVE" } = {}) {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.doc(`admins/${P17_ADMIN_UID}`).set({
+      uid: P17_ADMIN_UID,
+      role: "ADMIN",
+      adminCode: "ADM-001",
+      status: "ACTIVE",
+      active: true,
+    });
+    await db.doc(`owners/${P17_OWNER_A_UID}`).set(
+      buildOwnerProfile(P17_OWNER_A_UID, "OWN-00001", P17_TENANT_A, statusA)
+    );
+    await db.doc(`dairies/${P17_TENANT_A}/meta/access`).set(
+      buildAccessMeta(P17_OWNER_A_UID, "OWN-00001", P17_TENANT_A, metaStatusA)
+    );
+    await db.doc(`owner_login_directory/${P17_DIR_KEY_A}`).set({
+      authEmail: "own-00001@owners.dairysphere.app",
+      updatedAt: pastDate(),
+    });
+    await db.doc(`owners/${P17_OWNER_B_UID}`).set(
+      buildOwnerProfile(P17_OWNER_B_UID, "OWN-00002", P17_TENANT_B, statusB)
+    );
+    await db.doc(`dairies/${P17_TENANT_B}/meta/access`).set(
+      buildAccessMeta(P17_OWNER_B_UID, "OWN-00002", P17_TENANT_B, statusB)
+    );
+    await db.doc(`owner_login_directory/${P17_DIR_KEY_B}`).set({
+      authEmail: "own-00002@owners.dairysphere.app",
+      updatedAt: pastDate(),
+    });
+  });
+}
+
+test("Phase 17: Existing Global Admin manages owners, directory, and meta/access; non-admin denied", async () => {
+  await seedPhase17Fixtures();
+  const adminDb = testEnv.authenticatedContext(P17_ADMIN_UID, { admin: true, role: "ADMIN" }).firestore();
+  const ownerDb = testEnv.authenticatedContext(P17_OWNER_A_UID).firestore();
+  const fakeAdminDb = testEnv.authenticatedContext(P17_OWNER_A_UID, { admin: true, role: "ADMIN" }).firestore();
+
+  // Admin self read & owner list
+  await assertSucceeds(adminDb.doc(`admins/${P17_ADMIN_UID}`).get());
+  await assertSucceeds(adminDb.collection("owners").get());
+
+  // Admin creates owner profile + directory + access meta cleanly
+  const newUid = "owner_c_uid_03";
+  const newTenant = "dairy_own_00003";
+  const newKey = "abcdef0123456789abcdef0123456789";
+  await assertSucceeds(
+    adminDb.doc(`owners/${newUid}`).set(buildOwnerProfile(newUid, "OWN-00003", newTenant, "ACTIVE"))
+  );
+  await assertSucceeds(
+    adminDb.doc(`dairies/${newTenant}/meta/access`).set(buildAccessMeta(newUid, "OWN-00003", newTenant, "ACTIVE"))
+  );
+  await assertSucceeds(
+    adminDb.doc(`owner_login_directory/${newKey}`).set({
+      authEmail: "own-00003@owners.dairysphere.app",
+      updatedAt: pastDate(),
+    })
+  );
+
+  // Admin cannot store password fields or extra fields in owners or directory
+  await assertFails(
+    adminDb.doc(`owners/${P17_OWNER_A_UID}`).update({ passwordHash: "abc" })
+  );
+  await assertFails(
+    adminDb.doc(`owners/${P17_OWNER_A_UID}`).update({ recoveryKey: "xyz" })
+  );
+  await assertFails(
+    adminDb.doc(`owners/${P17_OWNER_A_UID}`).update({ ownerCode: "OWN-99999" })
+  );
+  await assertFails(
+    adminDb.doc(`owners/${P17_OWNER_A_UID}`).delete()
+  );
+
+  // Non-admin and claim-spoofed user (missing /admins doc) denied
+  await assertFails(ownerDb.collection("owners").get());
+  await assertFails(ownerDb.doc(`owners/${P17_OWNER_A_UID}`).update({ status: "ACTIVE" }));
+  await assertFails(fakeAdminDb.collection("owners").get());
+  await assertFails(fakeAdminDb.doc(`owner_login_directory/${newKey}`).delete());
+});
+
+test("Phase 17: owner_login_directory blocks list, invalid keys, and status/tenant/password disclosure", async () => {
+  await seedPhase17Fixtures();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const adminDb = testEnv.authenticatedContext(P17_ADMIN_UID, { admin: true, role: "ADMIN" }).firestore();
+
+  // Valid 32-hex lookup succeeds and returns ONLY { authEmail, updatedAt }
+  const snap = await assertSucceeds(unauthDb.doc(`owner_login_directory/${P17_DIR_KEY_A}`).get());
+  const data = snap.data();
+  if (!data || Object.keys(data).sort().join(",") !== "authEmail,updatedAt") {
+    throw new Error(`Unexpected directory fields exposed: ${Object.keys(data || {}).join(",")}`);
+  }
+
+  // Listing / enumeration denied
+  await assertFails(unauthDb.collection("owner_login_directory").get());
+  await assertFails(adminDb.collection("owner_login_directory").get());
+
+  // Non-32-hex key denied
+  await assertFails(unauthDb.doc("owner_login_directory/9876543210").get());
+  await assertFails(unauthDb.doc("owner_login_directory/OWN-00001").get());
+  await assertFails(
+    adminDb.doc("owner_login_directory/shortkey").set({
+      authEmail: "own-00001@owners.dairysphere.app",
+      updatedAt: pastDate(),
+    })
+  );
+
+  // Even Global Admin cannot store status, ownerCode, tenantDairyId, or password fields in directory
+  await assertFails(
+    adminDb.doc(`owner_login_directory/${P17_DIR_KEY_A}`).set({
+      authEmail: "own-00001@owners.dairysphere.app",
+      status: "SUSPENDED",
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(
+    adminDb.doc(`owner_login_directory/${P17_DIR_KEY_A}`).set({
+      authEmail: "own-00001@owners.dairysphere.app",
+      ownerCode: "OWN-00001",
+      tenantDairyId: P17_TENANT_A,
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(
+    adminDb.doc(`owner_login_directory/${P17_DIR_KEY_A}`).set({
+      authEmail: "own-00001@owners.dairysphere.app",
+      password: "secret",
+      updatedAt: pastDate(),
+    })
+  );
+});
+
+test("Phase 17: Multiple active Owner devices, one-device logout, individual revocation, and one-way latch", async () => {
+  await seedPhase17Fixtures();
+  const ownerADb = testEnv.authenticatedContext(P17_OWNER_A_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(P17_ADMIN_UID, { admin: true, role: "ADMIN" }).firestore();
+
+  // Register Device A & Session A, Device B & Session B simultaneously
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/devices/dev_a`).set(
+      buildDeviceDoc(P17_OWNER_A_UID, P17_TENANT_A, "dev_a", { deviceName: "Phone A" })
+    )
+  );
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_a`).set(
+      buildSessionDoc(P17_OWNER_A_UID, P17_TENANT_A, "sess_a", "dev_a", { deviceName: "Phone A" })
+    )
+  );
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/devices/dev_b`).set(
+      buildDeviceDoc(P17_OWNER_A_UID, P17_TENANT_A, "dev_b", { deviceName: "Phone B" })
+    )
+  );
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_b`).set(
+      buildSessionDoc(P17_OWNER_A_UID, P17_TENANT_A, "sess_b", "dev_b", { deviceName: "Phone B" })
+    )
+  );
+
+  // Device A cannot be created with shadow fields or pre-revoked session
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_bad`).set(
+      buildSessionDoc(P17_OWNER_A_UID, P17_TENANT_A, "sess_bad", "dev_a", { isRevoked: true })
+    )
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/devices/dev_bad`).set(
+      buildDeviceDoc(P17_OWNER_A_UID, P17_TENANT_A, "dev_bad", { extra: "x" })
+    )
+  );
+
+  // One-device logout/revocation marks ONLY Session A as revoked
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_a`).update({
+      isRevoked: true,
+      revokedAtMillis: Date.now() - 1000,
+      revokedReason: "LOGOUT",
+      updatedAt: pastDate(),
+    })
+  );
+
+  // Session B remains active and can send heartbeat update
+  const sessBSnap = await assertSucceeds(ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_b`).get());
+  if (sessBSnap.data().isRevoked !== false) {
+    throw new Error("Logging out Device A must not revoke Device B");
+  }
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_b`).update({
+      lastActiveAtMillis: Date.now() - 500,
+      updatedAt: pastDate(),
+    })
+  );
+
+  // Revoked Session A cannot be unrevoked, mutated, or deleted (even by Admin!)
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_a`).update({
+      isRevoked: false,
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(
+    adminDb.doc(`dairies/${P17_TENANT_A}/sessions/sess_a`).update({
+      isRevoked: false,
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_a`).update({
+      deviceName: "Hijacked",
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_a`).delete());
+  await assertFails(adminDb.doc(`dairies/${P17_TENANT_A}/sessions/sess_a`).delete());
+
+  // Immutable session/device identifiers cannot be tampered with
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_b`).update({
+      deviceId: "dev_a",
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_b`).update({
+      sessionVersion: 99,
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/devices/dev_b`).update({
+      firstSeenAtMillis: 0,
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(ownerADb.doc(`dairies/${P17_TENANT_A}/devices/dev_b`).delete());
+  await assertSucceeds(adminDb.doc(`dairies/${P17_TENANT_A}/devices/dev_b`).delete());
+});
+
+test("Phase 17: Cross-tenant access strictly denied for Owner B on Owner A resources", async () => {
+  await seedPhase17Fixtures();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.doc(`dairies/${P17_TENANT_A}/devices/dev_a`).set(buildDeviceDoc(P17_OWNER_A_UID, P17_TENANT_A, "dev_a"));
+    await db.doc(`dairies/${P17_TENANT_A}/sessions/sess_a`).set(buildSessionDoc(P17_OWNER_A_UID, P17_TENANT_A, "sess_a", "dev_a"));
+    await db.doc(`dairies/${P17_TENANT_A}/sync_records/CUSTOMER_101`).set(
+      buildTenantSyncRecord(P17_OWNER_A_UID, P17_TENANT_A, "CUSTOMER_101")
+    );
+  });
+
+  const ownerBDb = testEnv.authenticatedContext(P17_OWNER_B_UID).firestore();
+  await assertFails(ownerBDb.doc(`owners/${P17_OWNER_A_UID}`).get());
+  await assertFails(ownerBDb.doc(`dairies/${P17_TENANT_A}/meta/access`).get());
+  await assertFails(ownerBDb.doc(`dairies/${P17_TENANT_A}/devices/dev_a`).get());
+  await assertFails(ownerBDb.collection(`dairies/${P17_TENANT_A}/devices`).get());
+  await assertFails(ownerBDb.doc(`dairies/${P17_TENANT_A}/sessions/sess_a`).get());
+  await assertFails(ownerBDb.doc(`dairies/${P17_TENANT_A}/sessions/sess_a`).update({ isRevoked: true, revokedAtMillis: Date.now(), updatedAt: pastDate() }));
+  await assertFails(ownerBDb.doc(`dairies/${P17_TENANT_A}/sync_records/CUSTOMER_101`).get());
+  await assertFails(ownerBDb.collection(`dairies/${P17_TENANT_A}/sync_records`).get());
+  await assertFails(
+    ownerBDb.doc(`dairies/${P17_TENANT_A}/sync_records/CUSTOMER_999`).set(
+      buildTenantSyncRecord(P17_OWNER_B_UID, P17_TENANT_A, "CUSTOMER_999")
+    )
+  );
+  await assertFails(
+    ownerBDb.doc(`dairies/${P17_TENANT_A}/sync_operations/op_b`).set(
+      buildTenantSyncOperation(P17_OWNER_B_UID, P17_TENANT_A, "op_b")
+    )
+  );
+  await assertFails(ownerBDb.collection(`dairies/${P17_TENANT_A}/audit_history`).get());
+  await assertFails(ownerBDb.collection(`dairies/${P17_TENANT_A}/recycle_bin`).get());
+});
+
+test("Phase 17: Suspended/Inactive Owner denied via meta/access OR /owners/{uid} status", async () => {
+  // Case 1: Both SUSPENDED
+  await seedPhase17Fixtures({ statusA: "SUSPENDED", metaStatusA: "SUSPENDED" });
+  const ownerADb = testEnv.authenticatedContext(P17_OWNER_A_UID).firestore();
+  await assertFails(ownerADb.collection(`dairies/${P17_TENANT_A}/sync_records`).get());
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sync_records/CUSTOMER_101`).set(
+      buildTenantSyncRecord(P17_OWNER_A_UID, P17_TENANT_A, "CUSTOMER_101")
+    )
+  );
+  await assertFails(ownerADb.collection(`dairies/${P17_TENANT_A}/devices`).get());
+  await assertFails(ownerADb.collection(`dairies/${P17_TENANT_A}/sessions`).get());
+
+  // Case 2: /owners/{uid} is SUSPENDED even when meta/access is stale ACTIVE
+  await testEnv.clearFirestore();
+  await seedPhase17Fixtures({ statusA: "SUSPENDED", metaStatusA: "ACTIVE" });
+  await assertFails(ownerADb.collection(`dairies/${P17_TENANT_A}/sync_records`).get());
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sync_records/CUSTOMER_101`).set(
+      buildTenantSyncRecord(P17_OWNER_A_UID, P17_TENANT_A, "CUSTOMER_101")
+    )
+  );
+
+  // Case 3: meta/access is INACTIVE even when /owners/{uid} is ACTIVE
+  await testEnv.clearFirestore();
+  await seedPhase17Fixtures({ statusA: "ACTIVE", metaStatusA: "INACTIVE" });
+  await assertFails(ownerADb.collection(`dairies/${P17_TENANT_A}/sync_records`).get());
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sync_records/CUSTOMER_101`).set(
+      buildTenantSyncRecord(P17_OWNER_A_UID, P17_TENANT_A, "CUSTOMER_101")
+    )
+  );
+});
+
+test("Phase 17: Strict tenant sync_records, sync_operations, audit_history, and recycle_bin validation", async () => {
+  await seedPhase17Fixtures();
+  const ownerADb = testEnv.authenticatedContext(P17_OWNER_A_UID).firestore();
+
+  // Valid create + financial protection update
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sync_records/MILK_101`).set(
+      buildTenantSyncRecord(P17_OWNER_A_UID, P17_TENANT_A, "MILK_101", {
+        entityType: "MILK_COLLECTION",
+        financialProtected: true,
+      })
+    )
+  );
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sync_records/MILK_101`).update({
+      recordVersion: 2,
+      payloadJson: '{"name":"Ramesh","liters":12.5}',
+      lastOperationId: "op_002",
+      clientUpdatedAtMillis: Date.now() - 1000,
+      updatedAt: pastDate(),
+    })
+  );
+
+  // Denied: ownerUid mismatch, shadow field, password field, version downgrade, unprotecting financial, immutable field change, delete
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sync_records/CUST_BAD1`).set(
+      buildTenantSyncRecord(P17_OWNER_B_UID, P17_TENANT_A, "CUST_BAD1")
+    )
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sync_records/CUST_BAD2`).set(
+      buildTenantSyncRecord(P17_OWNER_A_UID, P17_TENANT_A, "CUST_BAD2", { extraAdminFlag: true })
+    )
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sync_records/CUST_BAD3`).set(
+      buildTenantSyncRecord(P17_OWNER_A_UID, P17_TENANT_A, "CUST_BAD3", { password: "leak" })
+    )
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sync_records/MILK_101`).update({
+      recordVersion: 1,
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sync_records/MILK_101`).update({
+      financialProtected: false,
+      recordVersion: 3,
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sync_records/MILK_101`).update({
+      localRecordId: 999,
+      recordVersion: 3,
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(ownerADb.doc(`dairies/${P17_TENANT_A}/sync_records/MILK_101`).delete());
+
+  // Immutable sync_operations
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sync_operations/op_001`).set(
+      buildTenantSyncOperation(P17_OWNER_A_UID, P17_TENANT_A, "op_001")
+    )
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sync_operations/op_bad`).set(
+      buildTenantSyncOperation(P17_OWNER_A_UID, P17_TENANT_A, "op_bad", { extra: 1 })
+    )
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sync_operations/op_001`).update({ recordVersion: 2 })
+  );
+  await assertFails(ownerADb.doc(`dairies/${P17_TENANT_A}/sync_operations/op_001`).delete());
+
+  // Strict immutable audit_history
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/audit_history/aud_001`).set({
+      tenantDairyId: P17_TENANT_A,
+      ownerUid: P17_OWNER_A_UID,
+      auditUuid: "aud_001",
+      auditId: 1,
+      moduleName: "CUSTOMER",
+      recordId: "101",
+      actionType: "CREATE",
+      actionDate: "2026-12-22",
+      actionTime: "10:00:00",
+      performedBy: "Owner",
+      syncedAt: pastDate(),
+    })
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/audit_history/aud_001`).update({ actionType: "DELETE" })
+  );
+  await assertFails(ownerADb.doc(`dairies/${P17_TENANT_A}/audit_history/aud_001`).delete());
+
+  // Strict recycle_bin lifecycle
+  const rbRef = ownerADb.doc(`dairies/${P17_TENANT_A}/recycle_bin/rb_001`);
+  await assertSucceeds(
+    rbRef.set({
+      tenantDairyId: P17_TENANT_A,
+      ownerUid: P17_OWNER_A_UID,
+      recycleUuid: "rb_001",
+      category: "CUSTOMER",
+      entityType: "CUSTOMER",
+      originalRecordId: 101,
+      displayTitle: "Ramesh",
+      displaySubtitle: "C001",
+      status: "IN_BIN",
+      deletedBy: "Owner",
+      deletedAtMillis: Date.now() - 5000,
+      updatedAt: pastDate(),
+    })
+  );
+  await assertSucceeds(
+    rbRef.update({
+      status: "RESTORED",
+      restoredAtMillis: Date.now() - 1000,
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(
+    rbRef.update({
+      status: "IN_BIN",
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(rbRef.delete());
+});
+
+test("Phase 17A: Legacy owner_login_directory merge fails and full overwrite strips extra fields", async () => {
+  await seedPhase17Fixtures();
+  const LEGACY_KEY = "11223344556677889900aabbccddeeff";
+  const adminDb = testEnv.authenticatedContext(P17_ADMIN_UID, { admin: true, role: "ADMIN" }).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  // Seed legacy document containing pre-hardening extra fields via rules-bypassed context
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`owner_login_directory/${LEGACY_KEY}`).set({
+      authEmail: "own-00001@owners.dairysphere.app",
+      ownerCode: "OWN-00001",
+      tenantDairyId: P17_TENANT_A,
+      status: "ACTIVE",
+      updatedAt: pastDate(60000),
+    });
+  });
+
+  // Merging only { authEmail, updatedAt } preserves legacy keys and MUST FAIL strict hasOnly rules
+  await assertFails(
+    adminDb.doc(`owner_login_directory/${LEGACY_KEY}`).set(
+      {
+        authEmail: "own-00001@owners.dairysphere.app",
+        updatedAt: pastDate(1000),
+      },
+      { merge: true }
+    )
+  );
+
+  // Full-document overwrite (no merge) MUST SUCCEED and strip all legacy fields
+  await assertSucceeds(
+    adminDb.doc(`owner_login_directory/${LEGACY_KEY}`).set({
+      authEmail: "own-00001@owners.dairysphere.app",
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  const overwrittenSnap = await assertSucceeds(
+    unauthDb.doc(`owner_login_directory/${LEGACY_KEY}`).get()
+  );
+  const data = overwrittenSnap.data();
+  const sortedKeys = Object.keys(data || {}).sort().join(",");
+  if (sortedKeys !== "authEmail,updatedAt") {
+    throw new Error(`Expected strictly authEmail,updatedAt after overwrite but got: ${sortedKeys}`);
+  }
+  if (data.ownerCode !== undefined || data.tenantDairyId !== undefined || data.status !== undefined) {
+    throw new Error("Legacy fields were not stripped by full-document overwrite");
+  }
+});

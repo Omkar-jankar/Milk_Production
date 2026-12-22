@@ -52,6 +52,12 @@ interface OwnerDao {
     @Query("SELECT * FROM owners WHERE mobileNumber = :mobileNumber AND ownerId != :excludeOwnerId LIMIT 1")
     suspend fun getOwnerByMobileExcludingId(mobileNumber: String, excludeOwnerId: Long): OwnerEntity?
 
+    @Query("SELECT * FROM owners WHERE firebaseUid = :firebaseUid LIMIT 1")
+    suspend fun getOwnerByFirebaseUid(firebaseUid: String): OwnerEntity?
+
+    @Query("SELECT * FROM owners WHERE ownerCode = :ownerCode COLLATE NOCASE LIMIT 1")
+    suspend fun getOwnerByCode(ownerCode: String): OwnerEntity?
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertOwner(owner: OwnerEntity): Long
 

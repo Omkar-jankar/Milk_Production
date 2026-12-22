@@ -37,7 +37,13 @@ data class FeedProductEntity(
     @ColumnInfo(defaultValue = "0")
     val isDeleted: Boolean = false,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    @ColumnInfo(defaultValue = "1")
+    val recordVersion: Int = 1,
+    @ColumnInfo(defaultValue = "'PENDING'")
+    val syncStatus: String = "PENDING",
+    @ColumnInfo(defaultValue = "''")
+    val syncUuid: String = ""
 )
 
 @Entity(
@@ -74,7 +80,13 @@ data class FeedStockMovementEntity(
     val remarks: String? = null,
     val actorName: String,
     val movementDate: String,
-    val createdAt: Long
+    val createdAt: Long,
+    @ColumnInfo(defaultValue = "1")
+    val recordVersion: Int = 1,
+    @ColumnInfo(defaultValue = "'PENDING'")
+    val syncStatus: String = "PENDING",
+    @ColumnInfo(defaultValue = "''")
+    val syncUuid: String = ""
 )
 
 @Entity(
@@ -106,7 +118,13 @@ data class FeedPurchaseEntity(
     @ColumnInfo(defaultValue = "0")
     val isDeleted: Boolean = false,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    @ColumnInfo(defaultValue = "1")
+    val recordVersion: Int = 1,
+    @ColumnInfo(defaultValue = "'PENDING'")
+    val syncStatus: String = "PENDING",
+    @ColumnInfo(defaultValue = "''")
+    val syncUuid: String = ""
 )
 
 @Entity(
@@ -186,7 +204,13 @@ data class FeedOrderEntity(
     @ColumnInfo(defaultValue = "0")
     val isDeleted: Boolean = false,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    @ColumnInfo(defaultValue = "1")
+    val recordVersion: Int = 1,
+    @ColumnInfo(defaultValue = "'PENDING'")
+    val syncStatus: String = "PENDING",
+    @ColumnInfo(defaultValue = "''")
+    val syncUuid: String = ""
 )
 
 @Entity(
@@ -259,7 +283,13 @@ data class FeedCustomerPaymentEntity(
     val status: String,
     val reversedAt: Long? = null,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    @ColumnInfo(defaultValue = "1")
+    val recordVersion: Int = 1,
+    @ColumnInfo(defaultValue = "'PENDING'")
+    val syncStatus: String = "PENDING",
+    @ColumnInfo(defaultValue = "''")
+    val syncUuid: String = ""
 )
 
 @Entity(tableName = "feed_sequences")

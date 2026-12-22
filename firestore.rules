@@ -612,5 +612,478 @@ service cloud.firestore {
                        isValidId(slipId) &&
                        existing().ownerUid == request.auth.uid;
     }
+
+    // --- Phase 17: Multi-Device Owner Login & Bidirectional Tenant Sync (Hardened, Spark-compatible) ---
+    // Note: No existing Admin/app_config/server_locks/users/customer_portal/customer_slips rules above are modified.
+    //
+    // Firebase Spark architectural limitations (honest security boundary):
+    // 1. Because all Owner devices share a single Firebase Auth UID (no Admin SDK / Cloud Functions on Spark
+    //    to mint unforgeable per-device custom claims or separate Auth UIDs per device), Firestore Rules
+    //    cannot cryptographically distinguish a revoked device from an active device on reads/writes if a
+    //    compromised client retains the shared Firebase Auth refresh token. True unforgeable per-device
+    //    revocation requires a trusted server component (Blaze Cloud Functions / custom claims or proxy).
+    // 2. Without a rate-limited server-side lookup Cloud Function on Spark, unauthenticated `get` on
+    //    /owner_login_directory/{keyHash} (keyed by 32-hex SHA-256 prefix) cannot prevent offline dictionary
+    //    probing of predictable mobile numbers or sequential owner codes. To minimize disclosure, directory
+    //    documents strictly allow ONLY { authEmail, updatedAt } — never status, ownerCode, tenantDairyId, or PII.
+
+    function hasNoPasswordFields(data) {
+      return !('password' in data) &&
+             !('passwordHash' in data) &&
+             !('passwordSalt' in data) &&
+             !('recoveryKey' in data) &&
+             !('recoveryKeyHash' in data) &&
+             !('passwordResetToken' in data) &&
+             !('pinHash' in data) &&
+             !('secretKey' in data) &&
+             !('credentialHash' in data) &&
+             !('salt' in data);
+    }
+
+    function isValidDirectoryKey(keyHash) {
+      return keyHash is string && keyHash.matches('^[a-f0-9]{32}$');
+    }
+
+    function isValidOwnerAuthEmail(email) {
+      return email is string &&
+             email.size() >= 10 &&
+             email.size() <= 128 &&
+             email.matches('^[a-z0-9\\-]+@owners\\.dairysphere\\.app$');
+    }
+
+    function isValidOwnerDirectoryDoc(data) {
+      return data.keys().hasAll(['authEmail', 'updatedAt']) &&
+             data.keys().hasOnly(['authEmail', 'updatedAt']) &&
+             isValidOwnerAuthEmail(data.authEmail) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             hasNoPasswordFields(data);
+    }
+
+    function isValidOwnerProfileCreateDoc(data, ownerUid) {
+      return data.keys().hasAll([
+               'ownerUid', 'ownerCode', 'tenantDairyId', 'authEmail', 'ownerName',
+               'mobileNumber', 'fullAddress', 'village', 'taluka', 'district', 'state',
+               'registrationDate', 'status', 'sessionVersion', 'dairyName',
+               'dairyContactNumber', 'planType', 'validFrom', 'paymentStatus', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'ownerUid', 'ownerCode', 'tenantDairyId', 'authEmail', 'ownerName',
+               'mobileNumber', 'alternateMobile', 'email', 'fullAddress', 'village',
+               'taluka', 'district', 'state', 'registrationDate', 'status',
+               'sessionVersion', 'dairyName', 'dairyCode', 'dairyContactNumber',
+               'planType', 'validFrom', 'validTill', 'paymentStatus',
+               'statusReason', 'passwordResetRequestedAt', 'updatedAt'
+             ]) &&
+             data.ownerUid is string && data.ownerUid == ownerUid &&
+             data.ownerCode is string && data.ownerCode.size() >= 1 && data.ownerCode.size() <= 40 &&
+             data.tenantDairyId is string && isValidId(data.tenantDairyId) &&
+             isValidOwnerAuthEmail(data.authEmail) &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120 &&
+             data.mobileNumber is string && data.mobileNumber.size() <= 20 &&
+             (!('alternateMobile' in data) || data.alternateMobile == null || (data.alternateMobile is string && data.alternateMobile.size() <= 20)) &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160)) &&
+             data.fullAddress is string && data.fullAddress.size() <= 400 &&
+             data.village is string && data.village.size() <= 100 &&
+             data.taluka is string && data.taluka.size() <= 100 &&
+             data.district is string && data.district.size() <= 100 &&
+             data.state is string && data.state.size() <= 100 &&
+             data.registrationDate is string && data.registrationDate.size() <= 30 &&
+             data.status in ['ACTIVE', 'INACTIVE', 'SUSPENDED'] &&
+             data.sessionVersion is int && data.sessionVersion >= 1 && data.sessionVersion <= 100000000 &&
+             data.dairyName is string && data.dairyName.size() <= 160 &&
+             (!('dairyCode' in data) || data.dairyCode == null || (data.dairyCode is string && data.dairyCode.size() <= 40)) &&
+             data.dairyContactNumber is string && data.dairyContactNumber.size() <= 20 &&
+             data.planType is string && data.planType.size() <= 40 &&
+             data.validFrom is string && data.validFrom.size() <= 30 &&
+             (!('validTill' in data) || data.validTill == null || (data.validTill is string && data.validTill.size() <= 30)) &&
+             data.paymentStatus is string && data.paymentStatus.size() <= 40 &&
+             (!('statusReason' in data) || data.statusReason == null || (data.statusReason is string && data.statusReason.size() <= 300)) &&
+             (!('passwordResetRequestedAt' in data) || data.passwordResetRequestedAt == null || (data.passwordResetRequestedAt is timestamp && data.passwordResetRequestedAt <= request.time)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             hasNoPasswordFields(data);
+    }
+
+    function isValidOwnerProfileUpdateDoc(data, existingData, ownerUid) {
+      return isValidOwnerProfileCreateDoc(data, ownerUid) &&
+             data.ownerUid == existingData.ownerUid &&
+             data.ownerCode == existingData.ownerCode &&
+             data.tenantDairyId == existingData.tenantDairyId &&
+             data.authEmail == existingData.authEmail &&
+             data.sessionVersion >= existingData.sessionVersion;
+    }
+
+    function isValidTenantAccessMeta(data, tenantDairyId) {
+      return data.keys().hasAll(['ownerUid', 'ownerCode', 'tenantDairyId', 'status', 'updatedAt']) &&
+             data.keys().hasOnly(['ownerUid', 'ownerCode', 'tenantDairyId', 'status', 'updatedAt']) &&
+             data.ownerUid is string && isValidId(data.ownerUid) &&
+             data.ownerCode is string && data.ownerCode.size() >= 1 && data.ownerCode.size() <= 40 &&
+             data.tenantDairyId is string && data.tenantDairyId == tenantDairyId &&
+             data.status in ['ACTIVE', 'INACTIVE', 'SUSPENDED'] &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             hasNoPasswordFields(data);
+    }
+
+    // Dual-checks BOTH /dairies/{tenantDairyId}/meta/access AND /owners/{request.auth.uid} so
+    // suspending or deactivating an Owner in either document immediately blocks tenant access.
+    function isActiveTenantOwner(tenantDairyId) {
+      return isSignedIn() &&
+             isValidId(tenantDairyId) &&
+             exists(/databases/$(database)/documents/dairies/$(tenantDairyId)/meta/access) &&
+             get(/databases/$(database)/documents/dairies/$(tenantDairyId)/meta/access).data.ownerUid == request.auth.uid &&
+             get(/databases/$(database)/documents/dairies/$(tenantDairyId)/meta/access).data.tenantDairyId == tenantDairyId &&
+             get(/databases/$(database)/documents/dairies/$(tenantDairyId)/meta/access).data.status == 'ACTIVE' &&
+             exists(/databases/$(database)/documents/owners/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/owners/$(request.auth.uid)).data.ownerUid == request.auth.uid &&
+             get(/databases/$(database)/documents/owners/$(request.auth.uid)).data.tenantDairyId == tenantDairyId &&
+             get(/databases/$(database)/documents/owners/$(request.auth.uid)).data.status == 'ACTIVE';
+    }
+
+    function isValidTenantDeviceDoc(data, tenantDairyId, deviceId) {
+      return data.keys().hasAll([
+               'deviceId', 'ownerUid', 'tenantDairyId', 'deviceName', 'deviceModel',
+               'osVersion', 'isTrusted', 'firstSeenAtMillis', 'lastSeenAtMillis',
+               'loginCount', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'deviceId', 'ownerUid', 'tenantDairyId', 'deviceName', 'deviceModel',
+               'osVersion', 'isTrusted', 'firstSeenAtMillis', 'lastSeenAtMillis',
+               'loginCount', 'updatedAt'
+             ]) &&
+             data.deviceId is string && data.deviceId == deviceId &&
+             data.ownerUid is string && isValidId(data.ownerUid) &&
+             data.tenantDairyId is string && data.tenantDairyId == tenantDairyId &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80 &&
+             data.deviceModel is string && data.deviceModel.size() >= 1 && data.deviceModel.size() <= 80 &&
+             data.osVersion is string && data.osVersion.size() >= 1 && data.osVersion.size() <= 40 &&
+             data.isTrusted is bool &&
+             data.firstSeenAtMillis is int && data.firstSeenAtMillis >= 0 &&
+             data.lastSeenAtMillis is int && data.lastSeenAtMillis >= data.firstSeenAtMillis &&
+             data.loginCount is int && data.loginCount >= 1 && data.loginCount <= 10000000 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             hasNoPasswordFields(data);
+    }
+
+    function isValidTenantSessionCreateDoc(data, tenantDairyId, sessionId) {
+      return data.keys().hasAll([
+               'sessionId', 'ownerUid', 'tenantDairyId', 'deviceId', 'deviceName',
+               'sessionVersion', 'createdAtMillis', 'lastActiveAtMillis',
+               'expiresAtMillis', 'isRevoked', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'sessionId', 'ownerUid', 'tenantDairyId', 'deviceId', 'deviceName',
+               'sessionVersion', 'createdAtMillis', 'lastActiveAtMillis',
+               'expiresAtMillis', 'isRevoked', 'updatedAt'
+             ]) &&
+             data.sessionId is string && data.sessionId == sessionId &&
+             data.ownerUid is string && isValidId(data.ownerUid) &&
+             data.tenantDairyId is string && data.tenantDairyId == tenantDairyId &&
+             data.deviceId is string && isValidId(data.deviceId) &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80 &&
+             data.sessionVersion is int && data.sessionVersion >= 1 && data.sessionVersion <= 100000000 &&
+             data.createdAtMillis is int && data.createdAtMillis >= 0 &&
+             data.lastActiveAtMillis is int && data.lastActiveAtMillis >= data.createdAtMillis &&
+             data.expiresAtMillis is int && data.expiresAtMillis > data.createdAtMillis &&
+             data.isRevoked == false &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             hasNoPasswordFields(data);
+    }
+
+    function isValidTenantSessionRevokeUpdate(data, existingData) {
+      return existingData.isRevoked == false &&
+             data.isRevoked == true &&
+             data.diff(existingData).affectedKeys().hasOnly([
+               'isRevoked', 'revokedAtMillis', 'revokedReason', 'updatedAt'
+             ]) &&
+             data.revokedAtMillis is int && data.revokedAtMillis >= existingData.createdAtMillis &&
+             (!('revokedReason' in data) || data.revokedReason == null || (data.revokedReason is string && data.revokedReason.size() <= 160)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTenantSessionHeartbeatUpdate(data, existingData) {
+      return existingData.isRevoked == false &&
+             data.isRevoked == false &&
+             data.diff(existingData).affectedKeys().hasOnly([
+               'deviceName', 'lastActiveAtMillis', 'expiresAtMillis', 'updatedAt'
+             ]) &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80 &&
+             data.lastActiveAtMillis is int && data.lastActiveAtMillis >= existingData.lastActiveAtMillis &&
+             data.expiresAtMillis is int && data.expiresAtMillis >= existingData.expiresAtMillis &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTenantSyncRecord(data, tenantDairyId, recordKey) {
+      return data.keys().hasAll([
+               'tenantDairyId', 'ownerUid', 'recordKey', 'entityType', 'localRecordId',
+               'syncUuid', 'recordVersion', 'deleted', 'financialProtected',
+               'checksumSha256', 'payloadJson', 'lastOperationId',
+               'clientUpdatedAtMillis', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'tenantDairyId', 'ownerUid', 'recordKey', 'entityType', 'localRecordId',
+               'syncUuid', 'recordVersion', 'deleted', 'financialProtected',
+               'checksumSha256', 'payloadJson', 'lastOperationId',
+               'clientUpdatedAtMillis', 'createdAt', 'updatedAt'
+             ]) &&
+             data.tenantDairyId is string && data.tenantDairyId == tenantDairyId &&
+             data.ownerUid is string && data.ownerUid == request.auth.uid &&
+             data.recordKey is string && data.recordKey == recordKey &&
+             data.entityType is string && isValidSyncEntityType(data.entityType) &&
+             data.localRecordId is int && data.localRecordId >= 0 &&
+             data.syncUuid is string && data.syncUuid.size() >= 1 && data.syncUuid.size() <= 128 &&
+             data.recordVersion is int && data.recordVersion >= 1 && data.recordVersion <= 100000000 &&
+             data.deleted is bool &&
+             data.financialProtected is bool &&
+             isValidSha256(data.checksumSha256) &&
+             data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 65000 &&
+             data.lastOperationId is string && isValidId(data.lastOperationId) &&
+             data.clientUpdatedAtMillis is int && data.clientUpdatedAtMillis >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             hasNoPasswordFields(data);
+    }
+
+    function isValidTenantSyncOperation(data, tenantDairyId, operationId) {
+      return data.keys().hasAll([
+               'tenantDairyId', 'ownerUid', 'operationId', 'entityType',
+               'localRecordId', 'syncUuid', 'operationType', 'recordVersion', 'appliedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'tenantDairyId', 'ownerUid', 'operationId', 'entityType',
+               'localRecordId', 'syncUuid', 'operationType', 'recordVersion', 'appliedAt'
+             ]) &&
+             data.tenantDairyId is string && data.tenantDairyId == tenantDairyId &&
+             data.ownerUid is string && data.ownerUid == request.auth.uid &&
+             data.operationId is string && data.operationId == operationId &&
+             data.entityType is string && isValidSyncEntityType(data.entityType) &&
+             data.localRecordId is int && data.localRecordId >= 0 &&
+             data.syncUuid is string && data.syncUuid.size() >= 1 && data.syncUuid.size() <= 128 &&
+             data.operationType in ['CREATE', 'UPDATE', 'SOFT_DELETE', 'RESTORE', 'REVERSE_OR_CORRECT', 'CONFLICT_RESOLVED'] &&
+             data.recordVersion is int && data.recordVersion >= 1 && data.recordVersion <= 100000000 &&
+             data.appliedAt is timestamp && data.appliedAt <= request.time &&
+             hasNoPasswordFields(data);
+    }
+
+    function isValidTenantAuditHistoryDoc(data, tenantDairyId, auditUuid) {
+      return data.keys().hasAll([
+               'tenantDairyId', 'ownerUid', 'auditUuid', 'auditId', 'moduleName',
+               'recordId', 'actionType', 'actionDate', 'actionTime', 'performedBy', 'syncedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'tenantDairyId', 'ownerUid', 'auditUuid', 'auditId', 'moduleName',
+               'recordId', 'actionType', 'actionDate', 'actionTime', 'performedBy',
+               'previousValue', 'newValue', 'diffSummary', 'reasonRemark', 'syncedAt'
+             ]) &&
+             data.tenantDairyId is string && data.tenantDairyId == tenantDairyId &&
+             data.ownerUid is string && data.ownerUid == request.auth.uid &&
+             data.auditUuid is string && data.auditUuid == auditUuid &&
+             data.auditId is int && data.auditId >= 1 &&
+             data.moduleName is string && data.moduleName.size() >= 1 && data.moduleName.size() <= 40 &&
+             data.recordId is string && data.recordId.size() >= 1 && data.recordId.size() <= 64 &&
+             data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 64 &&
+             data.actionDate is string && data.actionDate.size() >= 1 && data.actionDate.size() <= 20 &&
+             data.actionTime is string && data.actionTime.size() >= 1 && data.actionTime.size() <= 20 &&
+             data.performedBy is string && data.performedBy.size() >= 1 && data.performedBy.size() <= 80 &&
+             (!('previousValue' in data) || data.previousValue == null || (data.previousValue is string && data.previousValue.size() <= 16000)) &&
+             (!('newValue' in data) || data.newValue == null || (data.newValue is string && data.newValue.size() <= 16000)) &&
+             (!('diffSummary' in data) || data.diffSummary == null || (data.diffSummary is string && data.diffSummary.size() <= 4000)) &&
+             (!('reasonRemark' in data) || data.reasonRemark == null || (data.reasonRemark is string && data.reasonRemark.size() <= 500)) &&
+             data.syncedAt is timestamp && data.syncedAt <= request.time &&
+             hasNoPasswordFields(data);
+    }
+
+    function isValidTenantRecycleBinDoc(data, tenantDairyId, recycleUuid) {
+      return data.keys().hasAll([
+               'tenantDairyId', 'ownerUid', 'recycleUuid', 'category', 'entityType',
+               'originalRecordId', 'displayTitle', 'displaySubtitle', 'status',
+               'deletedBy', 'deletedAtMillis', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'tenantDairyId', 'ownerUid', 'recycleUuid', 'category', 'entityType',
+               'originalRecordId', 'displayTitle', 'displaySubtitle', 'status',
+               'deletedBy', 'deletionReason', 'deletedAtMillis', 'restoredAtMillis',
+               'permanentlyDeletedAtMillis', 'updatedAt'
+             ]) &&
+             data.tenantDairyId is string && data.tenantDairyId == tenantDairyId &&
+             data.ownerUid is string && data.ownerUid == request.auth.uid &&
+             data.recycleUuid is string && data.recycleUuid == recycleUuid &&
+             data.category in ['CUSTOMER', 'MILK_COLLECTION', 'RATE_CHART', 'OTHER_MASTER', 'NON_FINANCIAL'] &&
+             data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 40 &&
+             data.originalRecordId is int && data.originalRecordId >= 1 &&
+             data.displayTitle is string && data.displayTitle.size() >= 1 && data.displayTitle.size() <= 150 &&
+             data.displaySubtitle is string && data.displaySubtitle.size() <= 250 &&
+             data.status in ['IN_BIN', 'RESTORED', 'PERMANENTLY_DELETED'] &&
+             data.deletedBy is string && data.deletedBy.size() >= 1 && data.deletedBy.size() <= 80 &&
+             (!('deletionReason' in data) || data.deletionReason == null || (data.deletionReason is string && data.deletionReason.size() <= 500)) &&
+             data.deletedAtMillis is int && data.deletedAtMillis >= 0 &&
+             (!('restoredAtMillis' in data) || data.restoredAtMillis == null || (data.restoredAtMillis is int && data.restoredAtMillis >= 0)) &&
+             (!('permanentlyDeletedAtMillis' in data) || data.permanentlyDeletedAtMillis == null || (data.permanentlyDeletedAtMillis is int && data.permanentlyDeletedAtMillis >= 0)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             hasNoPasswordFields(data);
+    }
+
+    // Minimal pre-auth lookup keyed by 32-hex SHA-256 prefix of OWNER:<normalizedIdentifier>.
+    // Strictly forbids status, ownerCode, tenantDairyId, passwords, hashes, and PII.
+    match /owner_login_directory/{keyHash} {
+      allow get: if isValidDirectoryKey(keyHash);
+      allow list: if false;
+      allow create, update: if isGlobalAdmin() &&
+                               isValidDirectoryKey(keyHash) &&
+                               isValidOwnerDirectoryDoc(incoming());
+      allow delete: if isGlobalAdmin() && isValidDirectoryKey(keyHash);
+    }
+
+    // Owner cloud profile metadata (strictly no password/hash/recovery fields allowed).
+    match /owners/{ownerUid} {
+      allow get: if (isOwner(ownerUid) || isGlobalAdmin()) && isValidId(ownerUid);
+      allow list: if isGlobalAdmin();
+      allow create: if isGlobalAdmin() &&
+                       isValidId(ownerUid) &&
+                       isValidOwnerProfileCreateDoc(incoming(), ownerUid);
+      allow update: if isGlobalAdmin() &&
+                       isValidId(ownerUid) &&
+                       isValidOwnerProfileUpdateDoc(incoming(), existing(), ownerUid);
+      allow delete: if false;
+    }
+
+    match /dairies/{tenantDairyId}/meta/access {
+      allow get: if (isSignedIn() && isValidId(tenantDairyId) && resource != null && resource.data.ownerUid == request.auth.uid) ||
+                      isGlobalAdmin();
+      allow list: if false;
+      allow create: if isGlobalAdmin() &&
+                       isValidId(tenantDairyId) &&
+                       isValidTenantAccessMeta(incoming(), tenantDairyId);
+      allow update: if isGlobalAdmin() &&
+                       isValidId(tenantDairyId) &&
+                       isValidTenantAccessMeta(incoming(), tenantDairyId) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().ownerCode == existing().ownerCode &&
+                       incoming().tenantDairyId == existing().tenantDairyId;
+      allow delete: if false;
+    }
+
+    match /dairies/{tenantDairyId}/devices/{deviceId} {
+      allow get, list: if isActiveTenantOwner(tenantDairyId) || isGlobalAdmin();
+      allow create: if (isGlobalAdmin() &&
+                        isValidId(tenantDairyId) &&
+                        isValidId(deviceId) &&
+                        isValidTenantDeviceDoc(incoming(), tenantDairyId, deviceId)) ||
+                       (isActiveTenantOwner(tenantDairyId) &&
+                        isValidId(deviceId) &&
+                        incoming().ownerUid == request.auth.uid &&
+                        isValidTenantDeviceDoc(incoming(), tenantDairyId, deviceId));
+      allow update: if (isGlobalAdmin() &&
+                        isValidId(tenantDairyId) &&
+                        isValidId(deviceId) &&
+                        isValidTenantDeviceDoc(incoming(), tenantDairyId, deviceId) &&
+                        incoming().ownerUid == existing().ownerUid &&
+                        incoming().tenantDairyId == existing().tenantDairyId &&
+                        incoming().deviceId == existing().deviceId &&
+                        incoming().firstSeenAtMillis == existing().firstSeenAtMillis) ||
+                       (isActiveTenantOwner(tenantDairyId) &&
+                        isValidId(deviceId) &&
+                        isValidTenantDeviceDoc(incoming(), tenantDairyId, deviceId) &&
+                        incoming().ownerUid == existing().ownerUid &&
+                        incoming().tenantDairyId == existing().tenantDairyId &&
+                        incoming().deviceId == existing().deviceId &&
+                        incoming().firstSeenAtMillis == existing().firstSeenAtMillis &&
+                        incoming().lastSeenAtMillis >= existing().lastSeenAtMillis &&
+                        incoming().loginCount >= existing().loginCount &&
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                          'deviceName', 'deviceModel', 'osVersion', 'isTrusted',
+                          'lastSeenAtMillis', 'loginCount', 'updatedAt'
+                        ]));
+      allow delete: if isGlobalAdmin() && isValidId(tenantDairyId) && isValidId(deviceId);
+    }
+
+    match /dairies/{tenantDairyId}/sessions/{sessionId} {
+      allow get, list: if isActiveTenantOwner(tenantDairyId) || isGlobalAdmin();
+      allow create: if (isGlobalAdmin() &&
+                        isValidId(tenantDairyId) &&
+                        isValidId(sessionId) &&
+                        isValidTenantSessionCreateDoc(incoming(), tenantDairyId, sessionId)) ||
+                       (isActiveTenantOwner(tenantDairyId) &&
+                        isValidId(sessionId) &&
+                        incoming().ownerUid == request.auth.uid &&
+                        isValidTenantSessionCreateDoc(incoming(), tenantDairyId, sessionId));
+      allow update: if (isGlobalAdmin() || isActiveTenantOwner(tenantDairyId)) &&
+                       isValidId(tenantDairyId) &&
+                       isValidId(sessionId) &&
+                       hasNoPasswordFields(incoming()) &&
+                       incoming().sessionId == existing().sessionId &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().tenantDairyId == existing().tenantDairyId &&
+                       incoming().deviceId == existing().deviceId &&
+                       incoming().createdAtMillis == existing().createdAtMillis &&
+                       incoming().sessionVersion == existing().sessionVersion &&
+                       (isValidTenantSessionRevokeUpdate(incoming(), existing()) ||
+                        isValidTenantSessionHeartbeatUpdate(incoming(), existing()));
+      allow delete: if false;
+    }
+
+    match /dairies/{tenantDairyId}/sync_records/{recordKey} {
+      allow get, list: if isActiveTenantOwner(tenantDairyId) || isGlobalAdmin();
+      allow create: if isActiveTenantOwner(tenantDairyId) &&
+                       isValidId(recordKey) &&
+                       isValidTenantSyncRecord(incoming(), tenantDairyId, recordKey);
+      allow update: if isActiveTenantOwner(tenantDairyId) &&
+                       isValidId(recordKey) &&
+                       isValidTenantSyncRecord(incoming(), tenantDairyId, recordKey) &&
+                       incoming().tenantDairyId == existing().tenantDairyId &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().recordKey == existing().recordKey &&
+                       incoming().entityType == existing().entityType &&
+                       incoming().localRecordId == existing().localRecordId &&
+                       incoming().syncUuid == existing().syncUuid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().recordVersion >= existing().recordVersion &&
+                       (!existing().financialProtected || incoming().financialProtected == true) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'recordVersion', 'deleted', 'financialProtected', 'checksumSha256',
+                         'payloadJson', 'lastOperationId', 'clientUpdatedAtMillis', 'updatedAt'
+                       ]);
+      allow delete: if false;
+    }
+
+    match /dairies/{tenantDairyId}/sync_operations/{operationId} {
+      allow get, list: if isActiveTenantOwner(tenantDairyId) || isGlobalAdmin();
+      allow create: if isActiveTenantOwner(tenantDairyId) &&
+                       isValidId(operationId) &&
+                       isValidTenantSyncOperation(incoming(), tenantDairyId, operationId);
+      allow update, delete: if false;
+    }
+
+    match /dairies/{tenantDairyId}/audit_history/{auditUuid} {
+      allow get, list: if isActiveTenantOwner(tenantDairyId) || isGlobalAdmin();
+      allow create: if isActiveTenantOwner(tenantDairyId) &&
+                       isValidId(auditUuid) &&
+                       isValidTenantAuditHistoryDoc(incoming(), tenantDairyId, auditUuid);
+      allow update, delete: if false;
+    }
+
+    match /dairies/{tenantDairyId}/recycle_bin/{recycleUuid} {
+      allow get, list: if isActiveTenantOwner(tenantDairyId) || isGlobalAdmin();
+      allow create: if isActiveTenantOwner(tenantDairyId) &&
+                       isValidId(recycleUuid) &&
+                       isValidTenantRecycleBinDoc(incoming(), tenantDairyId, recycleUuid) &&
+                       incoming().status == 'IN_BIN';
+      allow update: if isActiveTenantOwner(tenantDairyId) &&
+                       isValidId(recycleUuid) &&
+                       isValidTenantRecycleBinDoc(incoming(), tenantDairyId, recycleUuid) &&
+                       incoming().tenantDairyId == existing().tenantDairyId &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().recycleUuid == existing().recycleUuid &&
+                       incoming().category == existing().category &&
+                       incoming().entityType == existing().entityType &&
+                       incoming().originalRecordId == existing().originalRecordId &&
+                       incoming().deletedBy == existing().deletedBy &&
+                       incoming().deletedAtMillis == existing().deletedAtMillis &&
+                       existing().status == 'IN_BIN' &&
+                       incoming().status in ['IN_BIN', 'RESTORED', 'PERMANENTLY_DELETED'] &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayTitle', 'displaySubtitle', 'status', 'deletionReason',
+                         'restoredAtMillis', 'permanentlyDeletedAtMillis', 'updatedAt'
+                       ]);
+      allow delete: if false;
+    }
   }
 }

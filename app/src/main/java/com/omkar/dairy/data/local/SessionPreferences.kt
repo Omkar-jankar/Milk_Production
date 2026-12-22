@@ -29,13 +29,24 @@ data class SessionState(
     val sessionId: String? = null,
     val deviceId: String? = null,
     val lastActiveAtMillis: Long = 0L,
-    val lockedByInactivity: Boolean = false
+    val lockedByInactivity: Boolean = false,
+    val tenantDairyId: String? = null,
+    val ownerFirebaseUid: String? = null,
+    val lastCloudVerifiedAtMillis: Long = 0L,
+    val lastCloudVerifiedUid: String? = null
 )
+
+const val OWNER_OFFLINE_GRACE_MILLIS: Long = 72L * 60L * 60L * 1000L
+const val OFFLINE_CLOCK_ROLLBACK_TOLERANCE_MILLIS: Long = 5L * 60L * 1000L
 
 class SessionPreferences(
     private val context: Context,
-    private val cryptoManager: KeystoreCryptoManager
+    private val cryptoManager: KeystoreCryptoManager,
+    dataStoreOverride: DataStore<Preferences>? = null
 ) {
+    private val store: DataStore<Preferences> by lazy {
+        dataStoreOverride ?: context.sessionDataStore
+    }
     private object Keys {
         val IS_LOGGED_IN = booleanPreferencesKey("is_logged_in")
         val SESSION_ROLE = stringPreferencesKey("session_role")
@@ -49,21 +60,25 @@ class SessionPreferences(
         val ENCRYPTED_SESSION_TOKEN = stringPreferencesKey("encrypted_session_token")
         val LAST_ACTIVE_AT = longPreferencesKey("last_active_at")
         val LOCKED_BY_INACTIVITY = booleanPreferencesKey("locked_by_inactivity")
+        val TENANT_DAIRY_ID = stringPreferencesKey("tenant_dairy_id")
+        val OWNER_FIREBASE_UID = stringPreferencesKey("owner_firebase_uid")
+        val LAST_CLOUD_VERIFIED_AT = longPreferencesKey("last_cloud_verified_at")
+        val LAST_CLOUD_VERIFIED_UID = stringPreferencesKey("last_cloud_verified_uid")
     }
 
     suspend fun getOrCreateInstallationDeviceId(): String {
-        val existing = context.sessionDataStore.data.first()[Keys.INSTALLATION_DEVICE_ID]
+        val existing = store.data.first()[Keys.INSTALLATION_DEVICE_ID]
         if (!existing.isNullOrBlank()) return existing
         val generated = "DEV-${UUID.randomUUID().toString().replace("-", "").take(12).uppercase()}"
-        context.sessionDataStore.edit { prefs ->
+        store.edit { prefs ->
             if (prefs[Keys.INSTALLATION_DEVICE_ID].isNullOrBlank()) {
                 prefs[Keys.INSTALLATION_DEVICE_ID] = generated
             }
         }
-        return context.sessionDataStore.data.first()[Keys.INSTALLATION_DEVICE_ID] ?: generated
+        return store.data.first()[Keys.INSTALLATION_DEVICE_ID] ?: generated
     }
 
-    val sessionStateFlow: Flow<SessionState> = context.sessionDataStore.data.map { prefs ->
+    val sessionStateFlow: Flow<SessionState> = store.data.map { prefs ->
         val tokenEncrypted = prefs[Keys.ENCRYPTED_SESSION_TOKEN]
         val decrypted = if (!tokenEncrypted.isNullOrBlank()) cryptoManager.decrypt(tokenEncrypted) else null
         val parts = decrypted?.split(":")
@@ -127,7 +142,11 @@ class SessionPreferences(
             sessionId = if (loggedIn) storedSessionId else null,
             deviceId = storedDeviceId,
             lastActiveAtMillis = prefs[Keys.LAST_ACTIVE_AT] ?: 0L,
-            lockedByInactivity = prefs[Keys.LOCKED_BY_INACTIVITY] == true
+            lockedByInactivity = prefs[Keys.LOCKED_BY_INACTIVITY] == true,
+            tenantDairyId = if (loggedIn && tokenRole == SessionRole.OWNER) prefs[Keys.TENANT_DAIRY_ID] else null,
+            ownerFirebaseUid = if (loggedIn && tokenRole == SessionRole.OWNER) prefs[Keys.OWNER_FIREBASE_UID] else null,
+            lastCloudVerifiedAtMillis = prefs[Keys.LAST_CLOUD_VERIFIED_AT] ?: 0L,
+            lastCloudVerifiedUid = prefs[Keys.LAST_CLOUD_VERIFIED_UID]
         )
     }
 
@@ -141,7 +160,7 @@ class SessionPreferences(
     ) {
         val rawToken = "${SessionRole.ADMIN.name}:$adminId:0:$sessionVersion:$sessionId:$nowMillis"
         val encrypted = cryptoManager.encrypt(rawToken)
-        context.sessionDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.IS_LOGGED_IN] = true
             prefs[Keys.SESSION_ROLE] = SessionRole.ADMIN.name
             prefs[Keys.ADMIN_ID] = adminId
@@ -161,11 +180,14 @@ class SessionPreferences(
         dairyId: Long?,
         nowMillis: Long = System.currentTimeMillis(),
         sessionVersion: Long = 1L,
-        sessionId: String = UUID.randomUUID().toString()
+        sessionId: String = UUID.randomUUID().toString(),
+        tenantDairyId: String? = null,
+        ownerFirebaseUid: String? = null,
+        cloudVerifiedAtMillis: Long? = null
     ) {
         val rawToken = "${SessionRole.OWNER.name}:$ownerId:${dairyId ?: 0L}:$sessionVersion:$sessionId:$nowMillis"
         val encrypted = cryptoManager.encrypt(rawToken)
-        context.sessionDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.IS_LOGGED_IN] = true
             prefs[Keys.SESSION_ROLE] = SessionRole.OWNER.name
             prefs.remove(Keys.ADMIN_ID)
@@ -181,6 +203,20 @@ class SessionPreferences(
             prefs[Keys.ENCRYPTED_SESSION_TOKEN] = encrypted
             prefs[Keys.LAST_ACTIVE_AT] = nowMillis
             prefs[Keys.LOCKED_BY_INACTIVITY] = false
+            if (!tenantDairyId.isNullOrBlank()) {
+                prefs[Keys.TENANT_DAIRY_ID] = tenantDairyId
+            } else {
+                prefs.remove(Keys.TENANT_DAIRY_ID)
+            }
+            if (!ownerFirebaseUid.isNullOrBlank()) {
+                prefs[Keys.OWNER_FIREBASE_UID] = ownerFirebaseUid
+                if (cloudVerifiedAtMillis != null && cloudVerifiedAtMillis > 0L) {
+                    prefs[Keys.LAST_CLOUD_VERIFIED_AT] = cloudVerifiedAtMillis
+                    prefs[Keys.LAST_CLOUD_VERIFIED_UID] = ownerFirebaseUid
+                }
+            } else {
+                prefs.remove(Keys.OWNER_FIREBASE_UID)
+            }
         }
     }
 
@@ -194,7 +230,7 @@ class SessionPreferences(
     ) {
         val rawToken = "${SessionRole.CUSTOMER.name}:$customerId:$ownerId:$dairyId:$sessionVersion:$sessionId:$nowMillis"
         val encrypted = cryptoManager.encrypt(rawToken)
-        context.sessionDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.IS_LOGGED_IN] = true
             prefs[Keys.SESSION_ROLE] = SessionRole.CUSTOMER.name
             prefs.remove(Keys.ADMIN_ID)
@@ -214,7 +250,7 @@ class SessionPreferences(
     }
 
     suspend fun updateSessionVersion(newVersion: Long) {
-        context.sessionDataStore.edit { prefs ->
+        store.edit { prefs ->
             if (prefs[Keys.IS_LOGGED_IN] == true) {
                 prefs[Keys.SESSION_VERSION] = newVersion
                 val role = SessionRole.fromName(prefs[Keys.SESSION_ROLE])
@@ -244,7 +280,7 @@ class SessionPreferences(
     }
 
     suspend fun updateLastActive(nowMillis: Long = System.currentTimeMillis()) {
-        context.sessionDataStore.edit { prefs ->
+        store.edit { prefs ->
             if (prefs[Keys.IS_LOGGED_IN] == true) {
                 prefs[Keys.LAST_ACTIVE_AT] = nowMillis
             }
@@ -252,7 +288,7 @@ class SessionPreferences(
     }
 
     suspend fun clearSession(lockedByInactivity: Boolean = false) {
-        context.sessionDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.IS_LOGGED_IN] = false
             prefs.remove(Keys.SESSION_ROLE)
             prefs.remove(Keys.ADMIN_ID)
@@ -262,13 +298,80 @@ class SessionPreferences(
             prefs.remove(Keys.SESSION_VERSION)
             prefs.remove(Keys.SESSION_ID)
             prefs.remove(Keys.ENCRYPTED_SESSION_TOKEN)
+            prefs.remove(Keys.TENANT_DAIRY_ID)
+            prefs.remove(Keys.OWNER_FIREBASE_UID)
             prefs[Keys.LOCKED_BY_INACTIVITY] = lockedByInactivity
         }
     }
 
     suspend fun acknowledgeInactivityLockNotice() {
-        context.sessionDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.LOCKED_BY_INACTIVITY] = false
         }
+    }
+
+    suspend fun recordCloudVerification(
+        ownerFirebaseUid: String,
+        verifiedAtMillis: Long = System.currentTimeMillis()
+    ) {
+        if (ownerFirebaseUid.isBlank() || verifiedAtMillis <= 0L) return
+        store.edit { prefs ->
+            prefs[Keys.LAST_CLOUD_VERIFIED_AT] = verifiedAtMillis
+            prefs[Keys.LAST_CLOUD_VERIFIED_UID] = ownerFirebaseUid
+        }
+    }
+
+    suspend fun clearCloudVerification() {
+        store.edit { prefs ->
+            prefs.remove(Keys.LAST_CLOUD_VERIFIED_AT)
+            prefs.remove(Keys.LAST_CLOUD_VERIFIED_UID)
+        }
+    }
+
+    suspend fun isOfflineGraceValidForOwner(
+        ownerFirebaseUid: String,
+        nowMillis: Long = System.currentTimeMillis(),
+        graceMillis: Long = OWNER_OFFLINE_GRACE_MILLIS
+    ): Boolean {
+        if (ownerFirebaseUid.isBlank()) return false
+        val prefs = store.data.first()
+        val verifiedUid = prefs[Keys.LAST_CLOUD_VERIFIED_UID]
+        val verifiedAt = prefs[Keys.LAST_CLOUD_VERIFIED_AT] ?: 0L
+        return isOfflineGraceWindowValid(
+            expectedUid = ownerFirebaseUid,
+            verifiedUid = verifiedUid,
+            verifiedAtMillis = verifiedAt,
+            nowMillis = nowMillis,
+            graceMillis = graceMillis
+        )
+    }
+
+    fun isOfflineGraceExpired(
+        session: SessionState,
+        nowMillis: Long = System.currentTimeMillis(),
+        graceMillis: Long = OWNER_OFFLINE_GRACE_MILLIS
+    ): Boolean {
+        val uid = session.ownerFirebaseUid ?: return false
+        if (uid.isBlank()) return false
+        return !isOfflineGraceWindowValid(
+            expectedUid = uid,
+            verifiedUid = session.lastCloudVerifiedUid,
+            verifiedAtMillis = session.lastCloudVerifiedAtMillis,
+            nowMillis = nowMillis,
+            graceMillis = graceMillis
+        )
+    }
+
+    private fun isOfflineGraceWindowValid(
+        expectedUid: String,
+        verifiedUid: String?,
+        verifiedAtMillis: Long,
+        nowMillis: Long,
+        graceMillis: Long
+    ): Boolean {
+        if (verifiedUid.isNullOrBlank() || verifiedUid != expectedUid) return false
+        if (verifiedAtMillis <= 0L) return false
+        if (verifiedAtMillis - nowMillis > OFFLINE_CLOCK_ROLLBACK_TOLERANCE_MILLIS) return false
+        return (nowMillis - verifiedAtMillis) <= graceMillis
     }
 }

@@ -124,7 +124,10 @@ class OwnerRepositoryImpl(
     private val database: OmkarDairyDatabase,
     private val sessionPreferences: SessionPreferences,
     private val adminCloudAuthVerifier: com.omkar.dairy.data.admin.AdminCloudAuthVerifier =
-        com.omkar.dairy.data.admin.FirebaseAdminCloudAuthVerifier(null)
+        com.omkar.dairy.data.admin.FirebaseAdminCloudAuthVerifier(null),
+    private val context: Context? = null,
+    private val ownerCloudAuthGateway: com.omkar.dairy.data.owner.OwnerCloudAuthGateway =
+        com.omkar.dairy.data.owner.FirebaseOwnerCloudAuthGateway(null)
 ) : OwnerRepository {
 
     private val adminDao = database.adminAccountDao()
@@ -235,6 +238,75 @@ class OwnerRepositoryImpl(
                     sessionPreferences.clearSession(lockedByInactivity = false)
                     AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
                 } else {
+                    val cloudUid = owner.firebaseUid ?: session.ownerFirebaseUid
+                    val tenantId = owner.tenantDairyId.ifBlank { session.tenantDairyId.orEmpty() }
+                    if (ownerCloudAuthGateway.isConfigured() && !cloudUid.isNullOrBlank() && tenantId.isNotBlank()) {
+                        when (
+                            val statusCheck = ownerCloudAuthGateway.checkOwnerAndSessionStatus(
+                                ownerUid = cloudUid,
+                                tenantDairyId = tenantId,
+                                sessionId = session.sessionId,
+                                localSessionVersion = session.sessionVersion
+                            )
+                        ) {
+                            is com.omkar.dairy.data.owner.OwnerCloudStatusCheck.Blocked -> {
+                                ownerDao.updateOwner(owner.copy(accountStatus = statusCheck.status.name, updatedAt = now))
+                                sessionPreferences.clearCloudVerification()
+                                sessionPreferences.clearSession(lockedByInactivity = false)
+                                ownerCloudAuthGateway.signOutOwner()
+                                return@withContext AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
+                            }
+                            is com.omkar.dairy.data.owner.OwnerCloudStatusCheck.NotFound -> {
+                                session.sessionId?.let { sid ->
+                                    securityDao.revokeSessionById(sid, now, "Owner cloud account not found")
+                                }
+                                sessionPreferences.clearCloudVerification()
+                                sessionPreferences.clearSession(lockedByInactivity = false)
+                                ownerCloudAuthGateway.signOutOwner()
+                                return@withContext AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
+                            }
+                            is com.omkar.dairy.data.owner.OwnerCloudStatusCheck.SessionVersionStale -> {
+                                ownerDao.updateOwner(
+                                    owner.copy(
+                                        sessionVersion = maxOf(owner.sessionVersion, statusCheck.remoteSessionVersion),
+                                        updatedAt = now
+                                    )
+                                )
+                                session.sessionId?.let { sid ->
+                                    securityDao.revokeSessionById(sid, now, "Session invalidated by newer account version")
+                                }
+                                sessionPreferences.clearSession(lockedByInactivity = false)
+                                ownerCloudAuthGateway.signOutOwner()
+                                return@withContext AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
+                            }
+                            is com.omkar.dairy.data.owner.OwnerCloudStatusCheck.SessionRevoked -> {
+                                session.sessionId?.let { sid ->
+                                    securityDao.revokeSessionById(sid, now, "Session revoked remotely")
+                                }
+                                sessionPreferences.clearSession(lockedByInactivity = false)
+                                ownerCloudAuthGateway.signOutOwner()
+                                return@withContext AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
+                            }
+                            is com.omkar.dairy.data.owner.OwnerCloudStatusCheck.Active -> {
+                                sessionPreferences.recordCloudVerification(cloudUid, now)
+                                if (statusCheck.profile.sessionVersion > owner.sessionVersion) {
+                                    ownerDao.updateOwner(
+                                        owner.copy(
+                                            sessionVersion = statusCheck.profile.sessionVersion,
+                                            updatedAt = now
+                                        )
+                                    )
+                                }
+                            }
+                            is com.omkar.dairy.data.owner.OwnerCloudStatusCheck.OfflineOrUnavailable -> {
+                                // Do NOT revoke local session on transient network failure.
+                                // Enforce bounded offline grace window (72h from last confirmed cloud verification).
+                                if (!sessionPreferences.isOfflineGraceValidForOwner(cloudUid, now)) {
+                                    return@withContext AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
+                                }
+                            }
+                        }
+                    }
                     sessionPreferences.updateLastActive(now)
                     session.sessionId?.let { securityDao.touchSessionActivity(it, now) }
                     val dairyProfile = dairyProfileDao.getDairyProfileByOwnerId(owner.ownerId)
@@ -277,8 +349,57 @@ class OwnerRepositoryImpl(
         try {
             val normalizedMobile = ValidationUseCases.normalizeMobileNumber(mobileNumber)
             val now = System.currentTimeMillis()
-            val owner = ownerDao.getOwnerByMobile(normalizedMobile)
-                ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+            var cloudAuthenticatedProfile: com.omkar.dairy.data.owner.CloudOwnerProfile? = null
+            var cloudSignInFailure: com.omkar.dairy.data.owner.OwnerCloudSignInResult? = null
+            if (ownerCloudAuthGateway.isConfigured() &&
+                !com.omkar.dairy.data.owner.OwnerCloudIdentifierUtil.isAdminEmailLike(mobileNumber)
+            ) {
+                when (val cloudRes = ownerCloudAuthGateway.signInOwner(mobileNumber.trim(), password)) {
+                    is com.omkar.dairy.data.owner.OwnerCloudSignInResult.Authenticated -> {
+                        cloudAuthenticatedProfile = cloudRes.profile
+                    }
+                    is com.omkar.dairy.data.owner.OwnerCloudSignInResult.AccountInactive -> {
+                        sessionPreferences.clearCloudVerification()
+                        return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
+                    }
+                    is com.omkar.dairy.data.owner.OwnerCloudSignInResult.AccountSuspended -> {
+                        sessionPreferences.clearCloudVerification()
+                        return@withContext DomainResult.Failure(AuthError.ACCOUNT_SUSPENDED)
+                    }
+                    is com.omkar.dairy.data.owner.OwnerCloudSignInResult.RateLimited -> {
+                        return@withContext DomainResult.Failure(AuthError.RATE_LIMITED)
+                    }
+                    is com.omkar.dairy.data.owner.OwnerCloudSignInResult.InvalidCredentials -> {
+                        return@withContext DomainResult.Failure(AuthError.INVALID_CREDENTIALS)
+                    }
+                    is com.omkar.dairy.data.owner.OwnerCloudSignInResult.NotFound,
+                    is com.omkar.dairy.data.owner.OwnerCloudSignInResult.NetworkOrServerError -> {
+                        cloudSignInFailure = cloudRes
+                    }
+                }
+            }
+
+            val owner = if (cloudAuthenticatedProfile != null) {
+                hydrateCloudOwnerLocally(cloudAuthenticatedProfile, password, now)
+            } else {
+                val localOwner = ownerDao.getOwnerByMobile(normalizedMobile)
+                    ?: return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+                if (!localOwner.firebaseUid.isNullOrBlank()) {
+                    when (cloudSignInFailure) {
+                        is com.omkar.dairy.data.owner.OwnerCloudSignInResult.NotFound -> {
+                            sessionPreferences.clearCloudVerification()
+                            return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+                        }
+                        is com.omkar.dairy.data.owner.OwnerCloudSignInResult.NetworkOrServerError -> {
+                            if (!sessionPreferences.isOfflineGraceValidForOwner(localOwner.firebaseUid, now)) {
+                                return@withContext DomainResult.Failure(AuthError.UNAUTHORIZED_ACCESS)
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+                localOwner
+            }
 
             when (AccountStatus.fromName(owner.accountStatus)) {
                 AccountStatus.INACTIVE -> return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
@@ -358,8 +479,15 @@ class OwnerRepositoryImpl(
                 dairyId = dairyProfile?.dairyId,
                 nowMillis = now,
                 sessionVersion = updatedOwner.sessionVersion,
-                sessionId = registeredSession.sessionId
+                sessionId = registeredSession.sessionId,
+                tenantDairyId = updatedOwner.tenantDairyId.ifBlank { null },
+                ownerFirebaseUid = updatedOwner.firebaseUid,
+                cloudVerifiedAtMillis = if (cloudAuthenticatedProfile != null) now else null
             )
+            registerOwnerCloudDeviceAndSession(updatedOwner, registeredSession)
+            if (cloudAuthenticatedProfile != null) {
+                SyncScheduler.enqueueImmediateSync(context)
+            }
             DomainResult.Success(updatedOwner.toDomain())
         } catch (e: Exception) {
             DomainResult.Failure(AuthError.DATABASE_ERROR)
@@ -386,7 +514,58 @@ class OwnerRepositoryImpl(
             val now = System.currentTimeMillis()
 
             // 1. Check Dairy Owner account (by Owner Code e.g. OWN-00001 or mobile number)
-            val owner = ownerDao.findByIdentifier(mobileLookup, trimmed)
+            //    Cloud-backed auth runs strictly for non-Admin-email identifiers so Admin email
+            //    authentication remains 100% untouched.
+            var cloudOwnerProfile: com.omkar.dairy.data.owner.CloudOwnerProfile? = null
+            var cloudSignInFailure: com.omkar.dairy.data.owner.OwnerCloudSignInResult? = null
+            if (ownerCloudAuthGateway.isConfigured() &&
+                !com.omkar.dairy.data.owner.OwnerCloudIdentifierUtil.isAdminEmailLike(trimmed)
+            ) {
+                when (val cloudRes = ownerCloudAuthGateway.signInOwner(trimmed, password)) {
+                    is com.omkar.dairy.data.owner.OwnerCloudSignInResult.Authenticated -> {
+                        cloudOwnerProfile = cloudRes.profile
+                    }
+                    is com.omkar.dairy.data.owner.OwnerCloudSignInResult.AccountInactive -> {
+                        sessionPreferences.clearCloudVerification()
+                        return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
+                    }
+                    is com.omkar.dairy.data.owner.OwnerCloudSignInResult.AccountSuspended -> {
+                        sessionPreferences.clearCloudVerification()
+                        return@withContext DomainResult.Failure(AuthError.ACCOUNT_SUSPENDED)
+                    }
+                    is com.omkar.dairy.data.owner.OwnerCloudSignInResult.RateLimited -> {
+                        return@withContext DomainResult.Failure(AuthError.RATE_LIMITED)
+                    }
+                    is com.omkar.dairy.data.owner.OwnerCloudSignInResult.InvalidCredentials -> {
+                        return@withContext DomainResult.Failure(AuthError.INVALID_CREDENTIALS)
+                    }
+                    is com.omkar.dairy.data.owner.OwnerCloudSignInResult.NotFound,
+                    is com.omkar.dairy.data.owner.OwnerCloudSignInResult.NetworkOrServerError -> {
+                        cloudSignInFailure = cloudRes
+                    }
+                }
+            }
+
+            val owner = if (cloudOwnerProfile != null) {
+                hydrateCloudOwnerLocally(cloudOwnerProfile, password, now)
+            } else {
+                val localOwner = ownerDao.findByIdentifier(mobileLookup, trimmed)
+                if (localOwner != null && !localOwner.firebaseUid.isNullOrBlank()) {
+                    when (cloudSignInFailure) {
+                        is com.omkar.dairy.data.owner.OwnerCloudSignInResult.NotFound -> {
+                            sessionPreferences.clearCloudVerification()
+                            return@withContext DomainResult.Failure(AuthError.OWNER_NOT_FOUND)
+                        }
+                        is com.omkar.dairy.data.owner.OwnerCloudSignInResult.NetworkOrServerError -> {
+                            if (!sessionPreferences.isOfflineGraceValidForOwner(localOwner.firebaseUid, now)) {
+                                return@withContext DomainResult.Failure(AuthError.UNAUTHORIZED_ACCESS)
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+                localOwner
+            }
             if (owner != null) {
                 when (AccountStatus.fromName(owner.accountStatus)) {
                     AccountStatus.INACTIVE -> return@withContext DomainResult.Failure(AuthError.ACCOUNT_INACTIVE)
@@ -465,8 +644,15 @@ class OwnerRepositoryImpl(
                     dairyId = dairyProfile?.dairyId,
                     nowMillis = now,
                     sessionVersion = updatedOwner.sessionVersion,
-                    sessionId = registeredSession.sessionId
+                    sessionId = registeredSession.sessionId,
+                    tenantDairyId = updatedOwner.tenantDairyId.ifBlank { null },
+                    ownerFirebaseUid = updatedOwner.firebaseUid,
+                    cloudVerifiedAtMillis = if (cloudOwnerProfile != null) now else null
                 )
+                registerOwnerCloudDeviceAndSession(updatedOwner, registeredSession)
+                if (cloudOwnerProfile != null) {
+                    SyncScheduler.enqueueImmediateSync(context)
+                }
                 return@withContext DomainResult.Success(
                     if (dairyProfile == null) UnifiedLoginOutcome.OwnerDairySetup else UnifiedLoginOutcome.OwnerDashboard
                 )
@@ -700,6 +886,23 @@ class OwnerRepositoryImpl(
     override suspend fun logout(lockedByInactivity: Boolean) = withContext(Dispatchers.IO) {
         val currentSession = sessionPreferences.getSessionState()
         sessionPreferences.clearSession(lockedByInactivity = lockedByInactivity)
+        if (currentSession.role == SessionRole.OWNER && ownerCloudAuthGateway.isConfigured()) {
+            val tenantId = currentSession.tenantDairyId
+            val ownerUid = currentSession.ownerFirebaseUid
+            val sid = currentSession.sessionId
+            // Revoke ONLY this device's session remotely; other Owner devices remain logged in.
+            if (!tenantId.isNullOrBlank() && !ownerUid.isNullOrBlank() && !sid.isNullOrBlank()) {
+                runCatching {
+                    ownerCloudAuthGateway.revokeDeviceSession(
+                        tenantDairyId = tenantId,
+                        ownerUid = ownerUid,
+                        sessionId = sid,
+                        reason = if (lockedByInactivity) "Auto-locked due to inactivity" else "Owner signed out on this device"
+                    )
+                }
+            }
+            ownerCloudAuthGateway.signOutOwner()
+        }
         val now = System.currentTimeMillis()
         database.withTransaction {
             currentSession.sessionId?.let { sid ->
@@ -732,6 +935,200 @@ class OwnerRepositoryImpl(
             )
         }
         Unit
+    }
+
+    private suspend fun hydrateCloudOwnerLocally(
+        profile: com.omkar.dairy.data.owner.CloudOwnerProfile,
+        verifiedPassword: String,
+        now: Long
+    ): OwnerEntity = database.withTransaction {
+        val normalizedMobile = ValidationUseCases.normalizeMobileNumber(profile.mobileNumber)
+            .ifBlank { profile.mobileNumber }
+        val existing = ownerDao.getOwnerByFirebaseUid(profile.ownerUid)
+            ?: profile.ownerCode.takeIf { it.isNotBlank() }?.let { ownerDao.getOwnerByCode(it) }
+            ?: ownerDao.getOwnerByMobile(normalizedMobile)
+        val localPasswordHash = PasswordHasher.hashSecret(verifiedPassword)
+
+        val savedOwner = if (existing != null) {
+            val updated = existing.copy(
+                ownerName = profile.ownerName.ifBlank { existing.ownerName },
+                mobileNumber = normalizedMobile.ifBlank { existing.mobileNumber },
+                email = profile.email ?: existing.email,
+                passwordHash = localPasswordHash,
+                ownerCode = profile.ownerCode.ifBlank { existing.ownerCode },
+                tenantDairyId = profile.tenantDairyId.ifBlank { existing.tenantDairyId },
+                alternateMobile = profile.alternateMobile ?: existing.alternateMobile,
+                fullAddress = profile.fullAddress.ifBlank { existing.fullAddress },
+                village = profile.village.ifBlank { existing.village },
+                taluka = profile.taluka.ifBlank { existing.taluka },
+                district = profile.district.ifBlank { existing.district },
+                state = profile.state.ifBlank { existing.state },
+                registrationDate = profile.registrationDate.ifBlank { existing.registrationDate },
+                accountStatus = profile.accountStatus.name,
+                failedLoginAttempts = 0,
+                lockedUntilMillis = null,
+                sessionVersion = profile.sessionVersion.coerceAtLeast(existing.sessionVersion),
+                firebaseUid = profile.ownerUid,
+                authEmail = profile.authEmail.ifBlank { existing.authEmail },
+                updatedAt = now
+            )
+            ownerDao.updateOwner(updated)
+            updated
+        } else {
+            val newOwner = OwnerEntity(
+                ownerName = profile.ownerName.ifBlank { profile.ownerCode },
+                mobileNumber = normalizedMobile,
+                email = profile.email,
+                passwordHash = localPasswordHash,
+                recoveryKeyHash = PasswordHasher.hashRecoveryKey(PasswordHasher.generateRecoveryKey()),
+                createdAt = now,
+                updatedAt = now,
+                ownerCode = profile.ownerCode,
+                tenantDairyId = profile.tenantDairyId,
+                alternateMobile = profile.alternateMobile,
+                fullAddress = profile.fullAddress.ifBlank { null },
+                village = profile.village,
+                taluka = profile.taluka,
+                district = profile.district,
+                state = profile.state.ifBlank { "Maharashtra" },
+                registrationDate = profile.registrationDate.ifBlank { DateTimeFormatterUtil.todayIsoDate() },
+                accountStatus = profile.accountStatus.name,
+                sessionVersion = profile.sessionVersion.coerceAtLeast(1L),
+                firebaseUid = profile.ownerUid,
+                authEmail = profile.authEmail
+            )
+            val newId = ownerDao.insertOwner(newOwner)
+            newOwner.copy(ownerId = newId)
+        }
+
+        val existingDairy = dairyProfileDao.getDairyProfileByOwnerId(savedOwner.ownerId)
+        val dairyId = if (existingDairy != null) {
+            val syncedDairy = existingDairy.copy(
+                dairyName = profile.dairyName.ifBlank { existingDairy.dairyName },
+                dairyCode = profile.dairyCode ?: existingDairy.dairyCode,
+                ownerName = savedOwner.ownerName,
+                mobileNumber = savedOwner.mobileNumber,
+                address = profile.fullAddress.ifBlank { existingDairy.address },
+                village = profile.village.ifBlank { existingDairy.village },
+                taluka = profile.taluka.ifBlank { existingDairy.taluka },
+                district = profile.district.ifBlank { existingDairy.district },
+                state = profile.state.ifBlank { existingDairy.state },
+                tenantDairyCode = profile.tenantDairyId.ifBlank { existingDairy.tenantDairyCode },
+                contactNumber = profile.dairyContactNumber.ifBlank { existingDairy.contactNumber },
+                updatedAt = now
+            )
+            dairyProfileDao.upsertDairyProfile(syncedDairy)
+            existingDairy.dairyId
+        } else {
+            dairyProfileDao.upsertDairyProfile(
+                DairyProfileEntity(
+                    dairyId = 0L,
+                    ownerId = savedOwner.ownerId,
+                    dairyName = profile.dairyName.ifBlank { "${savedOwner.ownerName} Dairy" },
+                    dairyCode = profile.dairyCode,
+                    ownerName = savedOwner.ownerName,
+                    mobileNumber = savedOwner.mobileNumber,
+                    address = profile.fullAddress,
+                    village = profile.village,
+                    taluka = profile.taluka,
+                    district = profile.district,
+                    state = profile.state.ifBlank { "Maharashtra" },
+                    createdAt = now,
+                    updatedAt = now,
+                    recordVersion = 1,
+                    syncStatus = SyncRecordStatus.SYNCED.name,
+                    syncUuid = SyncQueueEnqueuer.newSyncUuid("DAIRY"),
+                    tenantDairyCode = profile.tenantDairyId,
+                    contactNumber = profile.dairyContactNumber.ifBlank { savedOwner.mobileNumber }
+                )
+            )
+        }
+
+        val subDao = database.ownerSubscriptionDao()
+        val existingSub = subDao.getByOwnerId(savedOwner.ownerId)
+        subDao.upsertSubscription(
+            com.omkar.dairy.data.entity.OwnerSubscriptionEntity(
+                subscriptionId = existingSub?.subscriptionId ?: 0L,
+                ownerId = savedOwner.ownerId,
+                planType = profile.planType.ifBlank { "MONTHLY" },
+                validFrom = profile.validFrom.ifBlank { DateTimeFormatterUtil.todayIsoDate() },
+                validTill = profile.validTill,
+                paymentStatus = profile.paymentStatus.ifBlank { "PENDING" },
+                createdAt = existingSub?.createdAt ?: now,
+                updatedAt = now
+            )
+        )
+
+        val authMappingDao = database.ownerAuthMappingDao()
+        val existingMap = authMappingDao.getByOwnerId(savedOwner.ownerId)
+        authMappingDao.upsertMapping(
+            com.omkar.dairy.data.entity.OwnerAuthMappingEntity(
+                mappingId = existingMap?.mappingId ?: 0L,
+                ownerId = savedOwner.ownerId,
+                ownerCode = savedOwner.ownerCode,
+                dairyId = dairyId,
+                tenantDairyId = savedOwner.tenantDairyId,
+                mobileNumber = savedOwner.mobileNumber,
+                accountStatus = savedOwner.accountStatus,
+                updatedAt = now,
+                firebaseUid = profile.ownerUid
+            )
+        )
+
+        if (settingsDao.getSettings() == null) {
+            settingsDao.upsertSettings(
+                AppSettingsEntity(
+                    settingId = 1L,
+                    selectedLanguage = AppLanguage.MARATHI.code,
+                    themeMode = ThemeMode.LIGHT.name,
+                    autoLockEnabled = true,
+                    autoLockTimeoutMinutes = 5,
+                    lastLocalBackupAt = now,
+                    createdAt = now,
+                    updatedAt = now,
+                    syncStatus = SyncRecordStatus.SYNCED.name
+                )
+            )
+        }
+        savedOwner
+    }
+
+    private suspend fun registerOwnerCloudDeviceAndSession(
+        owner: OwnerEntity,
+        session: com.omkar.dairy.data.entity.AuthSessionEntity
+    ) {
+        val uid = owner.firebaseUid
+        val tenantId = owner.tenantDairyId
+        if (!ownerCloudAuthGateway.isConfigured() || uid.isNullOrBlank() || tenantId.isBlank()) return
+        val localDevice = securityDao.getDeviceById(session.deviceId)
+        runCatching {
+            ownerCloudAuthGateway.registerDeviceAndSession(
+                device = com.omkar.dairy.data.owner.CloudOwnerDeviceRecord(
+                    deviceId = session.deviceId,
+                    ownerUid = uid,
+                    tenantDairyId = tenantId,
+                    deviceName = localDevice?.deviceName ?: session.deviceName,
+                    deviceModel = localDevice?.deviceModel ?: (android.os.Build.MODEL ?: "Android"),
+                    osVersion = localDevice?.osVersion ?: SecurityCoordinator.currentOsVersionLabel(),
+                    isTrusted = localDevice?.isTrusted ?: true,
+                    firstSeenAtMillis = localDevice?.firstSeenAtMillis ?: session.createdAtMillis,
+                    lastSeenAtMillis = session.lastActiveAtMillis,
+                    loginCount = localDevice?.loginCount ?: 1
+                ),
+                session = com.omkar.dairy.data.owner.CloudOwnerSessionRecord(
+                    sessionId = session.sessionId,
+                    ownerUid = uid,
+                    tenantDairyId = tenantId,
+                    deviceId = session.deviceId,
+                    deviceName = session.deviceName,
+                    sessionVersion = session.sessionVersion,
+                    createdAtMillis = session.createdAtMillis,
+                    lastActiveAtMillis = session.lastActiveAtMillis,
+                    expiresAtMillis = session.expiresAtMillis,
+                    isRevoked = false
+                )
+            )
+        }
     }
 
     override suspend fun recordUserActivity() {

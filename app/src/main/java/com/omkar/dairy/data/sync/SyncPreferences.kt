@@ -26,8 +26,12 @@ data class SyncPrefState(
 )
 
 class SyncPreferences(
-    private val context: Context
+    private val context: Context,
+    dataStoreOverride: DataStore<Preferences>? = null
 ) {
+    private val store: DataStore<Preferences> by lazy {
+        dataStoreOverride ?: context.syncPrefsDataStore
+    }
     private object Keys {
         val LAST_SUCCESSFUL_SYNC_AT = longPreferencesKey("last_successful_sync_at")
         val LAST_SYNC_ATTEMPT_AT = longPreferencesKey("last_sync_attempt_at")
@@ -37,7 +41,10 @@ class SyncPreferences(
         val WIFI_ONLY_SYNC = booleanPreferencesKey("wifi_only_sync")
     }
 
-    val stateFlow: Flow<SyncPrefState> = context.syncPrefsDataStore.data.map { prefs ->
+    private fun lastPulledKey(tenantDairyId: String) =
+        longPreferencesKey("last_pulled_at_${tenantDairyId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")}")
+
+    val stateFlow: Flow<SyncPrefState> = store.data.map { prefs ->
         SyncPrefState(
             lastSuccessfulSyncAt = prefs[Keys.LAST_SUCCESSFUL_SYNC_AT],
             lastSyncAttemptAt = prefs[Keys.LAST_SYNC_ATTEMPT_AT],
@@ -51,7 +58,7 @@ class SyncPreferences(
     suspend fun getState(): SyncPrefState = stateFlow.first()
 
     suspend fun setSyncing(attemptAt: Long = System.currentTimeMillis()) {
-        context.syncPrefsDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.LAST_SYNC_ATTEMPT_AT] = attemptAt
             prefs[Keys.CURRENT_SYNC_STATE] = "SYNCING"
             prefs.remove(Keys.LAST_SYNC_ERROR)
@@ -64,7 +71,7 @@ class SyncPreferences(
         attemptAt: Long = System.currentTimeMillis(),
         errorMessage: String? = null
     ) {
-        context.syncPrefsDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.LAST_SYNC_ATTEMPT_AT] = attemptAt
             prefs[Keys.CURRENT_SYNC_STATE] = state
             if (succeededAt != null) {
@@ -79,14 +86,26 @@ class SyncPreferences(
     }
 
     suspend fun setAutoSyncEnabled(enabled: Boolean) {
-        context.syncPrefsDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.AUTO_SYNC_ENABLED] = enabled
         }
     }
 
     suspend fun setWifiOnlySync(wifiOnly: Boolean) {
-        context.syncPrefsDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.WIFI_ONLY_SYNC] = wifiOnly
+        }
+    }
+
+    suspend fun getLastPulledAt(tenantDairyId: String): Long {
+        if (tenantDairyId.isBlank()) return 0L
+        return store.data.first()[lastPulledKey(tenantDairyId)] ?: 0L
+    }
+
+    suspend fun setLastPulledAt(tenantDairyId: String, timestampMillis: Long) {
+        if (tenantDairyId.isBlank()) return
+        store.edit { prefs ->
+            prefs[lastPulledKey(tenantDairyId)] = timestampMillis
         }
     }
 }
