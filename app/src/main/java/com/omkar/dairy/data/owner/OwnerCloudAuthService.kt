@@ -97,7 +97,29 @@ sealed interface OwnerCloudProvisionResult {
         val reason: String? = null
     ) : OwnerCloudProvisionResult
 
-    data class Failed(val reason: String) : OwnerCloudProvisionResult
+    data class Failed(
+        val reason: String,
+        val authCreated: Boolean = false
+    ) : OwnerCloudProvisionResult
+}
+
+enum class CloudErrorCategory {
+    OFFLINE_OR_TRANSIENT,
+    PERMISSION_DENIED,
+    VALIDATION_ERROR,
+    AUTH_REQUIRED,
+    NOT_FOUND,
+    UNKNOWN
+}
+
+sealed interface CloudRevocationOutcome {
+    data object Revoked : CloudRevocationOutcome
+    data object AlreadyRevoked : CloudRevocationOutcome
+    data class Failed(
+        val category: CloudErrorCategory,
+        val retryable: Boolean,
+        val diagnosticCode: String
+    ) : CloudRevocationOutcome
 }
 
 sealed interface OwnerCloudSignInResult {
@@ -165,6 +187,26 @@ interface OwnerCloudAuthGateway {
         sessionId: String,
         reason: String
     ): Result<Unit>
+
+    suspend fun revokeDeviceSessionClassified(
+        tenantDairyId: String,
+        ownerUid: String,
+        sessionId: String,
+        reason: String
+    ): CloudRevocationOutcome {
+        return revokeDeviceSession(tenantDairyId, ownerUid, sessionId, reason).fold(
+            onSuccess = { CloudRevocationOutcome.Revoked },
+            onFailure = { err ->
+                val msg = err.message ?: err.javaClass.simpleName
+                val permDenied = msg.contains("PERMISSION_DENIED", ignoreCase = true)
+                CloudRevocationOutcome.Failed(
+                    category = if (permDenied) CloudErrorCategory.PERMISSION_DENIED else CloudErrorCategory.OFFLINE_OR_TRANSIENT,
+                    retryable = !permDenied,
+                    diagnosticCode = msg.take(64)
+                )
+            }
+        )
+    }
 
     suspend fun updateDeviceTrust(
         tenantDairyId: String,
@@ -349,8 +391,11 @@ class FirebaseOwnerCloudAuthGateway(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Owner Firestore bundle write failed: ${e.javaClass.simpleName}")
-            OwnerCloudProvisionResult.Failed(e.javaClass.simpleName)
+            Log.w(TAG, "Owner Firestore bundle write failed (Auth user retained safely): ${e.javaClass.simpleName}")
+            OwnerCloudProvisionResult.Failed(
+                reason = "FIRESTORE_BUNDLE_FAILED:${e.javaClass.simpleName}",
+                authCreated = true
+            )
         }
     }
 
@@ -631,6 +676,15 @@ class FirebaseOwnerCloudAuthGateway(
         session: CloudOwnerSessionRecord
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val db = firestoreOrNull() ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
+        val safeDeviceName = com.omkar.dairy.data.security.SecurityCoordinator.sanitizeDeviceName(device.deviceName)
+        val safeDeviceModel = com.omkar.dairy.data.security.SecurityCoordinator.sanitizeDeviceModel(device.deviceModel)
+        val safeOsVersion = com.omkar.dairy.data.security.SecurityCoordinator.sanitizeOsVersion(device.osVersion)
+        val safeSessionDeviceName = com.omkar.dairy.data.security.SecurityCoordinator.sanitizeDeviceName(session.deviceName)
+        val safeFirstSeen = device.firstSeenAtMillis.coerceAtLeast(0L)
+        val safeLastSeen = device.lastSeenAtMillis.coerceAtLeast(safeFirstSeen)
+        val safeCreatedAt = session.createdAtMillis.coerceAtLeast(0L)
+        val safeLastActive = session.lastActiveAtMillis.coerceAtLeast(safeCreatedAt)
+        val safeExpiresAt = maxOf(session.expiresAtMillis, safeCreatedAt + 60_000L)
         runCatching {
             val batch = db.batch()
             val deviceRef = db.collection(COLLECTION_DAIRIES)
@@ -643,13 +697,13 @@ class FirebaseOwnerCloudAuthGateway(
                     "deviceId" to device.deviceId,
                     "ownerUid" to device.ownerUid,
                     "tenantDairyId" to device.tenantDairyId,
-                    "deviceName" to device.deviceName.take(80),
-                    "deviceModel" to device.deviceModel.take(80),
-                    "osVersion" to device.osVersion.take(40),
+                    "deviceName" to safeDeviceName,
+                    "deviceModel" to safeDeviceModel,
+                    "osVersion" to safeOsVersion,
                     "isTrusted" to device.isTrusted,
-                    "firstSeenAtMillis" to device.firstSeenAtMillis,
-                    "lastSeenAtMillis" to device.lastSeenAtMillis,
-                    "loginCount" to device.loginCount,
+                    "firstSeenAtMillis" to safeFirstSeen,
+                    "lastSeenAtMillis" to safeLastSeen,
+                    "loginCount" to device.loginCount.coerceAtLeast(1),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ),
                 SetOptions.merge()
@@ -666,11 +720,11 @@ class FirebaseOwnerCloudAuthGateway(
                     "ownerUid" to session.ownerUid,
                     "tenantDairyId" to session.tenantDairyId,
                     "deviceId" to session.deviceId,
-                    "deviceName" to session.deviceName.take(80),
-                    "sessionVersion" to session.sessionVersion,
-                    "createdAtMillis" to session.createdAtMillis,
-                    "lastActiveAtMillis" to session.lastActiveAtMillis,
-                    "expiresAtMillis" to session.expiresAtMillis,
+                    "deviceName" to safeSessionDeviceName,
+                    "sessionVersion" to session.sessionVersion.coerceAtLeast(1L),
+                    "createdAtMillis" to safeCreatedAt,
+                    "lastActiveAtMillis" to safeLastActive,
+                    "expiresAtMillis" to safeExpiresAt,
                     "isRevoked" to session.isRevoked,
                     "updatedAt" to FieldValue.serverTimestamp()
                 ),
@@ -678,6 +732,9 @@ class FirebaseOwnerCloudAuthGateway(
             )
             batch.commit().await()
             Unit
+        }.onFailure { err ->
+            val (category, _, code) = classifyCloudFailure(err)
+            Log.w(TAG, "Device/session registration failed: category=$category code=$code")
         }
     }
 
@@ -686,24 +743,127 @@ class FirebaseOwnerCloudAuthGateway(
         ownerUid: String,
         sessionId: String,
         reason: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        val db = firestoreOrNull() ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
-        runCatching {
-            val now = System.currentTimeMillis()
-            db.collection(COLLECTION_DAIRIES)
-                .document(tenantDairyId)
-                .collection(SUBCOL_SESSIONS)
-                .document(sessionId)
-                .update(
+    ): Result<Unit> = when (
+        val outcome = revokeDeviceSessionClassified(tenantDairyId, ownerUid, sessionId, reason)
+    ) {
+        CloudRevocationOutcome.Revoked,
+        CloudRevocationOutcome.AlreadyRevoked -> Result.success(Unit)
+        is CloudRevocationOutcome.Failed -> Result.failure(
+            IllegalStateException("${outcome.category.name}:${outcome.diagnosticCode}")
+        )
+    }
+
+    override suspend fun revokeDeviceSessionClassified(
+        tenantDairyId: String,
+        ownerUid: String,
+        sessionId: String,
+        reason: String
+    ): CloudRevocationOutcome = withContext(Dispatchers.IO) {
+        if (tenantDairyId.isBlank() || ownerUid.isBlank() || sessionId.isBlank()) {
+            return@withContext CloudRevocationOutcome.Failed(
+                category = CloudErrorCategory.VALIDATION_ERROR,
+                retryable = false,
+                diagnosticCode = "MISSING_SESSION_IDENTIFIER"
+            )
+        }
+        val db = firestoreOrNull() ?: return@withContext CloudRevocationOutcome.Failed(
+            category = CloudErrorCategory.OFFLINE_OR_TRANSIENT,
+            retryable = true,
+            diagnosticCode = "FIRESTORE_UNAVAILABLE"
+        )
+        val sessionRef = db.collection(COLLECTION_DAIRIES)
+            .document(tenantDairyId)
+            .collection(SUBCOL_SESSIONS)
+            .document(sessionId)
+
+        try {
+            withTimeout(CLOUD_OPERATION_TIMEOUT_MS) {
+                val existingSnap = sessionRef.get(Source.SERVER).await()
+                if (!existingSnap.exists()) {
+                    // Nothing exists remotely to revoke; treat idempotently so retry queue does not spin.
+                    return@withTimeout CloudRevocationOutcome.AlreadyRevoked
+                }
+                if (existingSnap.getBoolean("isRevoked") == true) {
+                    return@withTimeout CloudRevocationOutcome.AlreadyRevoked
+                }
+                // Clamp client timestamp against existing createdAtMillis for compatibility with both
+                // legacy and Phase 17B rules; updatedAt serverTimestamp() is authoritative.
+                val existingCreatedAt = existingSnap.getLong("createdAtMillis") ?: 0L
+                val safeRevokedAt = maxOf(System.currentTimeMillis(), existingCreatedAt).coerceAtLeast(0L)
+                sessionRef.update(
                     mapOf(
                         "isRevoked" to true,
-                        "revokedAtMillis" to now,
-                        "revokedReason" to reason.take(160),
+                        "revokedAtMillis" to safeRevokedAt,
+                        "revokedReason" to reason.trim().take(160).ifBlank { "Session revoked" },
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
+                ).await()
+                CloudRevocationOutcome.Revoked
+            }
+        } catch (e: CancellationException) {
+            if (e is TimeoutCancellationException) {
+                CloudRevocationOutcome.Failed(
+                    category = CloudErrorCategory.OFFLINE_OR_TRANSIENT,
+                    retryable = true,
+                    diagnosticCode = "NETWORK_TIMEOUT"
                 )
-                .await()
-            Unit
+            } else {
+                throw e
+            }
+        } catch (e: FirebaseFirestoreException) {
+            // Re-check once on PERMISSION_DENIED in case another device revoked this session concurrently.
+            if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                val already = runCatching {
+                    withTimeout(5_000L) {
+                        sessionRef.get(Source.SERVER).await().getBoolean("isRevoked") == true
+                    }
+                }.getOrDefault(false)
+                if (already) {
+                    return@withContext CloudRevocationOutcome.AlreadyRevoked
+                }
+            }
+            val (category, retryable, code) = classifyCloudFailure(e)
+            Log.w(TAG, "Cloud session revocation failed: category=$category retryable=$retryable code=$code")
+            CloudRevocationOutcome.Failed(category, retryable, code)
+        } catch (e: Exception) {
+            val (category, retryable, code) = classifyCloudFailure(e)
+            Log.w(TAG, "Cloud session revocation error: category=$category retryable=$retryable code=$code")
+            CloudRevocationOutcome.Failed(category, retryable, code)
+        }
+    }
+
+    private fun classifyCloudFailure(t: Throwable): Triple<CloudErrorCategory, Boolean, String> {
+        return when (t) {
+            is TimeoutCancellationException ->
+                Triple(CloudErrorCategory.OFFLINE_OR_TRANSIENT, true, "NETWORK_TIMEOUT")
+            is FirebaseNetworkException ->
+                Triple(CloudErrorCategory.OFFLINE_OR_TRANSIENT, true, "NETWORK_ERROR")
+            is FirebaseTooManyRequestsException ->
+                Triple(CloudErrorCategory.OFFLINE_OR_TRANSIENT, true, "TOO_MANY_REQUESTS")
+            is FirebaseAuthInvalidUserException ->
+                Triple(CloudErrorCategory.AUTH_REQUIRED, false, "AUTH_INVALID_USER")
+            is IllegalArgumentException ->
+                Triple(CloudErrorCategory.VALIDATION_ERROR, false, "INVALID_ARGUMENT")
+            is FirebaseFirestoreException -> when (t.code) {
+                FirebaseFirestoreException.Code.UNAVAILABLE,
+                FirebaseFirestoreException.Code.DEADLINE_EXCEEDED,
+                FirebaseFirestoreException.Code.ABORTED,
+                FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED,
+                FirebaseFirestoreException.Code.INTERNAL ->
+                    Triple(CloudErrorCategory.OFFLINE_OR_TRANSIENT, true, t.code.name)
+                FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                    Triple(CloudErrorCategory.PERMISSION_DENIED, false, t.code.name)
+                FirebaseFirestoreException.Code.UNAUTHENTICATED ->
+                    Triple(CloudErrorCategory.AUTH_REQUIRED, false, t.code.name)
+                FirebaseFirestoreException.Code.INVALID_ARGUMENT,
+                FirebaseFirestoreException.Code.FAILED_PRECONDITION ->
+                    Triple(CloudErrorCategory.VALIDATION_ERROR, false, t.code.name)
+                FirebaseFirestoreException.Code.NOT_FOUND ->
+                    Triple(CloudErrorCategory.NOT_FOUND, false, t.code.name)
+                else ->
+                    Triple(CloudErrorCategory.UNKNOWN, false, t.code.name)
+            }
+            else -> Triple(CloudErrorCategory.UNKNOWN, false, t.javaClass.simpleName.take(40))
         }
     }
 

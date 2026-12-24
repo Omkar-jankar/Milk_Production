@@ -91,6 +91,7 @@ class HelplineConfigRepositoryImpl(
             ?.takeIf { it.isNotBlank() }
     }
 
+    @Synchronized
     private fun ensureCloudListener() {
         val uid = resolveCurrentFirebaseUid()
         if (uid == null) {

@@ -18,17 +18,21 @@ import com.omkar.dairy.data.local.KeystoreCryptoManager
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.OWNER_OFFLINE_GRACE_MILLIS
 import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.owner.CloudErrorCategory
 import com.omkar.dairy.data.owner.CloudOwnerDeviceRecord
 import com.omkar.dairy.data.owner.CloudOwnerProfile
 import com.omkar.dairy.data.owner.CloudOwnerSessionRecord
+import com.omkar.dairy.data.owner.CloudRevocationOutcome
 import com.omkar.dairy.data.owner.OwnerCloudAuthGateway
 import com.omkar.dairy.data.owner.OwnerCloudIdentifierUtil
 import com.omkar.dairy.data.owner.OwnerCloudProvisionResult
 import com.omkar.dairy.data.owner.OwnerCloudSignInResult
 import com.omkar.dairy.data.owner.OwnerCloudStatusCheck
+import com.omkar.dairy.data.owner.PendingSessionRevocationStore
 import com.omkar.dairy.data.repository.AdminRepositoryImpl
 import com.omkar.dairy.data.repository.OwnerRepositoryImpl
 import com.omkar.dairy.data.repository.SecurityRepositoryImpl
+import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.data.sync.FirestoreSyncService
 import com.omkar.dairy.data.sync.RemoteTenantRecord
 import com.omkar.dairy.data.sync.SyncPreferences
@@ -131,8 +135,12 @@ class Phase17MultiDeviceSyncTest {
         val syncDs = PreferenceDataStoreFactory.create(scope = dsScope) {
             File(dir, "sync.preferences_pb")
         }
+        val revDs = PreferenceDataStoreFactory.create(scope = dsScope) {
+            File(dir, "pending_revocations.preferences_pb")
+        }
         val sessionPrefs = SessionPreferences(isolatedCtx, crypto, sessionDs)
         val syncPrefs = SyncPreferences(isolatedCtx, syncDs)
+        val pendingRevocationStore = PendingSessionRevocationStore(isolatedCtx, revDs)
         val backupPrefs = BackupPreferences(isolatedCtx, crypto, sessionPrefs)
         val connectivity = ConnectivityMonitor(baseContext)
         val adminVerifier = TestAdminCloudAuthVerifier().apply {
@@ -165,14 +173,16 @@ class Phase17MultiDeviceSyncTest {
             sessionPreferences = sessionPrefs,
             adminCloudAuthVerifier = adminVerifier,
             context = isolatedCtx,
-            ownerCloudAuthGateway = gateway
+            ownerCloudAuthGateway = gateway,
+            pendingRevocationStore = pendingRevocationStore
         )
         val securityRepo = SecurityRepositoryImpl(
             database = db,
             sessionPreferences = sessionPrefs,
             backupPreferences = backupPrefs,
             firebaseBackupService = FirebaseBackupService(baseContext),
-            ownerCloudAuthGateway = gateway
+            ownerCloudAuthGateway = gateway,
+            pendingRevocationStore = pendingRevocationStore
         )
         val syncService = FirestoreSyncService(
             context = isolatedCtx,
@@ -181,7 +191,8 @@ class Phase17MultiDeviceSyncTest {
             connectivityMonitor = connectivity,
             sessionPreferences = sessionPrefs,
             ownerCloudAuthGateway = gateway,
-            tenantTransport = fakeTransport
+            tenantTransport = fakeTransport,
+            pendingRevocationStore = pendingRevocationStore
         )
         return DeviceNode(
             label = label,
@@ -189,6 +200,7 @@ class Phase17MultiDeviceSyncTest {
             database = db,
             sessionPrefs = sessionPrefs,
             syncPrefs = syncPrefs,
+            pendingRevocationStore = pendingRevocationStore,
             adminRepo = adminRepo,
             ownerRepo = ownerRepo,
             securityRepo = securityRepo,
@@ -1132,6 +1144,304 @@ class Phase17MultiDeviceSyncTest {
         assertEquals(OwnerCloudSignInResult.NotFound, oldMobileAttempt)
     }
 
+    @Test
+    fun `phase17b offline logout queues only device A revocation retries idempotently and keeps device B active`() = runBlocking {
+        val deviceA = newDeviceNode("p17bA")
+        val deviceB = newDeviceNode("p17bB")
+
+        TestAdminSeeder.seedAndLoginGlobalAdmin(
+            deviceA.database,
+            deviceA.sessionPrefs,
+            "Global Admin",
+            "8623010275",
+            "omkarjankar0102@gmail.com",
+            "AdminSecret1"
+        )
+        val reg = deviceA.adminRepo.registerOwner(sampleOwnerRequest(mobile = "9811100001")) as DomainResult.Success
+        val owner = reg.data.owner
+        deviceA.adminRepo.logoutAdmin()
+
+        assertTrue(deviceA.ownerRepo.loginUnified(owner.ownerCode, "OwnerPass@123") is DomainResult.Success)
+        assertTrue(deviceB.ownerRepo.loginUnified(owner.ownerCode, "OwnerPass@123") is DomainResult.Success)
+        val sessionA = deviceA.sessionPrefs.getSessionState()
+        val sessionB = deviceB.sessionPrefs.getSessionState()
+        assertTrue(sessionA.sessionId != sessionB.sessionId)
+
+        // Simulate transient offline failure on Device A logout
+        deviceA.gateway.revocationOutcomeOverride = CloudRevocationOutcome.Failed(
+            category = CloudErrorCategory.OFFLINE_OR_TRANSIENT,
+            retryable = true,
+            diagnosticCode = "NETWORK_UNAVAILABLE"
+        )
+        deviceA.ownerRepo.logout()
+
+        // Local logout is immediate, only Device A's session is queued, Device B remains active
+        assertFalse(deviceA.sessionPrefs.getSessionState().isLoggedIn)
+        val pendingAfterLogout = deviceA.pendingRevocationStore.getAllPending()
+        assertEquals(1, pendingAfterLogout.size)
+        assertEquals(sessionA.sessionId, pendingAfterLogout.single().sessionId)
+        assertEquals(owner.tenantDairyId, pendingAfterLogout.single().tenantDairyId)
+        assertFalse(fakeCloud.sessions[sessionB.sessionId]?.isRevoked == true)
+        assertFalse(fakeCloud.sessions[sessionA.sessionId]?.isRevoked == true)
+        assertEquals(AuthSessionDecision.Authenticated, deviceB.ownerRepo.evaluateStartupRoute())
+
+        // Failed retry keeps entry pending with incremented attemptCount and exponential backoff
+        val t0 = System.currentTimeMillis()
+        val failedRetry = deviceA.pendingRevocationStore.processDueRevocations(
+            gateway = deviceA.gateway,
+            tenantDairyId = owner.tenantDairyId,
+            ownerUid = sessionA.ownerFirebaseUid!!,
+            nowMillis = t0
+        )
+        assertEquals(1, failedRetry.stillPendingCount)
+        assertEquals(0, failedRetry.revokedCount)
+        val stillQueued = deviceA.pendingRevocationStore.getAllPending().single()
+        assertEquals(1, stillQueued.attemptCount)
+        assertTrue(stillQueued.nextRetryAtMillis > t0)
+
+        // Connectivity returns -> re-authenticate Device A and sync -> queued revocation completes
+        deviceA.gateway.revocationOutcomeOverride = null
+        assertTrue(deviceA.ownerRepo.loginUnified(owner.ownerCode, "OwnerPass@123") is DomainResult.Success)
+        val tRetry = stillQueued.nextRetryAtMillis + 1000L
+        val retrySummary = deviceA.pendingRevocationStore.processDueRevocations(
+            gateway = deviceA.gateway,
+            tenantDairyId = owner.tenantDairyId,
+            ownerUid = sessionA.ownerFirebaseUid!!,
+            nowMillis = tRetry
+        )
+        assertEquals(1, retrySummary.revokedCount)
+        assertTrue(deviceA.pendingRevocationStore.getAllPending().isEmpty())
+        assertTrue(fakeCloud.sessions[sessionA.sessionId]?.isRevoked == true)
+        assertFalse(fakeCloud.sessions[sessionB.sessionId]?.isRevoked == true)
+
+        // Repeated retry on an already-revoked session is idempotent and clears cleanly
+        deviceA.pendingRevocationStore.enqueue(
+            tenantDairyId = owner.tenantDairyId,
+            ownerUid = sessionA.ownerFirebaseUid!!,
+            sessionId = sessionA.sessionId!!,
+            reason = "Duplicate retry",
+            diagnosticCode = "NETWORK_UNAVAILABLE",
+            nowMillis = tRetry
+        )
+        val idempotentSummary = deviceA.pendingRevocationStore.processDueRevocations(
+            gateway = deviceA.gateway,
+            tenantDairyId = owner.tenantDairyId,
+            ownerUid = sessionA.ownerFirebaseUid!!,
+            nowMillis = tRetry + 1000L
+        )
+        assertEquals(1, idempotentSummary.alreadyRevokedCount)
+        assertEquals(0, idempotentSummary.stillPendingCount)
+        assertTrue(deviceA.pendingRevocationStore.getAllPending().isEmpty())
+        assertFalse(fakeCloud.sessions[sessionB.sessionId]?.isRevoked == true)
+    }
+
+    @Test
+    fun `phase17b permanent permission and validation errors are not retried forever`() = runBlocking {
+        val device = newDeviceNode("p17bPerm")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(
+            device.database,
+            device.sessionPrefs,
+            "Global Admin",
+            "8623010275",
+            "omkarjankar0102@gmail.com",
+            "AdminSecret1"
+        )
+        val reg = device.adminRepo.registerOwner(sampleOwnerRequest(mobile = "9822200002")) as DomainResult.Success
+        val owner = reg.data.owner
+        device.adminRepo.logoutAdmin()
+
+        assertTrue(device.ownerRepo.loginUnified(owner.ownerCode, "OwnerPass@123") is DomainResult.Success)
+        val session = device.sessionPrefs.getSessionState()
+
+        // Non-retryable PERMISSION_DENIED on logout is NOT queued
+        device.gateway.revocationOutcomeOverride = CloudRevocationOutcome.Failed(
+            category = CloudErrorCategory.PERMISSION_DENIED,
+            retryable = false,
+            diagnosticCode = "PERMISSION_DENIED"
+        )
+        device.ownerRepo.logout()
+        assertFalse(device.sessionPrefs.getSessionState().isLoggedIn)
+        assertTrue(device.pendingRevocationStore.getAllPending().isEmpty())
+
+        // Even if already queued, permanent error drops it immediately instead of looping forever
+        device.pendingRevocationStore.enqueue(
+            tenantDairyId = owner.tenantDairyId,
+            ownerUid = session.ownerFirebaseUid!!,
+            sessionId = session.sessionId!!,
+            reason = "Previously offline",
+            diagnosticCode = "NETWORK_UNAVAILABLE",
+            nowMillis = 1000L
+        )
+        val dropSummary = device.pendingRevocationStore.processDueRevocations(
+            gateway = device.gateway,
+            tenantDairyId = owner.tenantDairyId,
+            ownerUid = session.ownerFirebaseUid!!,
+            nowMillis = 2000L
+        )
+        assertEquals(1, dropSummary.droppedPermanentCount)
+        assertEquals(0, dropSummary.stillPendingCount)
+        assertTrue(device.pendingRevocationStore.getAllPending().isEmpty())
+    }
+
+    @Test
+    fun `phase17b device model sanitization handles null empty blank invalid and valid values`() {
+        assertEquals("Android", SecurityCoordinator.sanitizeDeviceModel(null))
+        assertEquals("Android", SecurityCoordinator.sanitizeDeviceModel(""))
+        assertEquals("Android", SecurityCoordinator.sanitizeDeviceModel("   \t\n  "))
+        assertEquals("Android", SecurityCoordinator.sanitizeDeviceModel("$$$###\u0000"))
+        assertEquals("SM-S928B", SecurityCoordinator.sanitizeDeviceModel("SM-S928B"))
+        assertEquals("Pixel 8 Pro", SecurityCoordinator.sanitizeDeviceModel("  Pixel   8\u0007 Pro  "))
+        val oversized = "M".repeat(120)
+        assertEquals(80, SecurityCoordinator.sanitizeDeviceModel(oversized).length)
+    }
+
+    @Test
+    fun `phase17b clock skew overlap pulls delayed records and duplicates do not corrupt ledgers`() = runBlocking {
+        val device = newDeviceNode("p17bSkew")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(
+            device.database,
+            device.sessionPrefs,
+            "Global Admin",
+            "8623010275",
+            "omkarjankar0102@gmail.com",
+            "AdminSecret1"
+        )
+        val reg = device.adminRepo.registerOwner(sampleOwnerRequest(mobile = "9833300003")) as DomainResult.Success
+        val owner = reg.data.owner
+        val tenantId = owner.tenantDairyId
+        device.adminRepo.logoutAdmin()
+
+        assertTrue(device.ownerRepo.loginUnified(owner.ownerCode, "OwnerPass@123") is DomainResult.Success)
+        val session = device.sessionPrefs.getSessionState()
+        val ownerUid = session.ownerFirebaseUid!!
+
+        // Drain any auto-enqueued records from Owner registration before seeding skew records
+        assertTrue(device.syncService.syncPendingQueue() is SyncRunResult.Completed)
+
+        val baseTime = System.currentTimeMillis() + 600_000L
+        // Seed initial customer + milk collection + ledger entry at server timestamp baseTime
+        fakeTransport.seed(
+            listOf(
+                remoteRec(tenantId, ownerUid, SyncEntityType.CUSTOMER, "CUST-SKEW-1", baseTime, JSONObject().apply {
+                    put("customerCode", "C901")
+                    put("customerName", "Skew Customer")
+                    put("mobileNumber", "9900011122")
+                    put("normalizedMobileNumber", "9900011122")
+                    put("village", "Baramati")
+                    put("milkType", "COW")
+                    put("accountStartDate", "2026-12-01")
+                    put("status", "ACTIVE")
+                    put("updatedAt", baseTime - 3_600_000L) // Client clock 1h behind
+                }),
+                remoteRec(tenantId, ownerUid, SyncEntityType.MILK_COLLECTION, "MC-SKEW-1", baseTime + 10, JSONObject().apply {
+                    put("customerSyncUuid", "CUST-SKEW-1")
+                    put("customerCodeSnapshot", "C901")
+                    put("customerNameSnapshot", "Skew Customer")
+                    put("mobileNumberSnapshot", "9900011122")
+                    put("collectionDate", "2026-12-10")
+                    put("session", "MORNING")
+                    put("milkType", "COW")
+                    put("liters", 10.0)
+                    put("fat", 4.0)
+                    put("snf", 8.5)
+                    put("ratePerLiter", "40.00")
+                    put("totalAmount", "400.00")
+                    put("rateStatus", "CALCULATED")
+                    put("modifiedAt", baseTime - 3_600_000L)
+                }),
+                remoteRec(tenantId, ownerUid, SyncEntityType.LEDGER_TRANSACTION, "LT-SKEW-1", baseTime + 20, JSONObject().apply {
+                    put("customerSyncUuid", "CUST-SKEW-1")
+                    put("transactionDate", "2026-12-10")
+                    put("transactionType", "MILK_COLLECTION_CREDIT")
+                    put("creditAmount", "400.00")
+                    put("debitAmount", "0.00")
+                    put("description", "Morning milk")
+                    put("sourceType", "MILK_COLLECTION")
+                    put("sourceSyncUuid", "MC-SKEW-1")
+                    put("status", "POSTED")
+                    put("updatedAt", baseTime - 3_600_000L)
+                })
+            )
+        )
+
+        val initialSync = device.syncService.syncPendingQueue()
+        assertTrue(initialSync is SyncRunResult.Completed)
+        val cursorAfterInitial = device.syncPrefs.getLastPulledAt(tenantId)
+        assertEquals(baseTime + 20, cursorAfterInitial)
+
+        // Delayed record lands slightly BEFORE cursorAfterInitial (within the 2-minute overlap window)
+        // with an old skewed client timestamp inside payload
+        val delayedServerTs = cursorAfterInitial - 30_000L
+        fakeTransport.seed(
+            listOf(
+                remoteRec(tenantId, ownerUid, SyncEntityType.LEDGER_TRANSACTION, "LT-SKEW-DELAYED", delayedServerTs, JSONObject().apply {
+                    put("customerSyncUuid", "CUST-SKEW-1")
+                    put("transactionDate", "2026-12-10")
+                    put("transactionType", "MILK_COLLECTION_CREDIT")
+                    put("creditAmount", "150.00")
+                    put("debitAmount", "0.00")
+                    put("description", "Delayed skewed milk credit")
+                    put("sourceType", "MILK_COLLECTION")
+                    put("sourceSyncUuid", "MC-SKEW-DELAYED")
+                    put("status", "POSTED")
+                    put("updatedAt", baseTime - 7_200_000L)
+                })
+            )
+        )
+
+        val followUpSync = device.syncService.syncPendingQueue()
+        assertTrue(followUpSync is SyncRunResult.Completed)
+        // Verify overlap window cursor was passed to transport
+        assertEquals(
+            (cursorAfterInitial - FirestoreSyncService.SYNC_CURSOR_OVERLAP_MILLIS).coerceAtLeast(0L),
+            fakeTransport.lastPullSinceCursor
+        )
+        // Delayed record IS pulled despite arriving behind cursorAfterInitial
+        assertNotNull(device.database.tenantSyncDao().getLedgerTxBySyncUuid("LT-SKEW-DELAYED"))
+
+        // Re-pulling the exact same records again must NOT duplicate milk collections or ledger transactions
+        val dupPull = device.syncService.syncPendingQueue()
+        assertTrue(dupPull is SyncRunResult.Completed)
+        assertEquals(0, (dupPull as SyncRunResult.Completed).syncedCount)
+        val rawDb = device.database.openHelper.readableDatabase
+        val milkCount = rawDb.query("SELECT COUNT(*) FROM milk_collections").use {
+            assertTrue(it.moveToFirst()); it.getInt(0)
+        }
+        val ledgerCount = rawDb.query("SELECT COUNT(*) FROM customer_ledger_transactions").use {
+            assertTrue(it.moveToFirst()); it.getInt(0)
+        }
+        val ledgerCreditSum = rawDb.query("SELECT SUM(CAST(creditAmount AS REAL)) FROM customer_ledger_transactions").use {
+            assertTrue(it.moveToFirst()); it.getDouble(0)
+        }
+        assertEquals(1, milkCount)
+        assertEquals(2, ledgerCount)
+        assertEquals(550.0, ledgerCreditSum, 0.001)
+    }
+
+    @Test
+    fun `phase17b partial cloud provisioning logs audit warning without deleting auth user`() = runBlocking {
+        val device = newDeviceNode("p17bPartial")
+        TestAdminSeeder.seedAndLoginGlobalAdmin(
+            device.database,
+            device.sessionPrefs,
+            "Global Admin",
+            "8623010275",
+            "omkarjankar0102@gmail.com",
+            "AdminSecret1"
+        )
+        device.gateway.provisionResultOverride = OwnerCloudProvisionResult.Failed(
+            reason = "FIRESTORE_BUNDLE_FAILED:PERMISSION_DENIED",
+            authCreated = true
+        )
+        val regRes = device.adminRepo.registerOwner(sampleOwnerRequest(mobile = "9844400004"))
+        assertTrue("Expected local registration success with partial warning, got $regRes", regRes is DomainResult.Success)
+        val logs = device.database.adminAuditLogDao().observeRecentLogs(20).first()
+        assertTrue(
+            "Expected OWNER_CLOUD_PROVISION_PARTIAL audit entry, got ${logs.map { it.action }}",
+            logs.any { it.action == "OWNER_CLOUD_PROVISION_PARTIAL" }
+        )
+    }
+
     private fun remoteRec(
         tenantId: String,
         ownerUid: String,
@@ -1162,6 +1472,7 @@ class Phase17MultiDeviceSyncTest {
         val database: OmkarDairyDatabase,
         val sessionPrefs: SessionPreferences,
         val syncPrefs: SyncPreferences,
+        val pendingRevocationStore: PendingSessionRevocationStore,
         val adminRepo: AdminRepositoryImpl,
         val ownerRepo: OwnerRepositoryImpl,
         val securityRepo: SecurityRepositoryImpl,
@@ -1203,6 +1514,8 @@ class Phase17MultiDeviceSyncTest {
         private val cloud: FakeSharedOwnerCloud
     ) : OwnerCloudAuthGateway {
         private var signedInUid: String? = null
+        var revocationOutcomeOverride: CloudRevocationOutcome? = null
+        var provisionResultOverride: OwnerCloudProvisionResult? = null
 
         private fun writeDirectory(profile: CloudOwnerProfile, previousMobileNumber: String?) {
             val email = profile.authEmail.ifBlank { OwnerCloudIdentifierUtil.syntheticAuthEmail(profile.ownerCode) }
@@ -1226,6 +1539,7 @@ class Phase17MultiDeviceSyncTest {
             profile: CloudOwnerProfile,
             initialPassword: String
         ): OwnerCloudProvisionResult {
+            provisionResultOverride?.let { return it }
             val uid = "uid_${profile.ownerCode.lowercase()}"
             val email = profile.authEmail.ifBlank { OwnerCloudIdentifierUtil.syntheticAuthEmail(profile.ownerCode) }
             val saved = profile.copy(ownerUid = uid, authEmail = email)
@@ -1310,14 +1624,27 @@ class Phase17MultiDeviceSyncTest {
             sessionId: String,
             reason: String
         ): Result<Unit> {
-            cloud.sessions[sessionId]?.let {
-                cloud.sessions[sessionId] = it.copy(
-                    isRevoked = true,
-                    revokedAtMillis = System.currentTimeMillis(),
-                    revokedReason = reason
-                )
+            return when (val outcome = revokeDeviceSessionClassified(tenantDairyId, ownerUid, sessionId, reason)) {
+                CloudRevocationOutcome.Revoked, CloudRevocationOutcome.AlreadyRevoked -> Result.success(Unit)
+                is CloudRevocationOutcome.Failed -> Result.failure(IllegalStateException(outcome.diagnosticCode))
             }
-            return Result.success(Unit)
+        }
+
+        override suspend fun revokeDeviceSessionClassified(
+            tenantDairyId: String,
+            ownerUid: String,
+            sessionId: String,
+            reason: String
+        ): CloudRevocationOutcome {
+            revocationOutcomeOverride?.let { return it }
+            val existing = cloud.sessions[sessionId] ?: return CloudRevocationOutcome.AlreadyRevoked
+            if (existing.isRevoked) return CloudRevocationOutcome.AlreadyRevoked
+            cloud.sessions[sessionId] = existing.copy(
+                isRevoked = true,
+                revokedAtMillis = System.currentTimeMillis(),
+                revokedReason = reason
+            )
+            return CloudRevocationOutcome.Revoked
         }
 
         override suspend fun updateDeviceTrust(
@@ -1373,6 +1700,7 @@ class Phase17MultiDeviceSyncTest {
         private val records = linkedMapOf<String, RemoteTenantRecord>()
         private val ops = linkedSetOf<String>()
         private val clock = AtomicLong(System.currentTimeMillis())
+        var lastPullSinceCursor: Long = -1L
 
         fun seed(items: List<RemoteTenantRecord>) {
             items.forEach { rec ->
@@ -1418,8 +1746,9 @@ class Phase17MultiDeviceSyncTest {
             tenantDairyId: String,
             sinceUpdatedAtMillis: Long
         ): Result<List<RemoteTenantRecord>> {
+            lastPullSinceCursor = sinceUpdatedAtMillis
             val list = records.values.filter {
-                it.tenantDairyId == tenantDairyId && it.updatedAtMillis > sinceUpdatedAtMillis
+                it.tenantDairyId == tenantDairyId && it.updatedAtMillis >= sinceUpdatedAtMillis
             }
             return Result.success(list)
         }

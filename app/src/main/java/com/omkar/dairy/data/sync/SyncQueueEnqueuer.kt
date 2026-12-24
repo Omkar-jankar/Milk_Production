@@ -71,7 +71,9 @@ object SyncQueueEnqueuer {
         val cleanIdStr = localRecordId.toString()
         val sanitizedJson = runCatching {
             AuditRecorder.sanitizeJsonObject(JSONObject(payloadJson)).toString()
-        }.getOrElse { payloadJson }.take(64000)
+        }.getOrElse {
+            com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(payloadJson, maxLen = 64000)
+        }.take(64000)
 
         val queueDao = database.syncQueueDao()
         val opId = newOperationId(entityType, cleanIdStr, recordVersion)
@@ -403,6 +405,7 @@ object SyncQueueEnqueuer {
             put("remarks", entity.remarks)
             put("recordVersion", entity.recordVersion)
             put("syncUuid", entity.syncUuid)
+            put("updatedAt", entity.createdAt)
         }.toString()
 
         enqueueMutationInTransaction(
@@ -442,6 +445,7 @@ object SyncQueueEnqueuer {
             put("status", entity.status)
             put("recordVersion", entity.recordVersion)
             put("syncUuid", entity.syncUuid)
+            put("updatedAt", entity.generatedAt)
         }.toString()
 
         enqueueMutationInTransaction(

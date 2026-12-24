@@ -279,7 +279,7 @@ fun CustomerDashboardScreen(
                                     langCode = settings.language.code,
                                     onShiftMonth = viewModel::shiftMonth,
                                     onSelectCycle = viewModel::selectCycle,
-                                    onReload = viewModel::loadStatementsAndSlip,
+                                    onReload = { viewModel.loadStatementsAndSlip(refreshCloudSlips = true) },
                                     onViewCloudSlipPdf = { slip ->
                                         viewModel.downloadAndOpenCloudSlip(slip.slipId) { file ->
                                             if (file != null && file.exists()) {

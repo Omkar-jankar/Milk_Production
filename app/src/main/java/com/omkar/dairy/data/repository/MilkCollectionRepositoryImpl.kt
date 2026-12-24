@@ -10,6 +10,8 @@ import com.omkar.dairy.data.entity.LedgerAuditEntity
 import com.omkar.dairy.data.entity.MilkCollectionEntity
 import com.omkar.dairy.data.entity.RecycleBinEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
+import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.ActivityLogItem
@@ -83,8 +85,20 @@ class MilkCollectionRepositoryImpl(
     private val database: OmkarDairyDatabase,
     private val rateProvider: RateProvider,
     private val context: Context? = null,
-    private val receiptRepositoryProvider: (() -> ReceiptRepository)? = null
+    private val receiptRepositoryProvider: (() -> ReceiptRepository)? = null,
+    private val sessionPreferences: SessionPreferences? = null
 ) : MilkCollectionRepository {
+
+    private suspend fun isAuthorizedWrite(featureName: String): Boolean {
+        val sp = sessionPreferences ?: return true
+        val check = SecurityCoordinator.validateCurrentOwnerSession(
+            database = database,
+            sessionPreferences = sp,
+            featureName = featureName,
+            recordAuditOnFailure = true
+        )
+        return check is SecurityCoordinator.LocalSessionValidationResult.Valid
+    }
 
     private val collectionDao = database.milkCollectionDao()
     private val customerDao = database.customerDao()
@@ -219,6 +233,9 @@ class MilkCollectionRepositoryImpl(
         fat: Double,
         snf: Double
     ): CollectionResult<MilkCollection> = withContext(Dispatchers.IO) {
+        if (!isAuthorizedWrite("milk_collection_save")) {
+            return@withContext CollectionResult.Failure(CollectionError.UNAUTHORIZED_ACCESS)
+        }
         val cleanDate = collectionDate.trim()
         if (!DateTimeFormatterUtil.isValidIsoDate(cleanDate)) {
             return@withContext CollectionResult.Failure(CollectionError.INVALID_DATE)
@@ -391,6 +408,9 @@ class MilkCollectionRepositoryImpl(
         fat: Double,
         snf: Double
     ): CollectionResult<MilkCollection> = withContext(Dispatchers.IO) {
+        if (!isAuthorizedWrite("milk_collection_update")) {
+            return@withContext CollectionResult.Failure(CollectionError.UNAUTHORIZED_ACCESS)
+        }
         val cleanDate = collectionDate.trim()
         if (!DateTimeFormatterUtil.isValidIsoDate(cleanDate)) {
             return@withContext CollectionResult.Failure(CollectionError.INVALID_DATE)
@@ -591,6 +611,9 @@ class MilkCollectionRepositoryImpl(
         collectionId: Long,
         reason: String
     ): CollectionResult<Unit> = withContext(Dispatchers.IO) {
+        if (!isAuthorizedWrite("milk_collection_delete_pending")) {
+            return@withContext CollectionResult.Failure(CollectionError.UNAUTHORIZED_ACCESS)
+        }
         val cleanReason = reason.trim()
         if (cleanReason.isEmpty()) {
             return@withContext CollectionResult.Failure(CollectionError.REASON_REQUIRED)
@@ -694,6 +717,9 @@ class MilkCollectionRepositoryImpl(
         collectionId: Long,
         reason: String
     ): CollectionResult<Unit> = withContext(Dispatchers.IO) {
+        if (!isAuthorizedWrite("milk_collection_delete")) {
+            return@withContext CollectionResult.Failure(CollectionError.UNAUTHORIZED_ACCESS)
+        }
         val cleanReason = reason.trim().ifEmpty { "Deleted by owner" }
         try {
             val result = database.withTransaction {
@@ -805,6 +831,9 @@ class MilkCollectionRepositoryImpl(
         correctedFat: Double?,
         correctedSnf: Double?
     ): CollectionResult<MilkCollection> = withContext(Dispatchers.IO) {
+        if (!isAuthorizedWrite("milk_collection_reverse")) {
+            return@withContext CollectionResult.Failure(CollectionError.UNAUTHORIZED_ACCESS)
+        }
         val cleanReason = reason.trim()
         if (cleanReason.isEmpty()) {
             return@withContext CollectionResult.Failure(CollectionError.REASON_REQUIRED)

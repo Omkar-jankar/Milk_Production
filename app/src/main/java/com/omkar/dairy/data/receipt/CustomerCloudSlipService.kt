@@ -462,6 +462,9 @@ class CustomerCloudSlipService(
             val dir = File(context.filesDir, "customer_account_slips/${dairyCode}_${customerId}")
             dir.mkdirs()
             val out = File(dir, fileName)
+            if (!out.canonicalPath.startsWith(dir.canonicalPath + File.separator)) {
+                return@runCatching null
+            }
             out.writeBytes(bytes)
             out
         }.getOrNull()

@@ -286,7 +286,7 @@ object SecurityInputValidator {
             "$1[REDACTED]"
         )
         clean = clean.replace(
-            Regex("(?i)(\"(?:password|passwordHash|otp|otpCode|otpHash|pin|token|secret|recoveryKey)\"\\s*:\\s*\")[^\"]*\""),
+            Regex("(?i)(\"(?:password|passwordHash|passphrase|otp|otpCode|otpHash|pin|token|accessToken|idToken|refreshToken|apiKey|authorization|secret|recoveryKey|recoveryKeyHash)\"\\s*:\\s*\")[^\"]*\""),
             "$1[REDACTED]\""
         )
         clean = clean.replace(Regex("[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}"), "[EMAIL_REDACTED]")

@@ -209,10 +209,14 @@ class SessionPreferences(
                 prefs.remove(Keys.TENANT_DAIRY_ID)
             }
             if (!ownerFirebaseUid.isNullOrBlank()) {
+                val previousVerifiedUid = prefs[Keys.LAST_CLOUD_VERIFIED_UID]
                 prefs[Keys.OWNER_FIREBASE_UID] = ownerFirebaseUid
                 if (cloudVerifiedAtMillis != null && cloudVerifiedAtMillis > 0L) {
                     prefs[Keys.LAST_CLOUD_VERIFIED_AT] = cloudVerifiedAtMillis
                     prefs[Keys.LAST_CLOUD_VERIFIED_UID] = ownerFirebaseUid
+                } else if (!previousVerifiedUid.isNullOrBlank() && previousVerifiedUid != ownerFirebaseUid) {
+                    prefs.remove(Keys.LAST_CLOUD_VERIFIED_AT)
+                    prefs.remove(Keys.LAST_CLOUD_VERIFIED_UID)
                 }
             } else {
                 prefs.remove(Keys.OWNER_FIREBASE_UID)
@@ -251,7 +255,7 @@ class SessionPreferences(
 
     suspend fun updateSessionVersion(newVersion: Long) {
         store.edit { prefs ->
-            if (prefs[Keys.IS_LOGGED_IN] == true) {
+            if (prefs[Keys.IS_LOGGED_IN] == true && !prefs[Keys.ENCRYPTED_SESSION_TOKEN].isNullOrBlank()) {
                 prefs[Keys.SESSION_VERSION] = newVersion
                 val role = SessionRole.fromName(prefs[Keys.SESSION_ROLE])
                 val sid = prefs[Keys.SESSION_ID] ?: UUID.randomUUID().toString()

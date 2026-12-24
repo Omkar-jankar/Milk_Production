@@ -19,6 +19,7 @@ import com.omkar.dairy.data.entity.BackupRecordEntity
 import com.omkar.dairy.data.entity.RestoreHistoryEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.AuditActionType
@@ -1375,6 +1376,17 @@ class BackupRepositoryImpl(
     private suspend fun resolveAuthorizedScope(): TenantBackupScope? {
         val sp = sessionPreferences ?: return null
         val session = sp.getSessionState()
+        if (session.role == SessionRole.OWNER) {
+            val check = SecurityCoordinator.validateCurrentOwnerSession(
+                database = database,
+                sessionPreferences = sp,
+                featureName = "backup_operation",
+                recordAuditOnFailure = true
+            )
+            if (check !is SecurityCoordinator.LocalSessionValidationResult.Valid) {
+                return null
+            }
+        }
         return resolveScopeFromSession(session)
     }
 

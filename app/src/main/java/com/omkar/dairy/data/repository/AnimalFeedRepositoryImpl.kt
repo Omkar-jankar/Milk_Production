@@ -18,6 +18,7 @@ import com.omkar.dairy.data.entity.LedgerAuditEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.SessionPreferences
 import com.omkar.dairy.data.local.SessionState
+import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.data.receipt.FeedPdfGenerator
 import com.omkar.dairy.data.receipt.ReportPdfGenerator
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
@@ -160,11 +161,16 @@ class AnimalFeedRepositoryImpl(
 
     private suspend fun requireActiveOwnerTenantForWrite(): TenantScope? {
         val ownerEntity = if (sessionPreferences != null) {
-            val session = sessionPreferences.getSessionState()
-            if (!session.isLoggedIn || session.role != SessionRole.OWNER || session.ownerId == null) {
+            val check = SecurityCoordinator.validateCurrentOwnerSession(
+                database = database,
+                sessionPreferences = sessionPreferences,
+                featureName = "animal_feed_write",
+                recordAuditOnFailure = true
+            )
+            if (check !is SecurityCoordinator.LocalSessionValidationResult.Valid) {
                 return null
             }
-            ownerDao.getOwnerById(session.ownerId) ?: return null
+            check.owner
         } else {
             ownerDao.getOwner() ?: return null
         }

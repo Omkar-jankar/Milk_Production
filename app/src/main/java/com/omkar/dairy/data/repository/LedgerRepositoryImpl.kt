@@ -11,6 +11,8 @@ import com.omkar.dairy.data.entity.CustomerLedgerTransactionEntity
 import com.omkar.dairy.data.entity.LedgerAuditEntity
 import com.omkar.dairy.data.entity.MilkCollectionEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
+import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.AuditActionType
@@ -163,8 +165,19 @@ internal fun LedgerAuditEntity.toDomain() = LedgerAuditLog(
 
 class CustomerLedgerRepositoryImpl(
     private val database: OmkarDairyDatabase,
-    private val context: Context? = null
+    private val context: Context? = null,
+    private val sessionPreferences: SessionPreferences? = null
 ) : CustomerLedgerRepository {
+
+    private suspend fun isAuthorizedWrite(featureName: String): Boolean {
+        val sp = sessionPreferences ?: return true
+        return SecurityCoordinator.validateCurrentOwnerSession(
+            database = database,
+            sessionPreferences = sp,
+            featureName = featureName,
+            recordAuditOnFailure = true
+        ) is SecurityCoordinator.LocalSessionValidationResult.Valid
+    }
 
     private val customerDao = database.customerDao()
     private val ledgerDao = database.customerLedgerDao()
@@ -416,6 +429,9 @@ class CustomerLedgerRepositoryImpl(
         reason: String,
         remarks: String?
     ): LedgerResult<LedgerTransaction> = withContext(Dispatchers.IO) {
+        if (!isAuthorizedWrite("ledger_manual_adjustment")) {
+            return@withContext LedgerResult.Failure(LedgerError.UNAUTHORIZED_ACCESS)
+        }
         val cleanDate = adjustmentDate.trim()
         LedgerValidation.validateTransactionDate(cleanDate)?.let {
             return@withContext LedgerResult.Failure(it)
@@ -533,6 +549,9 @@ class CustomerLedgerRepositoryImpl(
         transactionId: Long,
         reason: String
     ): LedgerResult<LedgerTransaction> = withContext(Dispatchers.IO) {
+        if (!isAuthorizedWrite("ledger_reverse_tx")) {
+            return@withContext LedgerResult.Failure(LedgerError.UNAUTHORIZED_ACCESS)
+        }
         val cleanReason = reason.trim()
         if (cleanReason.isEmpty()) {
             return@withContext LedgerResult.Failure(LedgerError.REASON_REQUIRED)
@@ -556,6 +575,9 @@ class CustomerLedgerRepositoryImpl(
         newAmount: BigDecimal,
         newReasonOrRemarks: String
     ): LedgerResult<LedgerTransaction> = withContext(Dispatchers.IO) {
+        if (!isAuthorizedWrite("ledger_correct_tx")) {
+            return@withContext LedgerResult.Failure(LedgerError.UNAUTHORIZED_ACCESS)
+        }
         val cleanDate = newDate.trim()
         LedgerValidation.validateTransactionDate(cleanDate)?.let {
             return@withContext LedgerResult.Failure(it)
@@ -873,8 +895,19 @@ class CustomerLedgerRepositoryImpl(
 
 class PaymentRepositoryImpl(
     private val database: OmkarDairyDatabase,
-    private val context: Context? = null
+    private val context: Context? = null,
+    private val sessionPreferences: SessionPreferences? = null
 ) : PaymentRepository {
+
+    private suspend fun isAuthorizedWrite(featureName: String): Boolean {
+        val sp = sessionPreferences ?: return true
+        return SecurityCoordinator.validateCurrentOwnerSession(
+            database = database,
+            sessionPreferences = sp,
+            featureName = featureName,
+            recordAuditOnFailure = true
+        ) is SecurityCoordinator.LocalSessionValidationResult.Valid
+    }
 
     private val customerDao = database.customerDao()
     private val ledgerDao = database.customerLedgerDao()
@@ -904,6 +937,9 @@ class PaymentRepositoryImpl(
         remarks: String?,
         confirmOverpayment: Boolean
     ): LedgerResult<LedgerTransaction> = withContext(Dispatchers.IO) {
+        if (!isAuthorizedWrite("payment_record")) {
+            return@withContext LedgerResult.Failure(LedgerError.UNAUTHORIZED_ACCESS)
+        }
         val cleanDate = paymentDate.trim()
         LedgerValidation.validateTransactionDate(cleanDate)?.let {
             return@withContext LedgerResult.Failure(it)
@@ -1195,8 +1231,19 @@ class PaymentRepositoryImpl(
 
 class AdvanceRepositoryImpl(
     private val database: OmkarDairyDatabase,
-    private val context: Context? = null
+    private val context: Context? = null,
+    private val sessionPreferences: SessionPreferences? = null
 ) : AdvanceRepository {
+
+    private suspend fun isAuthorizedWrite(featureName: String): Boolean {
+        val sp = sessionPreferences ?: return true
+        return SecurityCoordinator.validateCurrentOwnerSession(
+            database = database,
+            sessionPreferences = sp,
+            featureName = featureName,
+            recordAuditOnFailure = true
+        ) is SecurityCoordinator.LocalSessionValidationResult.Valid
+    }
 
     private val customerDao = database.customerDao()
     private val advanceDao = database.customerAdvanceDao()
@@ -1259,6 +1306,9 @@ class AdvanceRepositoryImpl(
         referenceNumber: String?,
         remarks: String?
     ): LedgerResult<CustomerAdvance> = withContext(Dispatchers.IO) {
+        if (!isAuthorizedWrite("advance_give")) {
+            return@withContext LedgerResult.Failure(LedgerError.UNAUTHORIZED_ACCESS)
+        }
         val cleanDate = advanceDate.trim()
         LedgerValidation.validateTransactionDate(cleanDate)?.let {
             return@withContext LedgerResult.Failure(it)
@@ -1392,6 +1442,9 @@ class AdvanceRepositoryImpl(
         remarks: String?,
         confirmOverPayable: Boolean
     ): LedgerResult<AdvanceAdjustment> = withContext(Dispatchers.IO) {
+        if (!isAuthorizedWrite("advance_adjust")) {
+            return@withContext LedgerResult.Failure(LedgerError.UNAUTHORIZED_ACCESS)
+        }
         val cleanDate = adjustmentDate.trim()
         LedgerValidation.validateTransactionDate(cleanDate)?.let {
             return@withContext LedgerResult.Failure(it)
@@ -1549,6 +1602,9 @@ class AdvanceRepositoryImpl(
         advanceId: Long,
         remarks: String?
     ): LedgerResult<CustomerAdvance> = withContext(Dispatchers.IO) {
+        if (!isAuthorizedWrite("advance_close")) {
+            return@withContext LedgerResult.Failure(LedgerError.UNAUTHORIZED_ACCESS)
+        }
         val cleanRemarks = remarks?.trim()?.takeIf { it.isNotEmpty() }
         try {
             val result = database.withTransaction {

@@ -1030,6 +1030,8 @@ class MilkCollectionViewModel(
                     state.copy(formError = R.string.p9_err_collection_already_reversed)
                 CollectionError.REASON_REQUIRED ->
                     state.copy(formError = R.string.p9_dialog_reason_required)
+                CollectionError.UNAUTHORIZED_ACCESS ->
+                    state.copy(formError = R.string.p12_err_unauthorized)
                 CollectionError.DATABASE_ERROR ->
                     state.copy(formError = R.string.err_generic_db)
             }

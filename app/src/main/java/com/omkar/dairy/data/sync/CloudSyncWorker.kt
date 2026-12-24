@@ -7,6 +7,7 @@ import com.omkar.dairy.data.local.KeystoreCryptoManager
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.SessionPreferences
 import com.omkar.dairy.data.owner.FirebaseOwnerCloudAuthGateway
+import com.omkar.dairy.data.owner.PendingSessionRevocationStore
 import com.omkar.dairy.domain.model.SyncRunResult
 import com.omkar.dairy.utils.ConnectivityMonitor
 
@@ -32,7 +33,8 @@ class CloudSyncWorker(
             syncPreferences = syncPrefs,
             connectivityMonitor = ConnectivityMonitor(applicationContext),
             sessionPreferences = SessionPreferences(applicationContext, KeystoreCryptoManager()),
-            ownerCloudAuthGateway = FirebaseOwnerCloudAuthGateway(applicationContext)
+            ownerCloudAuthGateway = FirebaseOwnerCloudAuthGateway(applicationContext),
+            pendingRevocationStore = PendingSessionRevocationStore(applicationContext)
         )
         return when (val outcome = service.syncPendingQueue(includeFailed = true)) {
             is SyncRunResult.Completed -> {

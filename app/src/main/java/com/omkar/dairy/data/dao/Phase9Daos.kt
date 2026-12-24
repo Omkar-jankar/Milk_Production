@@ -180,8 +180,40 @@ interface SyncQueueDao {
     )
     suspend fun findActiveForRecord(entityType: String, localRecordId: String): SyncQueueEntity?
 
+    @Query(
+        """
+        SELECT * FROM sync_queue
+        WHERE entityType = :entityType
+          AND localRecordId = :localRecordId
+          AND status = 'CONFLICT'
+        ORDER BY queueId DESC
+        LIMIT 1
+        """
+    )
+    suspend fun findConflictForRecord(entityType: String, localRecordId: String): SyncQueueEntity?
+
+    @Query(
+        """
+        UPDATE sync_queue
+        SET status = 'SYNCED', lastError = NULL, updatedAt = :updatedAt
+        WHERE entityType = :entityType
+          AND localRecordId = :localRecordId
+          AND status IN ('PENDING', 'FAILED')
+          AND recordVersion <= :remoteVersion
+        """
+    )
+    suspend fun markSupersededPendingAsSynced(
+        entityType: String,
+        localRecordId: String,
+        remoteVersion: Int,
+        updatedAt: Long
+    ): Int
+
     @Query("UPDATE sync_queue SET status = 'PENDING', lastError = NULL, updatedAt = :updatedAt WHERE status = 'FAILED'")
     suspend fun markAllFailedAsPending(updatedAt: Long): Int
+
+    @Query("UPDATE sync_queue SET status = 'PENDING', updatedAt = :updatedAt WHERE status = 'SYNCING' AND updatedAt <= :staleBeforeMillis")
+    suspend fun recoverStuckSyncingItems(staleBeforeMillis: Long, updatedAt: Long): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: SyncQueueEntity): Long

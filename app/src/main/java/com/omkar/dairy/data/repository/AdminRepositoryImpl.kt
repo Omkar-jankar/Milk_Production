@@ -921,22 +921,48 @@ class AdminRepositoryImpl(
                             profile = cloudProfile,
                             initialPassword = request.password
                         )
-                        if (provisionRes is com.omkar.dairy.data.owner.OwnerCloudProvisionResult.Provisioned) {
-                            database.withTransaction {
-                                ownerDao.getOwnerById(created.owner.ownerId)?.let { localOwner ->
-                                    ownerDao.updateOwner(
-                                        localOwner.copy(
-                                            firebaseUid = provisionRes.firebaseUid,
-                                            authEmail = provisionRes.authEmail,
-                                            updatedAt = System.currentTimeMillis()
+                        when (provisionRes) {
+                            is com.omkar.dairy.data.owner.OwnerCloudProvisionResult.Provisioned -> {
+                                database.withTransaction {
+                                    ownerDao.getOwnerById(created.owner.ownerId)?.let { localOwner ->
+                                        ownerDao.updateOwner(
+                                            localOwner.copy(
+                                                firebaseUid = provisionRes.firebaseUid,
+                                                authEmail = provisionRes.authEmail,
+                                                updatedAt = System.currentTimeMillis()
+                                            )
                                         )
-                                    )
+                                    }
+                                    authMappingDao.getByOwnerId(created.owner.ownerId)?.let { mapping ->
+                                        authMappingDao.upsertMapping(
+                                            mapping.copy(
+                                                firebaseUid = provisionRes.firebaseUid,
+                                                updatedAt = System.currentTimeMillis()
+                                            )
+                                        )
+                                    }
                                 }
-                                authMappingDao.getByOwnerId(created.owner.ownerId)?.let { mapping ->
-                                    authMappingDao.upsertMapping(
-                                        mapping.copy(
-                                            firebaseUid = provisionRes.firebaseUid,
-                                            updatedAt = System.currentTimeMillis()
+                            }
+                            is com.omkar.dairy.data.owner.OwnerCloudProvisionResult.AlreadyExists -> {
+                                android.util.Log.w("AdminOwnerProvision", "Cloud login already exists for ${created.owner.ownerCode}; manual reconciliation may be needed.")
+                            }
+                            is com.omkar.dairy.data.owner.OwnerCloudProvisionResult.Failed -> {
+                                val detail = if (provisionRes.authCreated) {
+                                    "Partial cloud provisioning for ${created.owner.ownerCode}: Auth account retained safely, Firestore profile write pending (${provisionRes.reason.take(64)})"
+                                } else {
+                                    "Cloud provisioning deferred for ${created.owner.ownerCode}: ${provisionRes.reason.take(64)}"
+                                }
+                                android.util.Log.w("AdminOwnerProvision", detail)
+                                runCatching {
+                                    adminAuditDao.insertLog(
+                                        AdminAuditLogEntity(
+                                            adminId = admin.adminId,
+                                            actorCode = admin.adminCode,
+                                            action = if (provisionRes.authCreated) "OWNER_CLOUD_PROVISION_PARTIAL" else "OWNER_CLOUD_PROVISION_FAILED",
+                                            targetOwnerId = created.owner.ownerId,
+                                            targetOwnerCode = created.owner.ownerCode,
+                                            details = detail,
+                                            createdAt = System.currentTimeMillis()
                                         )
                                     )
                                 }

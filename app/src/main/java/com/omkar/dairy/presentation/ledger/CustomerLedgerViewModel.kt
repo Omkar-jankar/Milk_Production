@@ -27,8 +27,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -57,6 +59,7 @@ fun LedgerError.toStringRes(): Int = when (this) {
     LedgerError.TRANSACTION_ALREADY_REVERSED -> R.string.err_ledger_tx_already_reversed
     LedgerError.CANNOT_REVERSE_COLLECTION_DIRECTLY -> R.string.err_ledger_cannot_reverse_milk
     LedgerError.ADVANCE_HAS_ADJUSTMENTS_CANNOT_REVERSE -> R.string.err_ledger_advance_has_adjustments
+    LedgerError.UNAUTHORIZED_ACCESS -> R.string.p12_err_unauthorized
     LedgerError.DATABASE_ERROR -> R.string.err_database_generic
 }
 
@@ -104,14 +107,21 @@ class CustomerLedgerViewModel(
     val monthlyRange: StateFlow<Pair<String, String>> = _monthlyRange.asStateFlow()
 
     private val baseRowsForList: Flow<List<CustomerLedgerSummaryRow>> = _listFilter
-        .flatMapLatest { filter ->
+        .map { Triple(it.dateFilter, it.customStartDate, it.customEndDate) }
+        .distinctUntilChanged()
+        .flatMapLatest { (dateFilter, customStart, customEnd) ->
             val (s, e) = LedgerValidation.resolveDateRange(
-                filter = filter.dateFilter,
-                customStartIso = filter.customStartDate,
-                customEndIso = filter.customEndDate
+                filter = dateFilter,
+                customStartIso = customStart,
+                customEndIso = customEnd
             )
             ledgerRepository.observeCustomerLedgerSummaries(startDate = s, endDate = e)
         }
+        .shareIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            replay = 1
+        )
 
     val availableVillages: StateFlow<List<String>> = baseRowsForList
         .map { rows ->
@@ -119,6 +129,7 @@ class CustomerLedgerViewModel(
                 .distinctBy { it.lowercase() }
                 .sorted()
         }
+        .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),

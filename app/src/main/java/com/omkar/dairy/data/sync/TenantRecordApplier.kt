@@ -22,6 +22,8 @@ import com.omkar.dairy.data.entity.RateEntryEntity
 import com.omkar.dairy.data.entity.ReceiptEntity
 import com.omkar.dairy.data.entity.SalarySlipEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
+import com.omkar.dairy.data.audit.AuditRecorder
+import com.omkar.dairy.data.entity.SyncQueueEntity
 import com.omkar.dairy.domain.model.SyncEntityType
 import com.omkar.dairy.domain.model.SyncRecordStatus
 import org.json.JSONArray
@@ -30,7 +32,10 @@ import org.json.JSONObject
 data class TenantApplySummary(
     val appliedCount: Int = 0,
     val skippedCount: Int = 0,
-    val conflictCount: Int = 0
+    val conflictCount: Int = 0,
+    val failedCount: Int = 0,
+    val earliestFailedUpdatedAtMillis: Long? = null,
+    val lastError: String? = null
 )
 
 /**
@@ -86,20 +91,63 @@ class TenantRecordApplier(
         var applied = 0
         var skipped = records.size - sorted.size
         var conflicts = 0
+        var failed = 0
+        var earliestFailedTs: Long? = null
+        var lastError: String? = null
 
-        for (remote in sorted) {
-            val outcome = runCatching {
+        val chunkSize = 50
+        for (chunk in sorted.chunked(chunkSize)) {
+            val chunkOutcomes = try {
                 database.withTransaction {
-                    applySingleLocked(ownerId, dairyId, remote)
+                    chunk.map { remote -> applySingleLocked(ownerId, dairyId, remote) }
                 }
-            }.getOrDefault(ApplyResult.SKIPPED)
-            when (outcome) {
-                ApplyResult.APPLIED -> applied++
-                ApplyResult.SKIPPED -> skipped++
-                ApplyResult.CONFLICT -> conflicts++
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Chunk rolled back atomically; isolate failing record(s) one by one so valid
+                // records still apply and Phase 17D's failed-cursor clamping stays exact.
+                for (remote in chunk) {
+                    val outcome = try {
+                        database.withTransaction {
+                            applySingleLocked(ownerId, dairyId, remote)
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        failed++
+                        if (remote.updatedAtMillis > 0L) {
+                            earliestFailedTs = earliestFailedTs?.let { minOf(it, remote.updatedAtMillis) }
+                                ?: remote.updatedAtMillis
+                        }
+                        lastError = com.omkar.dairy.domain.usecase.SecurityInputValidator.scrubSensitiveError(
+                            t.localizedMessage ?: t.javaClass.simpleName
+                        )
+                        continue
+                    }
+                    when (outcome) {
+                        ApplyResult.APPLIED -> applied++
+                        ApplyResult.SKIPPED -> skipped++
+                        ApplyResult.CONFLICT -> conflicts++
+                    }
+                }
+                continue
+            }
+            for (outcome in chunkOutcomes) {
+                when (outcome) {
+                    ApplyResult.APPLIED -> applied++
+                    ApplyResult.SKIPPED -> skipped++
+                    ApplyResult.CONFLICT -> conflicts++
+                }
             }
         }
-        return TenantApplySummary(appliedCount = applied, skippedCount = skipped, conflictCount = conflicts)
+        return TenantApplySummary(
+            appliedCount = applied,
+            skippedCount = skipped,
+            conflictCount = conflicts,
+            failedCount = failed,
+            earliestFailedUpdatedAtMillis = earliestFailedTs,
+            lastError = lastError
+        )
     }
 
     private enum class ApplyResult { APPLIED, SKIPPED, CONFLICT }
@@ -138,15 +186,124 @@ class TenantRecordApplier(
         }
     }
 
-    private fun shouldAcceptRemote(localVersion: Int, localSyncStatus: String, remoteVersion: Int): ApplyResult {
-        if (remoteVersion > localVersion) {
-            return if (localSyncStatus == SyncRecordStatus.PENDING.name || localSyncStatus == SyncRecordStatus.CONFLICT.name) {
-                ApplyResult.CONFLICT
-            } else {
-                ApplyResult.APPLIED
+    private suspend fun shouldAcceptRemote(
+        entityType: SyncEntityType,
+        localRecordId: Long,
+        localVersion: Int,
+        localSyncStatus: String,
+        remote: RemoteTenantRecord,
+        localIsDeleted: Boolean? = null
+    ): ApplyResult {
+        val hasLocalUnsynced = localSyncStatus == SyncRecordStatus.PENDING.name ||
+            localSyncStatus == SyncRecordStatus.CONFLICT.name
+        if (remote.recordVersion > localVersion) {
+            return if (hasLocalUnsynced) ApplyResult.CONFLICT else ApplyResult.APPLIED
+        }
+        if (remote.recordVersion == localVersion) {
+            if (hasLocalUnsynced) {
+                val active = database.syncQueueDao().findActiveForRecord(entityType.name, localRecordId.toString())
+                if (active != null && remote.lastOperationId.isNotBlank() && active.operationId == remote.lastOperationId) {
+                    return ApplyResult.SKIPPED
+                }
+                return ApplyResult.CONFLICT
+            }
+            if (localIsDeleted != null && localIsDeleted != remote.deleted) {
+                return ApplyResult.CONFLICT
             }
         }
         return ApplyResult.SKIPPED
+    }
+
+    private suspend fun persistConflictLocked(
+        entityType: SyncEntityType,
+        localRecordId: Long,
+        localSyncUuid: String,
+        localVersion: Int,
+        localJson: String,
+        isFinancialProtected: Boolean,
+        remote: RemoteTenantRecord,
+        now: Long
+    ) {
+        val queueDao = database.syncQueueDao()
+        val idStr = localRecordId.toString()
+        val sanitizedLocal = runCatching {
+            AuditRecorder.sanitizeJsonObject(JSONObject(localJson)).toString()
+        }.getOrElse { "{}" }.take(64000)
+        val sanitizedRemote = runCatching {
+            AuditRecorder.sanitizeJsonObject(JSONObject(remote.payloadJson)).toString()
+        }.getOrElse { "{}" }.take(64000)
+        val effectiveProtected = isFinancialProtected || remote.financialProtected
+        val effectiveSyncUuid = localSyncUuid.ifBlank { remote.syncUuid }
+
+        val existingConflict = queueDao.findConflictForRecord(entityType.name, idStr)
+        if (existingConflict != null) {
+            queueDao.update(
+                existingConflict.copy(
+                    recordVersion = localVersion,
+                    isFinancialProtected = existingConflict.isFinancialProtected || effectiveProtected,
+                    conflictLocalJson = sanitizedLocal,
+                    conflictRemoteJson = sanitizedRemote,
+                    conflictRemoteVersion = remote.recordVersion,
+                    conflictRemoteUpdatedAt = remote.updatedAtMillis.takeIf { it > 0L },
+                    conflictDetectedAt = existingConflict.conflictDetectedAt ?: now,
+                    updatedAt = now
+                )
+            )
+            return
+        }
+
+        val existingActive = queueDao.findActiveForRecord(entityType.name, idStr)
+        if (existingActive != null) {
+            queueDao.update(
+                existingActive.copy(
+                    status = SyncRecordStatus.CONFLICT.name,
+                    recordVersion = localVersion,
+                    isFinancialProtected = existingActive.isFinancialProtected || effectiveProtected,
+                    conflictLocalJson = sanitizedLocal,
+                    conflictRemoteJson = sanitizedRemote,
+                    conflictRemoteVersion = remote.recordVersion,
+                    conflictRemoteUpdatedAt = remote.updatedAtMillis.takeIf { it > 0L },
+                    conflictDetectedAt = now,
+                    updatedAt = now
+                )
+            )
+            return
+        }
+
+        val conflictOpId = "CONFLICT_${entityType.name}_${idStr}_r${remote.recordVersion}_$now"
+            .replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+            .take(120)
+        queueDao.insert(
+            SyncQueueEntity(
+                operationId = conflictOpId,
+                entityType = entityType.name,
+                localRecordId = idStr,
+                syncUuid = effectiveSyncUuid,
+                operationType = if (remote.deleted) "SOFT_DELETE" else "UPDATE",
+                payloadJson = sanitizedLocal,
+                recordVersion = localVersion,
+                clientUpdatedAt = now,
+                isFinancialProtected = effectiveProtected,
+                status = SyncRecordStatus.CONFLICT.name,
+                retryCount = 0,
+                lastError = null,
+                conflictLocalJson = sanitizedLocal,
+                conflictRemoteJson = sanitizedRemote,
+                conflictRemoteVersion = remote.recordVersion,
+                conflictRemoteUpdatedAt = remote.updatedAtMillis.takeIf { it > 0L },
+                conflictDetectedAt = now,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+    }
+
+    private fun JSONObject.CompanionSafeOf(vararg pairs: Pair<String, Any?>): String {
+        val obj = JSONObject()
+        for ((k, v) in pairs) {
+            if (v != null) obj.put(k, v)
+        }
+        return obj.toString()
     }
 
     private suspend fun resolveCustomerId(json: JSONObject): Long? {
@@ -181,7 +338,20 @@ class TenantRecordApplier(
     ): ApplyResult {
         val existing = syncDao.getDairyProfileForOwner(ownerId)
         if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.DAIRY_PROFILE, existing.dairyId, existing.recordVersion, existing.syncStatus, remote)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "dairyId" to existing.dairyId,
+                    "dairyName" to existing.dairyName,
+                    "ownerName" to existing.ownerName,
+                    "mobileNumber" to existing.mobileNumber,
+                    "village" to existing.village,
+                    "recordVersion" to existing.recordVersion
+                )
+                persistConflictLocked(SyncEntityType.DAIRY_PROFILE, existing.dairyId, existing.syncUuid, existing.recordVersion, localSnap, false, remote, now)
+                syncDao.upsertDairyProfile(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.upsertDairyProfile(
                 existing.copy(
@@ -236,7 +406,19 @@ class TenantRecordApplier(
     ): ApplyResult {
         val existing = syncDao.getAppSettings()
         if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.APP_SETTINGS, existing.settingId, existing.recordVersion, existing.syncStatus, remote)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "settingId" to existing.settingId,
+                    "selectedLanguage" to existing.selectedLanguage,
+                    "themeMode" to existing.themeMode,
+                    "autoLockEnabled" to existing.autoLockEnabled,
+                    "recordVersion" to existing.recordVersion
+                )
+                persistConflictLocked(SyncEntityType.APP_SETTINGS, existing.settingId, existing.syncUuid, existing.recordVersion, localSnap, false, remote, now)
+                syncDao.upsertAppSettings(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.upsertAppSettings(
                 existing.copy(
@@ -297,7 +479,25 @@ class TenantRecordApplier(
             ?: normalizedMobile.takeIf { it.isNotBlank() }?.let { syncDao.getCustomerByMobile(it) }
 
         if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.CUSTOMER, existing.customerId, existing.recordVersion, existing.syncStatus, remote, existing.isDeleted)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "customerId" to existing.customerId,
+                    "customerCode" to existing.customerCode,
+                    "customerName" to existing.customerName,
+                    "mobileNumber" to existing.mobileNumber,
+                    "village" to existing.village,
+                    "milkType" to existing.milkType,
+                    "status" to existing.status,
+                    "isDeleted" to existing.isDeleted,
+                    "deletedAt" to existing.deletedAt,
+                    "deletionReason" to existing.deletionReason,
+                    "recordVersion" to existing.recordVersion
+                )
+                persistConflictLocked(SyncEntityType.CUSTOMER, existing.customerId, existing.syncUuid, existing.recordVersion, localSnap, false, remote, now)
+                syncDao.updateCustomer(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.updateCustomer(
                 existing.copy(
@@ -365,7 +565,21 @@ class TenantRecordApplier(
         val existing = syncDao.getRateChartBySyncUuid(syncUuid)
             ?: syncDao.getRateChartByVersion(milkType, chartVersion)
         if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.RATE_CHART, existing.rateChartId, existing.recordVersion, existing.syncStatus, remote, existing.isDeleted)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "rateChartId" to existing.rateChartId,
+                    "chartName" to existing.chartName,
+                    "milkType" to existing.milkType,
+                    "status" to existing.status,
+                    "isLockedUsed" to existing.isLockedUsed,
+                    "isDeleted" to existing.isDeleted,
+                    "recordVersion" to existing.recordVersion
+                )
+                persistConflictLocked(SyncEntityType.RATE_CHART, existing.rateChartId, existing.syncUuid, existing.recordVersion, localSnap, existing.isLockedUsed, remote, now)
+                syncDao.updateRateChart(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.updateRateChart(
                 existing.copy(
@@ -421,7 +635,21 @@ class TenantRecordApplier(
             ?: return ApplyResult.SKIPPED
         val existing = syncDao.getRateEntryBySyncUuid(syncUuid)
         if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.RATE_ENTRY, existing.rateEntryId, existing.recordVersion, existing.syncStatus, remote)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "rateEntryId" to existing.rateEntryId,
+                    "milkType" to existing.milkType,
+                    "fatValue" to existing.fatValue,
+                    "snfValue" to existing.snfValue,
+                    "ratePerLiter" to existing.ratePerLiter,
+                    "status" to existing.status,
+                    "recordVersion" to existing.recordVersion
+                )
+                persistConflictLocked(SyncEntityType.RATE_ENTRY, existing.rateEntryId, existing.syncUuid, existing.recordVersion, localSnap, false, remote, now)
+                syncDao.updateRateEntry(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.updateRateEntry(
                 existing.copy(
@@ -490,7 +718,28 @@ class TenantRecordApplier(
             ?: if (!isDeleted) syncDao.getActiveMilkCollectionNaturalKey(customerId, date, session, milkType) else null
 
         if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.MILK_COLLECTION, existing.collectionId, existing.recordVersion, existing.syncStatus, remote, existing.isDeleted)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "collectionId" to existing.collectionId,
+                    "collectionDate" to existing.collectionDate,
+                    "session" to existing.session,
+                    "milkType" to existing.milkType,
+                    "liters" to existing.liters,
+                    "fat" to existing.fat,
+                    "snf" to existing.snf,
+                    "ratePerLiter" to existing.ratePerLiter,
+                    "totalAmount" to existing.totalAmount,
+                    "rateStatus" to existing.rateStatus,
+                    "isDeleted" to existing.isDeleted,
+                    "isReversed" to existing.isReversed,
+                    "recordVersion" to existing.recordVersion
+                )
+                val protected = existing.rateStatus == "CALCULATED" || existing.isReversed
+                persistConflictLocked(SyncEntityType.MILK_COLLECTION, existing.collectionId, existing.syncUuid, existing.recordVersion, localSnap, protected, remote, now)
+                syncDao.updateMilkCollection(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.updateMilkCollection(
                 existing.copy(
@@ -572,7 +821,22 @@ class TenantRecordApplier(
             } else null
 
         if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.LEDGER_TRANSACTION, existing.transactionId, existing.recordVersion, existing.syncStatus, remote)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "transactionId" to existing.transactionId,
+                    "transactionDate" to existing.transactionDate,
+                    "transactionType" to existing.transactionType,
+                    "creditAmount" to existing.creditAmount,
+                    "debitAmount" to existing.debitAmount,
+                    "status" to existing.status,
+                    "description" to existing.description,
+                    "recordVersion" to existing.recordVersion
+                )
+                persistConflictLocked(SyncEntityType.LEDGER_TRANSACTION, existing.transactionId, existing.syncUuid, existing.recordVersion, localSnap, true, remote, now)
+                syncDao.updateLedgerTx(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.updateLedgerTx(
                 existing.copy(
@@ -580,6 +844,9 @@ class TenantRecordApplier(
                     creditAmount = json.optString("creditAmount", existing.creditAmount),
                     debitAmount = json.optString("debitAmount", existing.debitAmount),
                     description = json.optString("description", existing.description),
+                    reversedTransactionId = json.optLongOrNull("reversedTransactionId")
+                        ?.takeIf { database.customerLedgerDao().getById(it) != null }
+                        ?: existing.reversedTransactionId,
                     remarks = json.optStringOrNull("remarks"),
                     recordVersion = remote.recordVersion,
                     syncStatus = SyncRecordStatus.SYNCED.name,
@@ -610,6 +877,8 @@ class TenantRecordApplier(
                 paymentMode = json.optStringOrNull("paymentMode"),
                 paymentType = json.optStringOrNull("paymentType"),
                 status = json.optString("status", "POSTED"),
+                reversedTransactionId = json.optLongOrNull("reversedTransactionId")
+                    ?.takeIf { database.customerLedgerDao().getById(it) != null },
                 remarks = json.optStringOrNull("remarks"),
                 createdAt = json.optLong("updatedAt", now),
                 updatedAt = json.optLong("updatedAt", now),
@@ -630,7 +899,20 @@ class TenantRecordApplier(
         val customerId = resolveCustomerId(json) ?: return ApplyResult.SKIPPED
         val existing = syncDao.getAdvanceBySyncUuid(syncUuid)
         if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.ADVANCE, existing.advanceId, existing.recordVersion, existing.syncStatus, remote)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "advanceId" to existing.advanceId,
+                    "advanceDate" to existing.advanceDate,
+                    "originalAmount" to existing.originalAmount,
+                    "remainingAmount" to existing.remainingAmount,
+                    "status" to existing.status,
+                    "recordVersion" to existing.recordVersion
+                )
+                persistConflictLocked(SyncEntityType.ADVANCE, existing.advanceId, existing.syncUuid, existing.recordVersion, localSnap, true, remote, now)
+                syncDao.updateAdvance(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.updateAdvance(
                 existing.copy(
@@ -687,8 +969,10 @@ class TenantRecordApplier(
                 adjustmentDate = json.optString("adjustmentDate", "2025-01-01"),
                 adjustmentAmount = json.optString("adjustmentAmount", "0.00"),
                 adjustmentKind = json.optString("adjustmentKind", "BILL_ADJUSTMENT"),
+                targetTransactionId = json.optLongOrNull("targetTransactionId")
+                    ?.takeIf { database.customerLedgerDao().getById(it) != null },
                 remarks = json.optStringOrNull("remarks"),
-                createdAt = now,
+                createdAt = json.optLong("updatedAt", now),
                 recordVersion = remote.recordVersion,
                 syncStatus = SyncRecordStatus.SYNCED.name,
                 syncUuid = syncUuid
@@ -707,7 +991,19 @@ class TenantRecordApplier(
         val receiptNumber = json.optString("receiptNumber").ifBlank { return ApplyResult.SKIPPED }
         val existing = syncDao.getReceiptByKey(syncUuid, receiptNumber)
         if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.RECEIPT, existing.receiptId, existing.recordVersion, existing.syncStatus, remote)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "receiptId" to existing.receiptId,
+                    "receiptNumber" to existing.receiptNumber,
+                    "amountText" to existing.amountText,
+                    "status" to existing.status,
+                    "recordVersion" to existing.recordVersion
+                )
+                persistConflictLocked(SyncEntityType.RECEIPT, existing.receiptId, existing.syncUuid, existing.recordVersion, localSnap, true, remote, now)
+                syncDao.updateReceipt(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.updateReceipt(
                 existing.copy(
@@ -757,7 +1053,20 @@ class TenantRecordApplier(
         val existing = syncDao.getSalarySlipByKey(syncUuid, ownerId, dairyId, slipNumber)
             ?: syncDao.getSalarySlipByPeriod(ownerId, dairyId, customerId, start, end, milkType)
         if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.SALARY_SLIP, existing.salarySlipId, existing.recordVersion, existing.syncStatus, remote)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "salarySlipId" to existing.salarySlipId,
+                    "slipNumber" to existing.slipNumber,
+                    "milkAmountText" to existing.milkAmountText,
+                    "netPayableText" to existing.netPayableText,
+                    "closingDueText" to existing.closingDueText,
+                    "recordVersion" to existing.recordVersion
+                )
+                persistConflictLocked(SyncEntityType.SALARY_SLIP, existing.salarySlipId, existing.syncUuid, existing.recordVersion, localSnap, true, remote, now)
+                syncDao.updateSalarySlip(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.updateSalarySlip(
                 existing.copy(
@@ -830,7 +1139,21 @@ class TenantRecordApplier(
         val code = json.optString("productCode").ifBlank { return ApplyResult.SKIPPED }
         val existing = syncDao.getFeedProductByKey(syncUuid, ownerId, code)
         if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.FEED_PRODUCT, existing.productId, existing.recordVersion, existing.syncStatus, remote, existing.isDeleted)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "productId" to existing.productId,
+                    "productCode" to existing.productCode,
+                    "productName" to existing.productName,
+                    "sellingPrice" to existing.sellingPrice,
+                    "stockQuantity" to existing.stockQuantity,
+                    "isDeleted" to existing.isDeleted,
+                    "recordVersion" to existing.recordVersion
+                )
+                persistConflictLocked(SyncEntityType.FEED_PRODUCT, existing.productId, existing.syncUuid, existing.recordVersion, localSnap, false, remote, now)
+                syncDao.updateFeedProduct(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.updateFeedProduct(
                 existing.copy(
@@ -893,7 +1216,22 @@ class TenantRecordApplier(
         val number = json.optString("purchaseNumber").ifBlank { return ApplyResult.SKIPPED }
         val existing = syncDao.getFeedPurchaseByKey(syncUuid, ownerId, number)
         val localPurchaseId = if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.FEED_PURCHASE, existing.purchaseId, existing.recordVersion, existing.syncStatus, remote, existing.isDeleted)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "purchaseId" to existing.purchaseId,
+                    "purchaseNumber" to existing.purchaseNumber,
+                    "totalAmount" to existing.totalAmount,
+                    "paidAmount" to existing.paidAmount,
+                    "pendingAmount" to existing.pendingAmount,
+                    "status" to existing.status,
+                    "isDeleted" to existing.isDeleted,
+                    "recordVersion" to existing.recordVersion
+                )
+                persistConflictLocked(SyncEntityType.FEED_PURCHASE, existing.purchaseId, existing.syncUuid, existing.recordVersion, localSnap, true, remote, now)
+                syncDao.updateFeedPurchase(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.updateFeedPurchase(
                 existing.copy(
@@ -982,7 +1320,23 @@ class TenantRecordApplier(
         val number = json.optString("orderNumber").ifBlank { return ApplyResult.SKIPPED }
         val existing = syncDao.getFeedOrderByKey(syncUuid, ownerId, number)
         val localOrderId = if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.FEED_ORDER, existing.orderId, existing.recordVersion, existing.syncStatus, remote, existing.isDeleted)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "orderId" to existing.orderId,
+                    "orderNumber" to existing.orderNumber,
+                    "totalAmount" to existing.totalAmount,
+                    "paidAtSaleAmount" to existing.paidAtSaleAmount,
+                    "paidLaterAmount" to existing.paidLaterAmount,
+                    "pendingDueAmount" to existing.pendingDueAmount,
+                    "status" to existing.status,
+                    "isDeleted" to existing.isDeleted,
+                    "recordVersion" to existing.recordVersion
+                )
+                persistConflictLocked(SyncEntityType.FEED_ORDER, existing.orderId, existing.syncUuid, existing.recordVersion, localSnap, true, remote, now)
+                syncDao.updateFeedOrder(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.updateFeedOrder(
                 existing.copy(
@@ -1072,7 +1426,19 @@ class TenantRecordApplier(
         val number = json.optString("paymentNumber").ifBlank { return ApplyResult.SKIPPED }
         val existing = syncDao.getFeedPaymentByKey(syncUuid, ownerId, number)
         if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.FEED_PAYMENT, existing.paymentId, existing.recordVersion, existing.syncStatus, remote)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "paymentId" to existing.paymentId,
+                    "paymentNumber" to existing.paymentNumber,
+                    "amount" to existing.amount,
+                    "status" to existing.status,
+                    "recordVersion" to existing.recordVersion
+                )
+                persistConflictLocked(SyncEntityType.FEED_PAYMENT, existing.paymentId, existing.syncUuid, existing.recordVersion, localSnap, true, remote, now)
+                syncDao.updateFeedPayment(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.updateFeedPayment(
                 existing.copy(
@@ -1162,7 +1528,23 @@ class TenantRecordApplier(
         val number = json.optString("expenseNumber")
         val existing = syncDao.getDairyExpenseByKey(syncUuid, ownerId, number)
         if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.DAIRY_EXPENSE, existing.expenseId, existing.recordVersion, existing.syncStatus, remote, existing.isDeleted != 0)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "expenseId" to existing.expenseId,
+                    "expenseNumber" to existing.expenseNumber,
+                    "title" to existing.title,
+                    "amount" to existing.amount,
+                    "paymentStatus" to existing.paymentStatus,
+                    "isDeleted" to existing.isDeleted,
+                    "deletedAt" to existing.deletedAt,
+                    "deletionReason" to existing.deletionReason,
+                    "recordVersion" to existing.recordVersion
+                )
+                persistConflictLocked(SyncEntityType.DAIRY_EXPENSE, existing.expenseId, existing.syncUuid, existing.recordVersion, localSnap, true, remote, now)
+                syncDao.updateDairyExpense(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.updateDairyExpense(
                 existing.copy(
@@ -1197,6 +1579,9 @@ class TenantRecordApplier(
                 paidTo = json.optStringOrNull("paidTo"),
                 remarks = json.optStringOrNull("remarks"),
                 isDeleted = json.optInt("isDeleted", 0),
+                deletedAt = json.optLongOrNull("deletedAt"),
+                deletedBy = json.optStringOrNull("deletedBy"),
+                deletionReason = json.optStringOrNull("deletionReason"),
                 createdAt = json.optLong("updatedAt", now),
                 updatedAt = json.optLong("updatedAt", now),
                 ownerId = ownerId,
@@ -1224,7 +1609,23 @@ class TenantRecordApplier(
         val number = json.optString("incomeNumber")
         val existing = syncDao.getDairyIncomeByKey(syncUuid, ownerId, number)
         if (existing != null) {
-            val decision = shouldAcceptRemote(existing.recordVersion, existing.syncStatus, remote.recordVersion)
+            val decision = shouldAcceptRemote(SyncEntityType.DAIRY_INCOME, existing.incomeId, existing.recordVersion, existing.syncStatus, remote, existing.isDeleted != 0)
+            if (decision == ApplyResult.CONFLICT) {
+                val localSnap = JSONObject().CompanionSafeOf(
+                    "incomeId" to existing.incomeId,
+                    "incomeNumber" to existing.incomeNumber,
+                    "incomeTitle" to existing.incomeTitle,
+                    "amount" to existing.amount,
+                    "transactionStatus" to existing.transactionStatus,
+                    "isDeleted" to existing.isDeleted,
+                    "deletedAt" to existing.deletedAt,
+                    "deletionReason" to existing.deletionReason,
+                    "recordVersion" to existing.recordVersion
+                )
+                persistConflictLocked(SyncEntityType.DAIRY_INCOME, existing.incomeId, existing.syncUuid, existing.recordVersion, localSnap, true, remote, now)
+                syncDao.updateDairyIncome(existing.copy(syncStatus = SyncRecordStatus.CONFLICT.name))
+                return ApplyResult.CONFLICT
+            }
             if (decision != ApplyResult.APPLIED) return decision
             syncDao.updateDairyIncome(
                 existing.copy(
@@ -1269,6 +1670,9 @@ class TenantRecordApplier(
                 updatedAt = json.optLong("updatedAt", now),
                 transactionStatus = json.optString("transactionStatus", "POSTED"),
                 isDeleted = json.optInt("isDeleted", 0),
+                deletedAt = json.optLongOrNull("deletedAt"),
+                deletedBy = json.optStringOrNull("deletedBy"),
+                deletionReason = json.optStringOrNull("deletionReason"),
                 recordVersion = remote.recordVersion,
                 syncStatus = SyncRecordStatus.SYNCED.name,
                 syncUuid = syncUuid

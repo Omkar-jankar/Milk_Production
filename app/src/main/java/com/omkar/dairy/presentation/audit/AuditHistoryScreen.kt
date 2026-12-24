@@ -695,4 +695,9 @@ private fun auditActionLabel(action: AuditActionType): String = when (action) {
     AuditActionType.SUSPICIOUS_LOGIN_DETECTED -> appString(R.string.p15_suspicious_login_badge)
     AuditActionType.UNAUTHORIZED_ACCESS_BLOCKED -> appString(R.string.p15_security_unauthorized_title)
     AuditActionType.AUTO_LOCK_TRIGGERED -> appString(R.string.p15_stat_locked_accounts)
+    AuditActionType.SESSION_VALIDATION_FAILED -> "Session Validation Failed"
+    AuditActionType.SESSION_REVOCATION_QUEUED -> "Session Revocation Queued"
+    AuditActionType.SESSION_REVOCATION_RETRY_FAILED -> "Session Revocation Retry Failed"
+    AuditActionType.STALE_SESSION_BLOCKED -> "Stale Session Blocked"
+    AuditActionType.OWNER_SESSION_REAUTH_REQUIRED -> "Re-authentication Required"
 }

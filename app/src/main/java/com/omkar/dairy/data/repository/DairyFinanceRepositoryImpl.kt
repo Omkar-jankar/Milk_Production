@@ -11,6 +11,7 @@ import com.omkar.dairy.data.entity.FinanceSequenceEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.SessionPreferences
 import com.omkar.dairy.data.local.SessionState
+import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.data.receipt.FinancePdfAndExportGenerator
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
@@ -53,6 +54,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -131,20 +133,23 @@ class DairyFinanceRepositoryImpl(
 
     private suspend fun resolveOwnerWriteScope(): FinanceResult<OwnerWriteScope> {
         if (sessionPreferences != null) {
-            val s: SessionState = sessionPreferences.getSessionState()
-            if (!s.isLoggedIn || s.role != SessionRole.OWNER || s.ownerId == null) {
+            val check = SecurityCoordinator.validateCurrentOwnerSession(
+                database = database,
+                sessionPreferences = sessionPreferences,
+                featureName = "dairy_finance_write",
+                recordAuditOnFailure = true
+            )
+            if (check !is SecurityCoordinator.LocalSessionValidationResult.Valid) {
                 return FinanceResult.Failure(
                     FinanceError.UNAUTHORIZED_ACCESS,
-                    "Only logged-in Dairy Owner can create or modify financial records."
+                    "Only an active logged-in Dairy Owner can create or modify financial records."
                 )
             }
-            val owner = ownerDao.getOwnerById(s.ownerId)
-                ?: return FinanceResult.Failure(FinanceError.UNAUTHORIZED_ACCESS, "Owner record not found.")
-            val did = s.dairyId ?: dairyProfileDao.getDairyProfileByOwnerId(owner.ownerId)?.dairyId ?: owner.ownerId
+            val owner = check.owner
             return FinanceResult.Success(
                 OwnerWriteScope(
                     ownerId = owner.ownerId,
-                    dairyId = did,
+                    dairyId = check.resolvedDairyId,
                     actorName = owner.ownerName.ifBlank { "Dairy Owner" }
                 )
             )
@@ -216,38 +221,124 @@ class DairyFinanceRepositoryImpl(
                 combine(
                     expenseDao.observeActiveForDairy(dairyId),
                     financeDao.observeActiveIncomesForDairy(dairyId),
-                    milkSaleDao.observeActiveForDairy(dairyId),
-                    activityDao.observeRecentActivities(5)
-                ) { _, _, _, _ ->
+                    milkSaleDao.observeActiveForDairy(dairyId)
+                ) { activeExpenses, activeIncomes, activeMilkSales ->
                     val today = DateTimeFormatterUtil.todayIsoDate()
-                    val monthStart = "${today.take(7)}-01"
-                    val todayPl = computeProfitLossInternal(dairyId, today, today, ProfitLossPeriodMode.DAILY)
-                    val monthPl = computeProfitLossInternal(dairyId, monthStart, today, ProfitLossPeriodMode.MONTHLY)
-                    val allActiveExp = expenseDao.getAllForDairyIncludingDeleted(dairyId)
-                        .filter { it.isDeleted == 0 }
-                    val pendingList = allActiveExp.filter {
-                        ExpensePaymentStatus.fromCode(it.paymentStatus) == ExpensePaymentStatus.PENDING
+                    val monthPrefix = today.take(7)
+                    val monthStart = "$monthPrefix-01"
+                    val allTimeFeedOrders = financeDao.getCompletedFeedOrdersInRangeForDairy(dairyId, "2000-01-01", "2099-12-31")
+                    val allTimeLegacyFeed = financeDao.getLegacyFeedSalesInRangeForDairy(dairyId, "2000-01-01", "2099-12-31")
+
+                    var todayMilkTotal = DairyFinanceValidation.ZERO
+                    var todayMilkCollected = DairyFinanceValidation.ZERO
+                    var monthMilkTotal = DairyFinanceValidation.ZERO
+                    var monthMilkCollected = DairyFinanceValidation.ZERO
+                    var allMilkOutstanding = DairyFinanceValidation.ZERO
+                    activeMilkSales.forEach { ms ->
+                        val amt = DairyFinanceValidation.parseScale2(ms.totalAmount)
+                        val paid = ms.isPaid == 1
+                        if (!paid) {
+                            allMilkOutstanding = allMilkOutstanding.add(amt)
+                        }
+                        if (ms.saleDate >= monthStart && ms.saleDate <= today) {
+                            monthMilkTotal = monthMilkTotal.add(amt)
+                            if (paid) monthMilkCollected = monthMilkCollected.add(amt)
+                            if (ms.saleDate == today) {
+                                todayMilkTotal = todayMilkTotal.add(amt)
+                                if (paid) todayMilkCollected = todayMilkCollected.add(amt)
+                            }
+                        }
                     }
-                    val pendingExpTotal = pendingList.fold(DairyFinanceValidation.ZERO) { acc, e ->
-                        acc.add(DairyFinanceValidation.parseScale2(e.amount))
+
+                    var todayFeedTotal = DairyFinanceValidation.ZERO
+                    var todayFeedCollected = DairyFinanceValidation.ZERO
+                    var monthFeedTotal = DairyFinanceValidation.ZERO
+                    var monthFeedCollected = DairyFinanceValidation.ZERO
+                    var allFeedOutstanding = DairyFinanceValidation.ZERO
+                    allTimeFeedOrders.forEach { fo ->
+                        val total = DairyFinanceValidation.parseScale2(fo.totalAmount)
+                        val outstanding = DairyFinanceValidation.parseScale2(fo.pendingDueAmount).min(total)
+                        val collected = total.subtract(outstanding).max(DairyFinanceValidation.ZERO)
+                        allFeedOutstanding = allFeedOutstanding.add(outstanding)
+                        if (fo.saleDate >= monthStart && fo.saleDate <= today) {
+                            monthFeedTotal = monthFeedTotal.add(total)
+                            monthFeedCollected = monthFeedCollected.add(collected)
+                            if (fo.saleDate == today) {
+                                todayFeedTotal = todayFeedTotal.add(total)
+                                todayFeedCollected = todayFeedCollected.add(collected)
+                            }
+                        }
                     }
-                    val allTimePl = computeProfitLossInternal(dairyId, "2000-01-01", "2099-12-31", ProfitLossPeriodMode.CUSTOM)
+                    allTimeLegacyFeed.forEach { ls ->
+                        val total = DairyFinanceValidation.parseScale2(ls.totalAmount)
+                        val isCredit = FeedSettlementMode.fromCode(ls.settlementMode) == FeedSettlementMode.CREDIT_DUE
+                        if (isCredit) {
+                            allFeedOutstanding = allFeedOutstanding.add(total)
+                        }
+                        if (ls.saleDate >= monthStart && ls.saleDate <= today) {
+                            monthFeedTotal = monthFeedTotal.add(total)
+                            if (!isCredit) monthFeedCollected = monthFeedCollected.add(total)
+                            if (ls.saleDate == today) {
+                                todayFeedTotal = todayFeedTotal.add(total)
+                                if (!isCredit) todayFeedCollected = todayFeedCollected.add(total)
+                            }
+                        }
+                    }
+
+                    var todayManualTotal = DairyFinanceValidation.ZERO
+                    var monthManualTotal = DairyFinanceValidation.ZERO
+                    activeIncomes.forEach { inc ->
+                        if (FinanceTransactionStatus.fromCode(inc.transactionStatus) != FinanceTransactionStatus.POSTED) {
+                            return@forEach
+                        }
+                        if (inc.incomeDate >= monthStart && inc.incomeDate <= today) {
+                            val amt = DairyFinanceValidation.parseScale2(inc.amount)
+                            monthManualTotal = monthManualTotal.add(amt)
+                            if (inc.incomeDate == today) {
+                                todayManualTotal = todayManualTotal.add(amt)
+                            }
+                        }
+                    }
+
+                    var todayExpenses = DairyFinanceValidation.ZERO
+                    var monthExpenses = DairyFinanceValidation.ZERO
+                    var pendingExpTotal = DairyFinanceValidation.ZERO
+                    var pendingExpCount = 0
+                    activeExpenses.forEach { exp ->
+                        val amt = DairyFinanceValidation.parseScale2(exp.amount)
+                        if (ExpensePaymentStatus.fromCode(exp.paymentStatus) == ExpensePaymentStatus.PENDING) {
+                            pendingExpTotal = pendingExpTotal.add(amt)
+                            pendingExpCount++
+                        }
+                        if (exp.expenseDate >= monthStart && exp.expenseDate <= today) {
+                            monthExpenses = monthExpenses.add(amt)
+                            if (exp.expenseDate == today) {
+                                todayExpenses = todayExpenses.add(amt)
+                            }
+                        }
+                    }
+
+                    val todayIncomeScaled = scale2(todayMilkTotal.add(todayFeedTotal).add(todayManualTotal))
+                    val todayExpensesScaled = scale2(todayExpenses)
+                    val monthIncomeScaled = scale2(monthMilkTotal.add(monthFeedTotal).add(monthManualTotal))
+                    val monthExpensesScaled = scale2(monthExpenses)
+
                     DairyFinanceDashboardSummary(
                         todayDate = today,
-                        monthPrefix = today.take(7),
-                        todayIncome = todayPl.totalRecognizedIncome,
-                        todayExpenses = todayPl.totalExpenses,
-                        todayNetProfitLoss = todayPl.netProfitOrLoss,
-                        monthIncome = monthPl.totalRecognizedIncome,
-                        monthExpenses = monthPl.totalExpenses,
-                        monthNetProfitLoss = monthPl.netProfitOrLoss,
+                        monthPrefix = monthPrefix,
+                        todayIncome = todayIncomeScaled,
+                        todayExpenses = todayExpensesScaled,
+                        todayNetProfitLoss = scale2(todayIncomeScaled.subtract(todayExpensesScaled)),
+                        monthIncome = monthIncomeScaled,
+                        monthExpenses = monthExpensesScaled,
+                        monthNetProfitLoss = scale2(monthIncomeScaled.subtract(monthExpensesScaled)),
                         pendingExpensesAmount = scale2(pendingExpTotal),
-                        pendingExpensesCount = pendingList.size,
-                        outstandingCustomerAmount = allTimePl.totalCustomerOutstanding,
-                        todayCashCollected = todayPl.totalCashCollected,
-                        monthCashCollected = monthPl.totalCashCollected
+                        pendingExpensesCount = pendingExpCount,
+                        outstandingCustomerAmount = scale2(allMilkOutstanding.add(allFeedOutstanding)),
+                        todayCashCollected = scale2(todayMilkCollected.add(todayFeedCollected).add(todayManualTotal)),
+                        monthCashCollected = scale2(monthMilkCollected.add(monthFeedCollected).add(monthManualTotal))
                     )
-                }
+                }.distinctUntilChanged()
             }
         }
     }

@@ -524,7 +524,7 @@ class FirebaseAdminCloudAuthVerifier(
             Log.w(TAG, "Admin Google Sign-In cancelled")
             Result.failure(e)
         } catch (e: Exception) {
-            Log.w(TAG, "Admin Google Sign-In failed", e)
+            Log.w(TAG, "Admin Google Sign-In failed: ${e.javaClass.simpleName}")
             Result.failure(e)
         }
     }

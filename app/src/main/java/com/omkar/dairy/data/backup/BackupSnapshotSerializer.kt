@@ -561,6 +561,8 @@ object BackupSnapshotSerializer {
                 )
             }
 
+            resyncSequencesAfterRestore(db, expectedOwnerId = null, expectedDairyId = null)
+
             db.setTransactionSuccessful()
         } catch (t: Throwable) {
             return BackupResult.Error(BackupError.INTEGRITY_FAILED, t.message ?: "Atomic restore aborted")
@@ -760,6 +762,12 @@ object BackupSnapshotSerializer {
                     "Tenant restore row count mismatch: expected=${snapshot.totalRecords}, actual=$insertedCount"
                 )
             }
+
+            resyncSequencesAfterRestore(
+                db = db,
+                expectedOwnerId = expectedOwnerId,
+                expectedDairyId = expectedDairyId
+            )
 
             db.setTransactionSuccessful()
         } catch (se: SecurityException) {
@@ -1168,6 +1176,150 @@ object BackupSnapshotSerializer {
         val ledger = counts["customer_ledger_transactions"] ?: 0
         val receipts = counts["receipts"] ?: 0
         return "customers=$customers, collections=$collections, charts=$charts, ledger=$ledger, receipts=$receipts"
+    }
+
+    /**
+     * Monotonically advances sequence counters above restored document numbers so subsequent
+     * inserts on a fresh device or after restore never collide with restored codes/numbers.
+     */
+    private fun resyncSequencesAfterRestore(
+        db: SupportSQLiteDatabase,
+        expectedOwnerId: Long?,
+        expectedDairyId: Long?
+    ) {
+        // 1. customer_sequences (seqId = 1)
+        var maxCustomerSeq = 0L
+        db.query("SELECT customerId, customerCode FROM `customers`").use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val codeSuffix = c.getString(1)?.substringAfterLast('-')?.toLongOrNull() ?: 0L
+                maxCustomerSeq = maxOf(maxCustomerSeq, id, codeSuffix)
+            }
+        }
+        if (maxCustomerSeq > 0L) {
+            upsertMaxSequenceLongPk(db, "customer_sequences", "seqId", 1L, maxCustomerSeq)
+        }
+
+        // 2. receipt_sequences (key = "<prefix>-<year>")
+        val receiptMaxByKey = HashMap<String, Long>()
+        db.query("SELECT receiptNumber FROM `receipts`").use { c ->
+            while (c.moveToNext()) {
+                val num = c.getString(0) ?: continue
+                val key = num.substringBeforeLast('-', missingDelimiterValue = "")
+                val suffix = num.substringAfterLast('-', missingDelimiterValue = "").toLongOrNull() ?: continue
+                if (key.isNotBlank() && suffix > 0L) {
+                    receiptMaxByKey[key] = maxOf(receiptMaxByKey[key] ?: 0L, suffix)
+                }
+            }
+        }
+        for ((key, maxVal) in receiptMaxByKey) {
+            upsertMaxSequenceStringPk(db, "receipt_sequences", key, maxVal)
+        }
+
+        // 3. feed_sequences (key = "<ownerId>_FEED-P" or "<ownerId>_<prefix>-<year>")
+        val feedMaxByKey = HashMap<String, Long>()
+        val ownerFilterSql = if (expectedOwnerId != null) " WHERE ownerId = ?" else ""
+        val ownerFilterArgs = if (expectedOwnerId != null) arrayOf<Any>(expectedOwnerId) else emptyArray()
+
+        db.query("SELECT ownerId, productCode FROM `feed_products`$ownerFilterSql", ownerFilterArgs).use { c ->
+            while (c.moveToNext()) {
+                val oid = c.getLong(0)
+                val suffix = c.getString(1)?.substringAfterLast('-')?.toLongOrNull() ?: continue
+                val key = "${oid}_FEED-P"
+                feedMaxByKey[key] = maxOf(feedMaxByKey[key] ?: 0L, suffix)
+            }
+        }
+        val feedDocTables = listOf(
+            "feed_purchases" to "purchaseNumber",
+            "feed_orders" to "orderNumber",
+            "feed_customer_payments" to "paymentNumber"
+        )
+        for ((table, col) in feedDocTables) {
+            db.query("SELECT ownerId, `$col` FROM `$table`$ownerFilterSql", ownerFilterArgs).use { c ->
+                while (c.moveToNext()) {
+                    val oid = c.getLong(0)
+                    val num = c.getString(1) ?: continue
+                    val prefixAndYear = num.substringBeforeLast('-', missingDelimiterValue = "")
+                    val suffix = num.substringAfterLast('-', missingDelimiterValue = "").toLongOrNull() ?: continue
+                    if (prefixAndYear.isNotBlank() && suffix > 0L) {
+                        val key = "${oid}_$prefixAndYear"
+                        feedMaxByKey[key] = maxOf(feedMaxByKey[key] ?: 0L, suffix)
+                    }
+                }
+            }
+        }
+        for ((key, maxVal) in feedMaxByKey) {
+            upsertMaxSequenceStringPk(db, "feed_sequences", key, maxVal)
+        }
+
+        // 4. finance_sequences (key = "<EXP|INC>_<dairyId>_<year>")
+        val financeMaxByKey = HashMap<String, Long>()
+        val dairyFilterSql = if (expectedDairyId != null) " WHERE dairyId = ?" else ""
+        val dairyFilterArgs = if (expectedDairyId != null) arrayOf<Any>(expectedDairyId) else emptyArray()
+        val financeDocTables = listOf(
+            "dairy_expenses" to "expenseNumber",
+            "dairy_incomes" to "incomeNumber"
+        )
+        for ((table, col) in financeDocTables) {
+            db.query("SELECT dairyId, `$col` FROM `$table`$dairyFilterSql", dairyFilterArgs).use { c ->
+                while (c.moveToNext()) {
+                    val did = c.getLong(0)
+                    val num = c.getString(1) ?: continue
+                    val parts = num.split('-')
+                    if (parts.size >= 3) {
+                        val prefix = parts[0]
+                        val year = parts[1]
+                        val suffix = parts.last().toLongOrNull() ?: continue
+                        if (prefix.isNotBlank() && year.length == 4 && suffix > 0L) {
+                            val key = "${prefix}_${did}_$year"
+                            financeMaxByKey[key] = maxOf(financeMaxByKey[key] ?: 0L, suffix)
+                        }
+                    }
+                }
+            }
+        }
+        for ((key, maxVal) in financeMaxByKey) {
+            upsertMaxSequenceStringPk(db, "finance_sequences", key, maxVal)
+        }
+    }
+
+    private fun upsertMaxSequenceLongPk(
+        db: SupportSQLiteDatabase,
+        tableName: String,
+        pkColumn: String,
+        pkValue: Long,
+        minLastNumber: Long
+    ) {
+        var existing = 0L
+        db.query("SELECT lastNumber FROM `$tableName` WHERE `$pkColumn` = ? LIMIT 1", arrayOf<Any>(pkValue)).use { c ->
+            if (c.moveToFirst()) existing = c.getLong(0)
+        }
+        if (minLastNumber > existing) {
+            val cv = ContentValues().apply {
+                put(pkColumn, pkValue)
+                put("lastNumber", minLastNumber)
+            }
+            db.insert(tableName, SQLiteDatabase.CONFLICT_REPLACE, cv)
+        }
+    }
+
+    private fun upsertMaxSequenceStringPk(
+        db: SupportSQLiteDatabase,
+        tableName: String,
+        sequenceKey: String,
+        minLastNumber: Long
+    ) {
+        var existing = 0L
+        db.query("SELECT lastNumber FROM `$tableName` WHERE sequenceKey = ? LIMIT 1", arrayOf<Any>(sequenceKey)).use { c ->
+            if (c.moveToFirst()) existing = c.getLong(0)
+        }
+        if (minLastNumber > existing) {
+            val cv = ContentValues().apply {
+                put("sequenceKey", sequenceKey)
+                put("lastNumber", minLastNumber)
+            }
+            db.insert(tableName, SQLiteDatabase.CONFLICT_REPLACE, cv)
+        }
     }
 
     private const val SQL_IN_CHUNK_SIZE = 400

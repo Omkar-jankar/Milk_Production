@@ -1533,3 +1533,207 @@ test("Phase 17A: Legacy owner_login_directory merge fails and full overwrite str
     throw new Error("Legacy fields were not stripped by full-document overwrite");
   }
 });
+
+test("Phase 17B: Skewed client wall-clock timestamps allow revoke, heartbeat, and device update while keeping server updatedAt and deviceModel enforced", async () => {
+  await seedPhase17Fixtures();
+  const ownerADb = testEnv.authenticatedContext(P17_OWNER_A_UID).firestore();
+  const fastNow = Date.now() + 3600000; // Device A clock 1 hour ahead
+  const slowNow = Date.now() - 3600000; // Device B clock 1 hour behind
+
+  // Seed Device A and Session A created with a fast clock
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/devices/dev_skew_a`).set(
+      buildDeviceDoc(P17_OWNER_A_UID, P17_TENANT_A, "dev_skew_a", {
+        deviceName: "Phone A",
+        deviceModel: "SM-S928B",
+        firstSeenAtMillis: fastNow,
+        lastSeenAtMillis: fastNow,
+        updatedAt: pastDate(),
+      })
+    )
+  );
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_skew_a`).set(
+      buildSessionDoc(P17_OWNER_A_UID, P17_TENANT_A, "sess_skew_a", "dev_skew_a", {
+        deviceName: "Phone A",
+        createdAtMillis: fastNow,
+        lastActiveAtMillis: fastNow,
+        expiresAtMillis: fastNow + 86400000,
+        updatedAt: pastDate(),
+      })
+    )
+  );
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_skew_b`).set(
+      buildSessionDoc(P17_OWNER_A_UID, P17_TENANT_A, "sess_skew_b", "dev_skew_a", {
+        deviceName: "Phone B",
+        createdAtMillis: fastNow,
+        lastActiveAtMillis: fastNow,
+        expiresAtMillis: fastNow + 86400000,
+        updatedAt: pastDate(),
+      })
+    )
+  );
+
+  // Heartbeat with backward client wall-clock timestamp (>= 0) and valid server updatedAt SUCCEEDS
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_skew_b`).update({
+      lastActiveAtMillis: slowNow,
+      updatedAt: pastDate(),
+    })
+  );
+
+  // Heartbeat with future server updatedAt MUST STILL FAIL
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_skew_b`).update({
+      lastActiveAtMillis: Date.now() - 1000,
+      updatedAt: new Date(Date.now() + 60000),
+    })
+  );
+
+  // Revoke from slow-clock Device B (revokedAtMillis < createdAtMillis, still >= 0) with valid updatedAt SUCCEEDS
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_skew_a`).update({
+      isRevoked: true,
+      revokedAtMillis: slowNow,
+      revokedReason: "LOGOUT",
+      updatedAt: pastDate(),
+    })
+  );
+
+  // Negative revokedAtMillis MUST FAIL
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_skew_b`).update({
+      isRevoked: true,
+      revokedAtMillis: -1,
+      revokedReason: "LOGOUT",
+      updatedAt: pastDate(),
+    })
+  );
+
+  // Device update with backward lastSeenAtMillis (>= 0) and valid updatedAt SUCCEEDS
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/devices/dev_skew_a`).update({
+      lastSeenAtMillis: slowNow,
+      updatedAt: pastDate(),
+    })
+  );
+
+  // Device update with empty deviceModel MUST STILL FAIL
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/devices/dev_skew_a`).update({
+      deviceModel: "",
+      updatedAt: pastDate(),
+    })
+  );
+});
+
+test("Phase 17C: Cross-tenant device/session isolation, revoked session lock, UID spoofing, forbidden password fields, and immutable fields", async () => {
+  await seedPhase17Fixtures();
+  const ownerADb = testEnv.authenticatedContext(P17_OWNER_A_UID).firestore();
+  const ownerBDb = testEnv.authenticatedContext(P17_OWNER_B_UID).firestore();
+
+  // Seed valid device & session in Tenant A
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/devices/dev_17c_a`).set(
+      buildDeviceDoc(P17_OWNER_A_UID, P17_TENANT_A, "dev_17c_a", { loginCount: 3 })
+    )
+  );
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_17c_a`).set(
+      buildSessionDoc(P17_OWNER_A_UID, P17_TENANT_A, "sess_17c_a", "dev_17c_a")
+    )
+  );
+
+  // 1. Cross-tenant device/session create, update, and list MUST FAIL
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_B}/devices/dev_x`).set(
+      buildDeviceDoc(P17_OWNER_A_UID, P17_TENANT_B, "dev_x")
+    )
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_B}/sessions/sess_x`).set(
+      buildSessionDoc(P17_OWNER_A_UID, P17_TENANT_B, "sess_x", "dev_x")
+    )
+  );
+  await assertFails(
+    ownerBDb.doc(`dairies/${P17_TENANT_A}/devices/dev_17c_a`).update({ isTrusted: false, updatedAt: pastDate() })
+  );
+  await assertFails(
+    ownerBDb.doc(`dairies/${P17_TENANT_A}/sessions/sess_17c_a`).update({
+      isRevoked: true,
+      revokedAtMillis: Date.now() - 1000,
+      revokedReason: "Spoof",
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(ownerBDb.collection(`dairies/${P17_TENANT_A}/devices`).get());
+  await assertFails(ownerBDb.collection(`dairies/${P17_TENANT_A}/sessions`).get());
+
+  // 2. Session creation with foreign ownerUid inside Tenant A MUST FAIL
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_spoof_uid`).set(
+      buildSessionDoc(P17_OWNER_B_UID, P17_TENANT_A, "sess_spoof_uid", "dev_17c_a")
+    )
+  );
+
+  // 3. Password/hash/salt fields MUST be rejected on devices, sessions, and sync_records
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/devices/dev_pwd`).set(
+      buildDeviceDoc(P17_OWNER_A_UID, P17_TENANT_A, "dev_pwd", { password: "secret" })
+    )
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_pwd`).set(
+      buildSessionDoc(P17_OWNER_A_UID, P17_TENANT_A, "sess_pwd", "dev_17c_a", { passwordHash: "deadbeef" })
+    )
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sync_records/CUSTOMER_pwd`).set(
+      buildTenantSyncRecord(P17_OWNER_A_UID, P17_TENANT_A, "CUSTOMER_pwd", { passwordSalt: "salt123" })
+    )
+  );
+
+  // 4. Device loginCount cannot be decremented
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/devices/dev_17c_a`).update({
+      loginCount: 2,
+      updatedAt: pastDate(),
+    })
+  );
+
+  // 5. Immutable createdAtMillis and sessionVersion on session update MUST FAIL
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_17c_a`).update({
+      createdAtMillis: 12345,
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_17c_a`).update({
+      sessionVersion: 99,
+      updatedAt: pastDate(),
+    })
+  );
+
+  // 6. Revoke session, then verify heartbeat update & overwrite via set() MUST FAIL
+  await assertSucceeds(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_17c_a`).update({
+      isRevoked: true,
+      revokedAtMillis: Date.now() - 1000,
+      revokedReason: "LOGOUT",
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_17c_a`).update({
+      lastActiveAtMillis: Date.now() - 500,
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(
+    ownerADb.doc(`dairies/${P17_TENANT_A}/sessions/sess_17c_a`).set(
+      buildSessionDoc(P17_OWNER_A_UID, P17_TENANT_A, "sess_17c_a", "dev_17c_a", { isRevoked: false })
+    )
+  );
+});

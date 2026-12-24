@@ -141,10 +141,15 @@ object DairyFinanceValidation {
     fun escapeCsvCell(raw: String?): String {
         val text = raw.orEmpty()
         val isPureNegativeNumber = Regex("""^-\d+(\.\d+)?$""").matches(text)
-        val formulaSafe = if (!isPureNegativeNumber &&
-            (text.startsWith("=") || text.startsWith("+") || text.startsWith("-") ||
-                text.startsWith("@") || text.startsWith("\t") || text.startsWith("\r"))
-        ) {
+        val trimmedLeading = text.trimStart(' ', '\t', '\r', '\n')
+        val startsWithFormulaChar = trimmedLeading.startsWith("=") ||
+            trimmedLeading.startsWith("+") ||
+            trimmedLeading.startsWith("-") ||
+            trimmedLeading.startsWith("@")
+        val startsWithControlPrefix = text.startsWith("\t") ||
+            text.startsWith("\r") ||
+            text.startsWith("\n")
+        val formulaSafe = if (!isPureNegativeNumber && (startsWithFormulaChar || startsWithControlPrefix)) {
             "'$text"
         } else {
             text

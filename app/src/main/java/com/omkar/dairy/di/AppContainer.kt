@@ -90,6 +90,10 @@ class AppContainer(context: Context) {
         com.omkar.dairy.data.owner.FirebaseOwnerCloudAuthGateway(appContext)
     }
 
+    val pendingRevocationStore: com.omkar.dairy.data.owner.PendingSessionRevocationStore by lazy {
+        com.omkar.dairy.data.owner.PendingSessionRevocationStore(appContext)
+    }
+
     val helplineConfigRepository: HelplineConfigRepository by lazy {
         HelplineConfigRepositoryImpl(
             database = database,
@@ -116,7 +120,8 @@ class AppContainer(context: Context) {
             sessionPreferences = sessionPreferences,
             adminCloudAuthVerifier = adminCloudAuthVerifier,
             context = appContext,
-            ownerCloudAuthGateway = ownerCloudAuthGateway
+            ownerCloudAuthGateway = ownerCloudAuthGateway,
+            pendingRevocationStore = pendingRevocationStore
         )
     }
 
@@ -149,20 +154,21 @@ class AppContainer(context: Context) {
             database = database,
             rateProvider = rateProvider,
             context = appContext,
-            receiptRepositoryProvider = { receiptRepository }
+            receiptRepositoryProvider = { receiptRepository },
+            sessionPreferences = sessionPreferences
         )
     }
 
     val customerLedgerRepository: CustomerLedgerRepository by lazy {
-        CustomerLedgerRepositoryImpl(database, appContext)
+        CustomerLedgerRepositoryImpl(database, appContext, sessionPreferences)
     }
 
     val paymentRepository: PaymentRepository by lazy {
-        PaymentRepositoryImpl(database, appContext)
+        PaymentRepositoryImpl(database, appContext, sessionPreferences)
     }
 
     val advanceRepository: AdvanceRepository by lazy {
-        AdvanceRepositoryImpl(database, appContext)
+        AdvanceRepositoryImpl(database, appContext, sessionPreferences)
     }
 
     val customerCloudSlipService: CustomerCloudSlipService by lazy {
@@ -245,7 +251,8 @@ class AppContainer(context: Context) {
             syncPreferences = syncPreferences,
             connectivityMonitor = connectivityMonitor,
             sessionPreferences = sessionPreferences,
-            ownerCloudAuthGateway = ownerCloudAuthGateway
+            ownerCloudAuthGateway = ownerCloudAuthGateway,
+            pendingRevocationStore = pendingRevocationStore
         )
     }
 
@@ -299,7 +306,8 @@ class AppContainer(context: Context) {
             sessionPreferences = sessionPreferences,
             backupPreferences = backupPreferences,
             firebaseBackupService = firebaseBackupService,
-            ownerCloudAuthGateway = ownerCloudAuthGateway
+            ownerCloudAuthGateway = ownerCloudAuthGateway,
+            pendingRevocationStore = pendingRevocationStore
         )
     }
 }

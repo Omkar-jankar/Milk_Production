@@ -127,7 +127,8 @@ class OwnerRepositoryImpl(
         com.omkar.dairy.data.admin.FirebaseAdminCloudAuthVerifier(null),
     private val context: Context? = null,
     private val ownerCloudAuthGateway: com.omkar.dairy.data.owner.OwnerCloudAuthGateway =
-        com.omkar.dairy.data.owner.FirebaseOwnerCloudAuthGateway(null)
+        com.omkar.dairy.data.owner.FirebaseOwnerCloudAuthGateway(null),
+    private val pendingRevocationStore: com.omkar.dairy.data.owner.PendingSessionRevocationStore? = null
 ) : OwnerRepository {
 
     private val adminDao = database.adminAccountDao()
@@ -210,6 +211,16 @@ class OwnerRepositoryImpl(
         val trackedSession = session.sessionId?.let { securityDao.getSessionById(it) }
         if (trackedSession != null && (trackedSession.isRevoked || now > trackedSession.expiresAtMillis)) {
             sessionPreferences.clearSession(lockedByInactivity = false)
+            SecurityCoordinator.recordSecurityEventSafe(
+                database = database,
+                action = if (trackedSession.isRevoked) AuditActionType.STALE_SESSION_BLOCKED else AuditActionType.OWNER_SESSION_REAUTH_REQUIRED,
+                recordId = trackedSession.sessionId,
+                recordTitle = "startup_route",
+                diffSummary = if (trackedSession.isRevoked) "Blocked revoked session on startup" else "Blocked expired session on startup",
+                performedBy = session.role.name,
+                module = AuditModule.SECURITY,
+                nowMillis = now
+            )
             return@withContext AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
         }
 
@@ -232,12 +243,18 @@ class OwnerRepositoryImpl(
                 }
             }
             SessionRole.OWNER -> {
-                val owner = session.ownerId?.let { ownerDao.getOwnerById(it) }
-                val versionMatches = session.sessionVersion <= 0L || owner?.sessionVersion == session.sessionVersion
-                if (owner == null || owner.accountStatus != AccountStatus.ACTIVE.name || !versionMatches) {
+                val localValidation = SecurityCoordinator.validateCurrentOwnerSession(
+                    database = database,
+                    sessionPreferences = sessionPreferences,
+                    featureName = "startup_route",
+                    recordAuditOnFailure = true,
+                    nowMillis = now
+                )
+                if (localValidation !is SecurityCoordinator.LocalSessionValidationResult.Valid) {
                     sessionPreferences.clearSession(lockedByInactivity = false)
                     AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
                 } else {
+                    val owner = localValidation.owner
                     val cloudUid = owner.firebaseUid ?: session.ownerFirebaseUid
                     val tenantId = owner.tenantDairyId.ifBlank { session.tenantDairyId.orEmpty() }
                     if (ownerCloudAuthGateway.isConfigured() && !cloudUid.isNullOrBlank() && tenantId.isNotBlank()) {
@@ -254,6 +271,16 @@ class OwnerRepositoryImpl(
                                 sessionPreferences.clearCloudVerification()
                                 sessionPreferences.clearSession(lockedByInactivity = false)
                                 ownerCloudAuthGateway.signOutOwner()
+                                SecurityCoordinator.recordSecurityEventSafe(
+                                    database = database,
+                                    action = AuditActionType.OWNER_SESSION_REAUTH_REQUIRED,
+                                    recordId = session.sessionId ?: tenantId,
+                                    recordTitle = "startup_route",
+                                    diffSummary = "Owner account blocked (${statusCheck.status.name})",
+                                    performedBy = SessionRole.OWNER.name,
+                                    module = AuditModule.SECURITY,
+                                    nowMillis = now
+                                )
                                 return@withContext AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
                             }
                             is com.omkar.dairy.data.owner.OwnerCloudStatusCheck.NotFound -> {
@@ -263,6 +290,16 @@ class OwnerRepositoryImpl(
                                 sessionPreferences.clearCloudVerification()
                                 sessionPreferences.clearSession(lockedByInactivity = false)
                                 ownerCloudAuthGateway.signOutOwner()
+                                SecurityCoordinator.recordSecurityEventSafe(
+                                    database = database,
+                                    action = AuditActionType.OWNER_SESSION_REAUTH_REQUIRED,
+                                    recordId = session.sessionId ?: tenantId,
+                                    recordTitle = "startup_route",
+                                    diffSummary = "Owner cloud account not found",
+                                    performedBy = SessionRole.OWNER.name,
+                                    module = AuditModule.SECURITY,
+                                    nowMillis = now
+                                )
                                 return@withContext AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
                             }
                             is com.omkar.dairy.data.owner.OwnerCloudStatusCheck.SessionVersionStale -> {
@@ -277,6 +314,16 @@ class OwnerRepositoryImpl(
                                 }
                                 sessionPreferences.clearSession(lockedByInactivity = false)
                                 ownerCloudAuthGateway.signOutOwner()
+                                SecurityCoordinator.recordSecurityEventSafe(
+                                    database = database,
+                                    action = AuditActionType.STALE_SESSION_BLOCKED,
+                                    recordId = session.sessionId ?: tenantId,
+                                    recordTitle = "startup_route",
+                                    diffSummary = "Session invalidated by newer account version",
+                                    performedBy = SessionRole.OWNER.name,
+                                    module = AuditModule.SECURITY,
+                                    nowMillis = now
+                                )
                                 return@withContext AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
                             }
                             is com.omkar.dairy.data.owner.OwnerCloudStatusCheck.SessionRevoked -> {
@@ -285,6 +332,16 @@ class OwnerRepositoryImpl(
                                 }
                                 sessionPreferences.clearSession(lockedByInactivity = false)
                                 ownerCloudAuthGateway.signOutOwner()
+                                SecurityCoordinator.recordSecurityEventSafe(
+                                    database = database,
+                                    action = AuditActionType.STALE_SESSION_BLOCKED,
+                                    recordId = session.sessionId ?: tenantId,
+                                    recordTitle = "startup_route",
+                                    diffSummary = "Session revoked remotely",
+                                    performedBy = SessionRole.OWNER.name,
+                                    module = AuditModule.SECURITY,
+                                    nowMillis = now
+                                )
                                 return@withContext AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
                             }
                             is com.omkar.dairy.data.owner.OwnerCloudStatusCheck.Active -> {
@@ -302,6 +359,16 @@ class OwnerRepositoryImpl(
                                 // Do NOT revoke local session on transient network failure.
                                 // Enforce bounded offline grace window (72h from last confirmed cloud verification).
                                 if (!sessionPreferences.isOfflineGraceValidForOwner(cloudUid, now)) {
+                                    SecurityCoordinator.recordSecurityEventSafe(
+                                        database = database,
+                                        action = AuditActionType.OWNER_SESSION_REAUTH_REQUIRED,
+                                        recordId = session.sessionId ?: tenantId,
+                                        recordTitle = "startup_route",
+                                        diffSummary = "Offline verification grace period expired",
+                                        performedBy = SessionRole.OWNER.name,
+                                        module = AuditModule.SECURITY,
+                                        nowMillis = now
+                                    )
                                     return@withContext AuthSessionDecision.NeedsLogin(lockedByInactivity = false)
                                 }
                             }
@@ -885,25 +952,66 @@ class OwnerRepositoryImpl(
 
     override suspend fun logout(lockedByInactivity: Boolean) = withContext(Dispatchers.IO) {
         val currentSession = sessionPreferences.getSessionState()
+        val now = System.currentTimeMillis()
+        // Always complete local logout immediately so offline/cloud failures never trap the user.
         sessionPreferences.clearSession(lockedByInactivity = lockedByInactivity)
+
+        var cloudStatusNote = "local-only"
         if (currentSession.role == SessionRole.OWNER && ownerCloudAuthGateway.isConfigured()) {
             val tenantId = currentSession.tenantDairyId
             val ownerUid = currentSession.ownerFirebaseUid
             val sid = currentSession.sessionId
+            val revokeReason = if (lockedByInactivity) {
+                "Auto-locked due to inactivity"
+            } else {
+                "Owner signed out on this device"
+            }
             // Revoke ONLY this device's session remotely; other Owner devices remain logged in.
             if (!tenantId.isNullOrBlank() && !ownerUid.isNullOrBlank() && !sid.isNullOrBlank()) {
-                runCatching {
-                    ownerCloudAuthGateway.revokeDeviceSession(
+                when (
+                    val revOutcome = ownerCloudAuthGateway.revokeDeviceSessionClassified(
                         tenantDairyId = tenantId,
                         ownerUid = ownerUid,
                         sessionId = sid,
-                        reason = if (lockedByInactivity) "Auto-locked due to inactivity" else "Owner signed out on this device"
+                        reason = revokeReason
                     )
+                ) {
+                    com.omkar.dairy.data.owner.CloudRevocationOutcome.Revoked -> {
+                        cloudStatusNote = "cloud-revoked"
+                    }
+                    com.omkar.dairy.data.owner.CloudRevocationOutcome.AlreadyRevoked -> {
+                        cloudStatusNote = "cloud-already-revoked"
+                    }
+                    is com.omkar.dairy.data.owner.CloudRevocationOutcome.Failed -> {
+                        if (revOutcome.retryable) {
+                            pendingRevocationStore?.enqueue(
+                                tenantDairyId = tenantId,
+                                ownerUid = ownerUid,
+                                sessionId = sid,
+                                reason = revokeReason,
+                                diagnosticCode = revOutcome.diagnosticCode,
+                                nowMillis = now
+                            )
+                            cloudStatusNote = "cloud-revocation-queued(${revOutcome.diagnosticCode})"
+                            android.util.Log.w(
+                                "OwnerAuth",
+                                "Cloud session revocation deferred for retry: code=${revOutcome.diagnosticCode}"
+                            )
+                        } else {
+                            cloudStatusNote = "cloud-revocation-failed(${revOutcome.diagnosticCode})"
+                            android.util.Log.w(
+                                "OwnerAuth",
+                                "Cloud session revocation non-retryable failure: category=${revOutcome.category} code=${revOutcome.diagnosticCode}"
+                            )
+                        }
+                    }
                 }
             }
-            ownerCloudAuthGateway.signOutOwner()
+            runCatching { ownerCloudAuthGateway.signOutOwner() }
+                .onFailure { err ->
+                    android.util.Log.w("OwnerAuth", "Cloud sign-out failed: ${err.javaClass.simpleName}")
+                }
         }
-        val now = System.currentTimeMillis()
         database.withTransaction {
             currentSession.sessionId?.let { sid ->
                 securityDao.revokeSessionById(
@@ -916,9 +1024,9 @@ class OwnerRepositoryImpl(
                 ApplicationActivityEntity(
                     action = if (lockedByInactivity) "AUTO_LOCK" else "OWNER_LOGOUT",
                     description = if (lockedByInactivity) {
-                        "Session locked after inactivity"
+                        "Session locked after inactivity ($cloudStatusNote)"
                     } else {
-                        "Owner signed out"
+                        "Owner signed out ($cloudStatusNote)"
                     },
                     createdAt = now
                 )
@@ -929,9 +1037,36 @@ class OwnerRepositoryImpl(
                 action = if (lockedByInactivity) AuditActionType.AUTO_LOCK_TRIGGERED else AuditActionType.SESSION_LOGOUT,
                 recordId = currentSession.sessionId ?: (currentSession.ownerId?.toString() ?: "OWNER"),
                 recordTitle = currentSession.role.name,
-                diffSummary = if (lockedByInactivity) "Owner session auto-locked" else "Owner signed out",
+                diffSummary = if (lockedByInactivity) {
+                    "Owner session auto-locked ($cloudStatusNote)"
+                } else {
+                    "Owner signed out ($cloudStatusNote)"
+                },
                 performedByOverride = currentSession.role.name,
                 createdAtMillis = now
+            )
+        }
+        if (cloudStatusNote.startsWith("cloud-revocation-queued")) {
+            SecurityCoordinator.recordSecurityEventSafe(
+                database = database,
+                action = AuditActionType.SESSION_REVOCATION_QUEUED,
+                recordId = currentSession.sessionId ?: (currentSession.ownerId?.toString() ?: "OWNER"),
+                recordTitle = currentSession.role.name,
+                diffSummary = "Owner logout cloud revocation queued ($cloudStatusNote)",
+                performedBy = currentSession.role.name,
+                module = AuditModule.SESSION,
+                nowMillis = now
+            )
+        } else if (cloudStatusNote.startsWith("cloud-revocation-failed")) {
+            SecurityCoordinator.recordSecurityEventSafe(
+                database = database,
+                action = AuditActionType.SESSION_REVOCATION_RETRY_FAILED,
+                recordId = currentSession.sessionId ?: (currentSession.ownerId?.toString() ?: "OWNER"),
+                recordTitle = currentSession.role.name,
+                diffSummary = "Owner logout cloud revocation failed ($cloudStatusNote)",
+                performedBy = currentSession.role.name,
+                module = AuditModule.SESSION,
+                nowMillis = now
             )
         }
         Unit
@@ -1101,32 +1236,47 @@ class OwnerRepositoryImpl(
         val tenantId = owner.tenantDairyId
         if (!ownerCloudAuthGateway.isConfigured() || uid.isNullOrBlank() || tenantId.isBlank()) return
         val localDevice = securityDao.getDeviceById(session.deviceId)
-        runCatching {
-            ownerCloudAuthGateway.registerDeviceAndSession(
-                device = com.omkar.dairy.data.owner.CloudOwnerDeviceRecord(
-                    deviceId = session.deviceId,
-                    ownerUid = uid,
-                    tenantDairyId = tenantId,
-                    deviceName = localDevice?.deviceName ?: session.deviceName,
-                    deviceModel = localDevice?.deviceModel ?: (android.os.Build.MODEL ?: "Android"),
-                    osVersion = localDevice?.osVersion ?: SecurityCoordinator.currentOsVersionLabel(),
-                    isTrusted = localDevice?.isTrusted ?: true,
-                    firstSeenAtMillis = localDevice?.firstSeenAtMillis ?: session.createdAtMillis,
-                    lastSeenAtMillis = session.lastActiveAtMillis,
-                    loginCount = localDevice?.loginCount ?: 1
-                ),
-                session = com.omkar.dairy.data.owner.CloudOwnerSessionRecord(
-                    sessionId = session.sessionId,
-                    ownerUid = uid,
-                    tenantDairyId = tenantId,
-                    deviceId = session.deviceId,
-                    deviceName = session.deviceName,
-                    sessionVersion = session.sessionVersion,
-                    createdAtMillis = session.createdAtMillis,
-                    lastActiveAtMillis = session.lastActiveAtMillis,
-                    expiresAtMillis = session.expiresAtMillis,
-                    isRevoked = false
-                )
+        val safeModel = SecurityCoordinator.sanitizeDeviceModel(
+            localDevice?.deviceModel?.ifBlank { null } ?: android.os.Build.MODEL
+        )
+        val safeName = SecurityCoordinator.sanitizeDeviceName(
+            localDevice?.deviceName?.ifBlank { null } ?: session.deviceName
+        )
+        val safeOs = SecurityCoordinator.sanitizeOsVersion(
+            localDevice?.osVersion?.ifBlank { null } ?: SecurityCoordinator.currentOsVersionLabel()
+        )
+        val firstSeen = (localDevice?.firstSeenAtMillis ?: session.createdAtMillis).coerceAtLeast(0L)
+        val lastSeen = session.lastActiveAtMillis.coerceAtLeast(firstSeen)
+        val regResult = ownerCloudAuthGateway.registerDeviceAndSession(
+            device = com.omkar.dairy.data.owner.CloudOwnerDeviceRecord(
+                deviceId = session.deviceId,
+                ownerUid = uid,
+                tenantDairyId = tenantId,
+                deviceName = safeName,
+                deviceModel = safeModel,
+                osVersion = safeOs,
+                isTrusted = localDevice?.isTrusted ?: true,
+                firstSeenAtMillis = firstSeen,
+                lastSeenAtMillis = lastSeen,
+                loginCount = (localDevice?.loginCount ?: 1).coerceAtLeast(1)
+            ),
+            session = com.omkar.dairy.data.owner.CloudOwnerSessionRecord(
+                sessionId = session.sessionId,
+                ownerUid = uid,
+                tenantDairyId = tenantId,
+                deviceId = session.deviceId,
+                deviceName = safeName,
+                sessionVersion = session.sessionVersion.coerceAtLeast(1L),
+                createdAtMillis = session.createdAtMillis.coerceAtLeast(0L),
+                lastActiveAtMillis = session.lastActiveAtMillis.coerceAtLeast(session.createdAtMillis.coerceAtLeast(0L)),
+                expiresAtMillis = maxOf(session.expiresAtMillis, session.createdAtMillis.coerceAtLeast(0L) + 60_000L),
+                isRevoked = false
+            )
+        )
+        regResult.onFailure { err ->
+            android.util.Log.w(
+                "OwnerAuth",
+                "Cloud device/session registration failed: ${err.javaClass.simpleName}"
             )
         }
     }

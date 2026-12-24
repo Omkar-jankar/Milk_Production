@@ -757,7 +757,7 @@ service cloud.firestore {
              data.osVersion is string && data.osVersion.size() >= 1 && data.osVersion.size() <= 40 &&
              data.isTrusted is bool &&
              data.firstSeenAtMillis is int && data.firstSeenAtMillis >= 0 &&
-             data.lastSeenAtMillis is int && data.lastSeenAtMillis >= data.firstSeenAtMillis &&
+             data.lastSeenAtMillis is int && data.lastSeenAtMillis >= 0 &&
              data.loginCount is int && data.loginCount >= 1 && data.loginCount <= 10000000 &&
              data.updatedAt is timestamp && data.updatedAt <= request.time &&
              hasNoPasswordFields(data);
@@ -794,7 +794,7 @@ service cloud.firestore {
              data.diff(existingData).affectedKeys().hasOnly([
                'isRevoked', 'revokedAtMillis', 'revokedReason', 'updatedAt'
              ]) &&
-             data.revokedAtMillis is int && data.revokedAtMillis >= existingData.createdAtMillis &&
+             data.revokedAtMillis is int && data.revokedAtMillis >= 0 &&
              (!('revokedReason' in data) || data.revokedReason == null || (data.revokedReason is string && data.revokedReason.size() <= 160)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -806,8 +806,8 @@ service cloud.firestore {
                'deviceName', 'lastActiveAtMillis', 'expiresAtMillis', 'updatedAt'
              ]) &&
              data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80 &&
-             data.lastActiveAtMillis is int && data.lastActiveAtMillis >= existingData.lastActiveAtMillis &&
-             data.expiresAtMillis is int && data.expiresAtMillis >= existingData.expiresAtMillis &&
+             data.lastActiveAtMillis is int && data.lastActiveAtMillis >= 0 &&
+             data.expiresAtMillis is int && data.expiresAtMillis > existingData.createdAtMillis &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -986,7 +986,6 @@ service cloud.firestore {
                         incoming().tenantDairyId == existing().tenantDairyId &&
                         incoming().deviceId == existing().deviceId &&
                         incoming().firstSeenAtMillis == existing().firstSeenAtMillis &&
-                        incoming().lastSeenAtMillis >= existing().lastSeenAtMillis &&
                         incoming().loginCount >= existing().loginCount &&
                         incoming().diff(existing()).affectedKeys().hasOnly([
                           'deviceName', 'deviceModel', 'osVersion', 'isTrusted',

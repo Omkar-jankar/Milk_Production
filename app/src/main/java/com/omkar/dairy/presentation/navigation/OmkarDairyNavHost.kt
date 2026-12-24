@@ -623,6 +623,19 @@ fun OmkarDairyNavHost(
                                 }
                             }
                         }
+                    } else if (sessionState.role == SessionRole.OWNER) {
+                        val localValidation = com.omkar.dairy.data.security.SecurityCoordinator.validateCurrentOwnerSession(
+                            database = container.database,
+                            sessionPreferences = container.sessionPreferences,
+                            featureName = "navigation_resume",
+                            recordAuditOnFailure = true
+                        )
+                        if (localValidation is com.omkar.dairy.data.security.SecurityCoordinator.LocalSessionValidationResult.Invalid) {
+                            container.sessionPreferences.clearSession(lockedByInactivity = false)
+                            navController.navigate(OmkarRoutes.loginRoute(lockedByInactivity = false)) {
+                                popUpTo(0) { inclusive = true }
+                            }
+                        }
                     }
                 }
             }

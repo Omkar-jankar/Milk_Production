@@ -40,7 +40,7 @@ data class DecryptedBackupPayload(
  * Key Recovery Design:
  * - Each backup archive embeds a random 16-byte KDF salt (`saltB64`) and 12-byte GCM IV (`ivB64`).
  * - The 256-bit AES key is deterministically derived from the owner's Recovery Passphrase via
- *   PBKDF2WithHmacSHA256 (65,536 iterations).
+ *   PBKDF2WithHmacSHA256 (120,000 iterations; decrypts legacy envelopes using their stored iteration count).
  * - Therefore, even if the app is uninstalled or moved to a brand-new device (destroying local
  *   Android Keystore state), the owner can always decrypt and restore any backup using their
  *   Recovery Passphrase alone.
@@ -48,10 +48,10 @@ data class DecryptedBackupPayload(
 object BackupEncryptionService {
     const val MAGIC_HEADER = "OMKAR_DAIRY_ENC_BACKUP"
     const val CURRENT_FORMAT_VERSION = 3
-    const val CURRENT_DB_SCHEMA_VERSION = 16
+    const val CURRENT_DB_SCHEMA_VERSION = 17
     const val MIN_PASSPHRASE_LENGTH = 6
     private const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
-    private const val KDF_ITERATIONS = 65_536
+    private const val KDF_ITERATIONS = 120_000
     private const val KEY_LENGTH_BITS = 256
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12

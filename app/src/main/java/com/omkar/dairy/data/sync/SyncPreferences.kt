@@ -44,6 +44,9 @@ class SyncPreferences(
     private fun lastPulledKey(tenantDairyId: String) =
         longPreferencesKey("last_pulled_at_${tenantDairyId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")}")
 
+    private fun lastDeviceSyncKey(tenantDairyId: String) =
+        longPreferencesKey("last_device_sync_at_${tenantDairyId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")}")
+
     val stateFlow: Flow<SyncPrefState> = store.data.map { prefs ->
         SyncPrefState(
             lastSuccessfulSyncAt = prefs[Keys.LAST_SUCCESSFUL_SYNC_AT],
@@ -106,6 +109,18 @@ class SyncPreferences(
         if (tenantDairyId.isBlank()) return
         store.edit { prefs ->
             prefs[lastPulledKey(tenantDairyId)] = timestampMillis
+        }
+    }
+
+    suspend fun getLastDeviceSyncAt(tenantDairyId: String): Long {
+        if (tenantDairyId.isBlank()) return 0L
+        return store.data.first()[lastDeviceSyncKey(tenantDairyId)] ?: 0L
+    }
+
+    suspend fun setLastDeviceSyncAt(tenantDairyId: String, timestampMillis: Long) {
+        if (tenantDairyId.isBlank()) return
+        store.edit { prefs ->
+            prefs[lastDeviceSyncKey(tenantDairyId)] = timestampMillis
         }
     }
 }

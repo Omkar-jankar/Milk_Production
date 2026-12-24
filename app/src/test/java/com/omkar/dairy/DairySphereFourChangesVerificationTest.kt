@@ -241,6 +241,7 @@ class DairySphereFourChangesVerificationTest {
         composeRule.waitUntil(5_000) {
             vm.contentState.value is com.omkar.dairy.presentation.dashboard.DashboardContentState.Ready
         }
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("dashboard_logout_button").assertIsDisplayed()
 
         // Tap Logout -> Cancel keeps session active

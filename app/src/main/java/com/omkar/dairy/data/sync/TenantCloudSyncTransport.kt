@@ -94,8 +94,7 @@ class FirestoreTenantCloudSyncTransport(
                     (remoteVersion == request.recordVersion &&
                         remoteChecksum.isNotEmpty() &&
                         remoteChecksum != request.checksumSha256 &&
-                        remoteLastOpId != opId &&
-                        request.operationType != "CONFLICT_RESOLVED")
+                        remoteLastOpId != opId)
 
                 if (hasVersionConflict) {
                     val remote = RemoteTenantRecord(
@@ -207,7 +206,10 @@ class FirestoreTenantCloudSyncTransport(
         return runCatching {
             val col = db.collection("dairies").document(tenant).collection("sync_records")
             val snap = if (sinceUpdatedAtMillis > 0L) {
-                col.whereGreaterThan("clientUpdatedAtMillis", sinceUpdatedAtMillis).get(Source.SERVER).await()
+                val sinceSeconds = sinceUpdatedAtMillis / 1000L
+                val sinceNanos = ((sinceUpdatedAtMillis % 1000L) * 1_000_000L).toInt()
+                val cursorTs = com.google.firebase.Timestamp(sinceSeconds, sinceNanos)
+                col.whereGreaterThanOrEqualTo("updatedAt", cursorTs).get(Source.SERVER).await()
             } else {
                 col.get(Source.SERVER).await()
             }
@@ -215,6 +217,9 @@ class FirestoreTenantCloudSyncTransport(
                 val entityType = doc.getString("entityType") ?: return@mapNotNull null
                 val syncUuid = doc.getString("syncUuid") ?: return@mapNotNull null
                 val payloadJson = doc.getString("payloadJson") ?: return@mapNotNull null
+                // Prefer authoritative Firestore server timestamp over untrusted client wall-clock
+                // so a device with a skewed clock cannot skip or poison the incremental sync cursor.
+                val serverUpdatedAtMillis = doc.getTimestamp("updatedAt")?.toDate()?.time ?: 0L
                 RemoteTenantRecord(
                     recordKey = doc.id,
                     tenantDairyId = doc.getString("tenantDairyId") ?: tenant,
@@ -228,10 +233,7 @@ class FirestoreTenantCloudSyncTransport(
                     checksumSha256 = doc.getString("checksumSha256").orEmpty(),
                     payloadJson = payloadJson,
                     lastOperationId = doc.getString("lastOperationId").orEmpty(),
-                    updatedAtMillis = maxOf(
-                        doc.getLong("clientUpdatedAtMillis") ?: 0L,
-                        doc.getTimestamp("updatedAt")?.toDate()?.time ?: 0L
-                    )
+                    updatedAtMillis = serverUpdatedAtMillis
                 )
             }
         }

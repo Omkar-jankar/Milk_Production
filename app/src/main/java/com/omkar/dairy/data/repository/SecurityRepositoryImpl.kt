@@ -93,7 +93,8 @@ class SecurityRepositoryImpl(
     private val sessionPreferences: SessionPreferences,
     private val backupPreferences: BackupPreferences,
     private val firebaseBackupService: FirebaseBackupService,
-    private val ownerCloudAuthGateway: OwnerCloudAuthGateway? = null
+    private val ownerCloudAuthGateway: OwnerCloudAuthGateway? = null,
+    private val pendingRevocationStore: com.omkar.dairy.data.owner.PendingSessionRevocationStore? = null
 ) : SecurityRepository {
 
     private val securityDao = database.phase15SecurityDao()
@@ -230,6 +231,20 @@ class SecurityRepositoryImpl(
         if (!current.isLoggedIn || current.role == SessionRole.NONE) {
             return@withContext SecurityResult.Failure(SecurityError.UNAUTHORIZED)
         }
+        if (current.role == SessionRole.OWNER) {
+            val check = SecurityCoordinator.validateCurrentOwnerSession(
+                database = database,
+                sessionPreferences = sessionPreferences,
+                featureName = "revoke_session",
+                recordAuditOnFailure = true
+            )
+            if (check is SecurityCoordinator.LocalSessionValidationResult.Invalid) {
+                if (check.requiresReauth) {
+                    sessionPreferences.clearSession(lockedByInactivity = false)
+                }
+                return@withContext SecurityResult.Failure(SecurityError.UNAUTHORIZED)
+            }
+        }
         val target = securityDao.getSessionById(sessionId)
             ?: return@withContext SecurityResult.Failure(SecurityError.SESSION_NOT_FOUND)
 
@@ -264,20 +279,45 @@ class SecurityRepositoryImpl(
             )
         }
         if (current.role == SessionRole.OWNER && !current.tenantDairyId.isNullOrBlank() && !current.ownerFirebaseUid.isNullOrBlank()) {
-            runCatching {
-                ownerCloudAuthGateway?.revokeDeviceSession(
-                    tenantDairyId = current.tenantDairyId,
-                    ownerUid = current.ownerFirebaseUid,
-                    sessionId = sessionId,
-                    reason = "Revoked by ${current.role.name}"
+            val cloudStatus = revokeCloudSessionWithQueue(
+                tenantDairyId = current.tenantDairyId,
+                ownerUid = current.ownerFirebaseUid,
+                sessionId = sessionId,
+                reason = "Revoked by ${current.role.name}",
+                nowMillis = now
+            )
+            if (cloudStatus != null && cloudStatus.startsWith("cloud-revocation-queued")) {
+                SecurityCoordinator.recordSecurityEventSafe(
+                    database = database,
+                    action = AuditActionType.SESSION_REVOCATION_QUEUED,
+                    recordId = sessionId,
+                    recordTitle = target.actorLabel,
+                    diffSummary = "Cloud session revocation queued: $cloudStatus",
+                    performedBy = current.role.name,
+                    module = AuditModule.SESSION,
+                    nowMillis = now
+                )
+            } else if (cloudStatus != null && cloudStatus.startsWith("cloud-revocation-failed")) {
+                SecurityCoordinator.recordSecurityEventSafe(
+                    database = database,
+                    action = AuditActionType.SESSION_REVOCATION_RETRY_FAILED,
+                    recordId = sessionId,
+                    recordTitle = target.actorLabel,
+                    diffSummary = "Cloud session revocation failed: $cloudStatus",
+                    performedBy = current.role.name,
+                    module = AuditModule.SESSION,
+                    nowMillis = now
                 )
             }
         }
         if (sessionId == current.sessionId) {
+            sessionPreferences.clearSession(lockedByInactivity = false)
             if (current.role == SessionRole.OWNER) {
                 runCatching { ownerCloudAuthGateway?.signOutOwner() }
+                    .onFailure { err ->
+                        android.util.Log.w("SecurityRepo", "Cloud sign-out failed: ${err.javaClass.simpleName}")
+                    }
             }
-            sessionPreferences.clearSession(lockedByInactivity = false)
         }
         SecurityResult.Success(Unit)
     }
@@ -285,7 +325,23 @@ class SecurityRepositoryImpl(
     override suspend fun logoutCurrentSession(): SecurityResult<Unit> = withContext(Dispatchers.IO) {
         val current = sessionPreferences.getSessionState()
         val now = System.currentTimeMillis()
+        // Always clear local session immediately even if cloud revocation/logout is unavailable.
+        sessionPreferences.clearSession(lockedByInactivity = false)
+        var cloudStatusNote = "local-only"
         if (current.isLoggedIn && current.sessionId != null) {
+            if (current.role == SessionRole.OWNER && !current.tenantDairyId.isNullOrBlank() && !current.ownerFirebaseUid.isNullOrBlank()) {
+                cloudStatusNote = revokeCloudSessionWithQueue(
+                    tenantDairyId = current.tenantDairyId,
+                    ownerUid = current.ownerFirebaseUid,
+                    sessionId = current.sessionId,
+                    reason = "User signed out",
+                    nowMillis = now
+                ) ?: "cloud-unconfigured"
+                runCatching { ownerCloudAuthGateway?.signOutOwner() }
+                    .onFailure { err ->
+                        android.util.Log.w("SecurityRepo", "Cloud sign-out failed: ${err.javaClass.simpleName}")
+                    }
+            }
             database.withTransaction {
                 securityDao.revokeSessionById(current.sessionId, now, "User signed out")
                 AuditRecorder.recordInTransaction(
@@ -294,24 +350,35 @@ class SecurityRepositoryImpl(
                     action = AuditActionType.SESSION_LOGOUT,
                     recordId = current.sessionId,
                     recordTitle = current.role.name,
-                    diffSummary = "Signed out current session",
+                    diffSummary = "Signed out current session ($cloudStatusNote)",
                     performedByOverride = current.role.name,
                     createdAtMillis = now
                 )
             }
-            if (current.role == SessionRole.OWNER && !current.tenantDairyId.isNullOrBlank() && !current.ownerFirebaseUid.isNullOrBlank()) {
-                runCatching {
-                    ownerCloudAuthGateway?.revokeDeviceSession(
-                        tenantDairyId = current.tenantDairyId,
-                        ownerUid = current.ownerFirebaseUid,
-                        sessionId = current.sessionId,
-                        reason = "User signed out"
-                    )
-                }
-                runCatching { ownerCloudAuthGateway?.signOutOwner() }
+            if (cloudStatusNote.startsWith("cloud-revocation-queued")) {
+                SecurityCoordinator.recordSecurityEventSafe(
+                    database = database,
+                    action = AuditActionType.SESSION_REVOCATION_QUEUED,
+                    recordId = current.sessionId,
+                    recordTitle = current.role.name,
+                    diffSummary = "Logout cloud revocation queued: $cloudStatusNote",
+                    performedBy = current.role.name,
+                    module = AuditModule.SESSION,
+                    nowMillis = now
+                )
+            } else if (cloudStatusNote.startsWith("cloud-revocation-failed")) {
+                SecurityCoordinator.recordSecurityEventSafe(
+                    database = database,
+                    action = AuditActionType.SESSION_REVOCATION_RETRY_FAILED,
+                    recordId = current.sessionId,
+                    recordTitle = current.role.name,
+                    diffSummary = "Logout cloud revocation failed: $cloudStatusNote",
+                    performedBy = current.role.name,
+                    module = AuditModule.SESSION,
+                    nowMillis = now
+                )
             }
         }
-        sessionPreferences.clearSession(lockedByInactivity = false)
         SecurityResult.Success(Unit)
     }
 
@@ -319,6 +386,20 @@ class SecurityRepositoryImpl(
         val current = sessionPreferences.getSessionState()
         if (!current.isLoggedIn || current.role == SessionRole.NONE) {
             return@withContext SecurityResult.Failure(SecurityError.UNAUTHORIZED)
+        }
+        if (current.role == SessionRole.OWNER) {
+            val check = SecurityCoordinator.validateCurrentOwnerSession(
+                database = database,
+                sessionPreferences = sessionPreferences,
+                featureName = "revoke_all_other_sessions",
+                recordAuditOnFailure = true
+            )
+            if (check is SecurityCoordinator.LocalSessionValidationResult.Invalid) {
+                if (check.requiresReauth) {
+                    sessionPreferences.clearSession(lockedByInactivity = false)
+                }
+                return@withContext SecurityResult.Failure(SecurityError.UNAUTHORIZED)
+            }
         }
         val actorId = current.adminId ?: current.ownerId ?: current.customerId
             ?: return@withContext SecurityResult.Failure(SecurityError.UNAUTHORIZED)
@@ -371,12 +452,34 @@ class SecurityRepositoryImpl(
 
         if (current.role == SessionRole.OWNER && !current.tenantDairyId.isNullOrBlank() && !current.ownerFirebaseUid.isNullOrBlank()) {
             revokedSessionIds.forEach { sid ->
-                runCatching {
-                    ownerCloudAuthGateway?.revokeDeviceSession(
-                        tenantDairyId = current.tenantDairyId,
-                        ownerUid = current.ownerFirebaseUid,
-                        sessionId = sid,
-                        reason = "All other sessions revoked"
+                val status = revokeCloudSessionWithQueue(
+                    tenantDairyId = current.tenantDairyId,
+                    ownerUid = current.ownerFirebaseUid,
+                    sessionId = sid,
+                    reason = "All other sessions revoked",
+                    nowMillis = now
+                )
+                if (status != null && status.startsWith("cloud-revocation-queued")) {
+                    SecurityCoordinator.recordSecurityEventSafe(
+                        database = database,
+                        action = AuditActionType.SESSION_REVOCATION_QUEUED,
+                        recordId = sid,
+                        recordTitle = current.role.name,
+                        diffSummary = "Cloud session revocation queued: $status",
+                        performedBy = current.role.name,
+                        module = AuditModule.SESSION,
+                        nowMillis = now
+                    )
+                } else if (status != null && status.startsWith("cloud-revocation-failed")) {
+                    SecurityCoordinator.recordSecurityEventSafe(
+                        database = database,
+                        action = AuditActionType.SESSION_REVOCATION_RETRY_FAILED,
+                        recordId = sid,
+                        recordTitle = current.role.name,
+                        diffSummary = "Cloud session revocation failed: $status",
+                        performedBy = current.role.name,
+                        module = AuditModule.SESSION,
+                        nowMillis = now
                     )
                 }
             }
@@ -385,11 +488,64 @@ class SecurityRepositoryImpl(
         SecurityResult.Success(revokedSessionIds.size)
     }
 
+    private suspend fun revokeCloudSessionWithQueue(
+        tenantDairyId: String,
+        ownerUid: String,
+        sessionId: String,
+        reason: String,
+        nowMillis: Long
+    ): String? {
+        val gateway = ownerCloudAuthGateway ?: return null
+        if (!gateway.isConfigured()) return null
+        return when (
+            val outcome = gateway.revokeDeviceSessionClassified(
+                tenantDairyId = tenantDairyId,
+                ownerUid = ownerUid,
+                sessionId = sessionId,
+                reason = reason
+            )
+        ) {
+            com.omkar.dairy.data.owner.CloudRevocationOutcome.Revoked -> "cloud-revoked"
+            com.omkar.dairy.data.owner.CloudRevocationOutcome.AlreadyRevoked -> "cloud-already-revoked"
+            is com.omkar.dairy.data.owner.CloudRevocationOutcome.Failed -> {
+                if (outcome.retryable) {
+                    pendingRevocationStore?.enqueue(
+                        tenantDairyId = tenantDairyId,
+                        ownerUid = ownerUid,
+                        sessionId = sessionId,
+                        reason = reason,
+                        diagnosticCode = outcome.diagnosticCode,
+                        nowMillis = nowMillis
+                    )
+                    android.util.Log.w("SecurityRepo", "Cloud session revocation queued for retry: code=${outcome.diagnosticCode}")
+                    "cloud-revocation-queued(${outcome.diagnosticCode})"
+                } else {
+                    android.util.Log.w("SecurityRepo", "Cloud session revocation non-retryable failure: category=${outcome.category} code=${outcome.diagnosticCode}")
+                    "cloud-revocation-failed(${outcome.diagnosticCode})"
+                }
+            }
+        }
+    }
+
     override suspend fun toggleDeviceTrust(deviceId: String, trusted: Boolean): SecurityResult<Unit> =
         withContext(Dispatchers.IO) {
             val current = sessionPreferences.getSessionState()
             if (!current.isLoggedIn || (current.role != SessionRole.ADMIN && current.role != SessionRole.OWNER)) {
                 return@withContext SecurityResult.Failure(SecurityError.UNAUTHORIZED)
+            }
+            if (current.role == SessionRole.OWNER) {
+                val check = SecurityCoordinator.validateCurrentOwnerSession(
+                    database = database,
+                    sessionPreferences = sessionPreferences,
+                    featureName = "toggle_device_trust",
+                    recordAuditOnFailure = true
+                )
+                if (check is SecurityCoordinator.LocalSessionValidationResult.Invalid) {
+                    if (check.requiresReauth) {
+                        sessionPreferences.clearSession(lockedByInactivity = false)
+                    }
+                    return@withContext SecurityResult.Failure(SecurityError.UNAUTHORIZED)
+                }
             }
             val device = securityDao.getDeviceById(deviceId)
                 ?: return@withContext SecurityResult.Failure(SecurityError.SESSION_NOT_FOUND)
@@ -411,9 +567,10 @@ class SecurityRepositoryImpl(
                 )
             }
             if (current.role == SessionRole.OWNER && !current.tenantDairyId.isNullOrBlank()) {
-                runCatching {
-                    ownerCloudAuthGateway?.updateDeviceTrust(current.tenantDairyId, deviceId, trusted)
-                }
+                ownerCloudAuthGateway?.updateDeviceTrust(current.tenantDairyId, deviceId, trusted)
+                    ?.onFailure { err ->
+                        android.util.Log.w("SecurityRepo", "Cloud device trust update failed: ${err.javaClass.simpleName}")
+                    }
             }
             SecurityResult.Success(Unit)
         }

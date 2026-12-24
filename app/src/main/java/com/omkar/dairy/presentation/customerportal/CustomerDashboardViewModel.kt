@@ -32,7 +32,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -75,26 +77,32 @@ fun computeCustomerDateMilkSummary(
     selectedDateIso: String,
     todayIso: String = DateTimeFormatterUtil.todayIsoDate()
 ): CustomerDateMilkSummary {
-    val activeForDate = collections.filter { item ->
-        !item.isDeleted &&
-            !item.isReversed &&
-            item.collectionDate == selectedDateIso
-    }
-
     val entryOrder = compareBy<MilkCollection> {
         if (it.session == CollectionSession.MORNING) 0 else 1
     }.thenByDescending { it.createdAt }
         .thenByDescending { it.collectionId }
 
-    val cowEntries = activeForDate.filter { it.milkType == MilkType.COW }.sortedWith(entryOrder)
-    val buffaloEntries = activeForDate.filter { it.milkType == MilkType.BUFFALO }.sortedWith(entryOrder)
+    val cowEntries = ArrayList<MilkCollection>()
+    val buffaloEntries = ArrayList<MilkCollection>()
+    var cowMorning = 0.0
+    var cowEvening = 0.0
+    var buffaloMorning = 0.0
+    var buffaloEvening = 0.0
 
-    val cowMorning = cowEntries.filter { it.session == CollectionSession.MORNING }.sumOf { it.liters }
-    val cowEvening = cowEntries.filter { it.session == CollectionSession.EVENING }.sumOf { it.liters }
+    for (item in collections) {
+        if (item.isDeleted || item.isReversed || item.collectionDate != selectedDateIso) continue
+        if (item.milkType == MilkType.COW) {
+            cowEntries.add(item)
+            if (item.session == CollectionSession.MORNING) cowMorning += item.liters else cowEvening += item.liters
+        } else if (item.milkType == MilkType.BUFFALO) {
+            buffaloEntries.add(item)
+            if (item.session == CollectionSession.MORNING) buffaloMorning += item.liters else buffaloEvening += item.liters
+        }
+    }
+    cowEntries.sortWith(entryOrder)
+    buffaloEntries.sortWith(entryOrder)
+
     val cowTotal = cowMorning + cowEvening
-
-    val buffaloMorning = buffaloEntries.filter { it.session == CollectionSession.MORNING }.sumOf { it.liters }
-    val buffaloEvening = buffaloEntries.filter { it.session == CollectionSession.EVENING }.sumOf { it.liters }
     val buffaloTotal = buffaloMorning + buffaloEvening
 
     return CustomerDateMilkSummary(
@@ -266,17 +274,24 @@ class CustomerDashboardViewModel(
         )
     }
 
+    private val dateSummaryFlow = combine(
+        primaryBundleFlow.map { it.collections }.distinctUntilChanged(),
+        _selectionState.map { it.selectedDateIso to it.todayIso }.distinctUntilChanged()
+    ) { collections, (selectedDateIso, todayIso) ->
+        computeCustomerDateMilkSummary(
+            collections = collections,
+            selectedDateIso = selectedDateIso,
+            todayIso = todayIso
+        )
+    }.distinctUntilChanged()
+
     val uiState: StateFlow<CustomerPortalUiState> = combine(
         primaryBundleFlow,
         secondaryBundleFlow,
         customerAuthRepository.observeMyCloudSlips(),
-        _selectionState
-    ) { primary, secondary, cloudSlips, sel ->
-        val dateSummary = computeCustomerDateMilkSummary(
-            collections = primary.collections,
-            selectedDateIso = sel.selectedDateIso,
-            todayIso = sel.todayIso
-        )
+        _selectionState,
+        dateSummaryFlow
+    ) { primary, secondary, cloudSlips, sel, dateSummary ->
         CustomerPortalUiState(
             profile = primary.profile,
             financialSummary = primary.summary,
@@ -404,12 +419,14 @@ class CustomerDashboardViewModel(
         loadStatementsAndSlip()
     }
 
-    fun loadStatementsAndSlip() {
+    fun loadStatementsAndSlip(refreshCloudSlips: Boolean = false) {
         val sel = _selectionState.value
         val (startIso, endIso) = resolveCycleDateRange(sel.selectedYear, sel.selectedMonth, sel.selectedCycle)
         viewModelScope.launch {
             _selectionState.update { it.copy(isStatementLoading = true) }
-            customerAuthRepository.refreshMyCloudSlips()
+            if (refreshCloudSlips) {
+                customerAuthRepository.refreshMyCloudSlips()
+            }
             val monthlyRes = customerAuthRepository.getMyMonthlyStatement(sel.selectedMonth, sel.selectedYear)
             val slipRes = customerAuthRepository.getMyTenDaySlip(startIso, endIso)
             _selectionState.update {

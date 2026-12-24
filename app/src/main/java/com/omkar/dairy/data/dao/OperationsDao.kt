@@ -15,6 +15,16 @@ interface AnimalFeedSaleDao {
     @Query("SELECT * FROM animal_feed_sales WHERE isDeleted = 0 ORDER BY saleDate DESC, createdAt DESC, feedSaleId DESC")
     fun observeAllActive(): Flow<List<AnimalFeedSaleEntity>>
 
+    @Query(
+        """
+        SELECT afs.* FROM animal_feed_sales afs
+        INNER JOIN customers c ON c.customerId = afs.customerId
+        WHERE afs.isDeleted = 0 AND c.dairyId = :dairyId
+        ORDER BY afs.saleDate DESC, afs.createdAt DESC, afs.feedSaleId DESC
+        """
+    )
+    fun observeActiveForDairy(dairyId: Long): Flow<List<AnimalFeedSaleEntity>>
+
     @Query("SELECT * FROM animal_feed_sales WHERE feedSaleId = :feedSaleId LIMIT 1")
     suspend fun getById(feedSaleId: Long): AnimalFeedSaleEntity?
 

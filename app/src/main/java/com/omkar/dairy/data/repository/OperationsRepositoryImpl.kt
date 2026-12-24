@@ -32,9 +32,13 @@ import com.omkar.dairy.domain.model.PaymentMode
 import com.omkar.dairy.domain.model.SessionRole
 import com.omkar.dairy.domain.model.SyncRecordStatus
 import com.omkar.dairy.domain.repository.OperationsRepository
+import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.domain.usecase.LedgerValidation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
@@ -137,8 +141,60 @@ class OperationsRepositoryImpl(
         return Triple(oid, did, owner?.ownerName ?: "Dairy Owner")
     }
 
+    private suspend fun requireAuthorizedWriteScope(featureName: String): Triple<Long?, Long?, String> {
+        val sp = sessionPreferences ?: return resolveOwnerDairyTriple().let { Triple(it.first, it.second, it.third) }
+        val session = sp.getSessionState()
+        if (!session.isLoggedIn) {
+            throw SecurityException("Authentication required for $featureName")
+        }
+        return when (session.role) {
+            SessionRole.OWNER -> {
+                val valid = SecurityCoordinator.validateCurrentOwnerSession(
+                    database = database,
+                    sessionPreferences = sp,
+                    featureName = featureName,
+                    recordAuditOnFailure = true
+                )
+                if (valid !is SecurityCoordinator.LocalSessionValidationResult.Valid) {
+                    throw SecurityException("Active Owner session required for $featureName")
+                }
+                Triple(valid.owner.ownerId, valid.resolvedDairyId, valid.owner.ownerName.ifBlank { "Dairy Owner" })
+            }
+            SessionRole.ADMIN -> Triple(null, null, "Admin")
+            SessionRole.CUSTOMER, SessionRole.NONE ->
+                throw SecurityException("Unauthorized role for $featureName")
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun observeScopedDairyId(): Flow<Pair<SessionRole, Long?>> {
+        val sp = sessionPreferences ?: return flowOf(SessionRole.ADMIN to null)
+        return sp.sessionStateFlow.flatMapLatest { session ->
+            when {
+                !session.isLoggedIn -> flowOf(SessionRole.NONE to null)
+                session.role == SessionRole.ADMIN -> flowOf(SessionRole.ADMIN to null)
+                session.role == SessionRole.OWNER && session.ownerId != null -> {
+                    val did = session.dairyId
+                        ?: dairyProfileDao.getDairyProfileByOwnerId(session.ownerId)?.dairyId
+                        ?: session.ownerId
+                    flowOf(SessionRole.OWNER to did)
+                }
+                else -> flowOf(SessionRole.NONE to null)
+            }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeAnimalFeedSales(): Flow<List<AnimalFeedSale>> =
-        feedDao.observeAllActive().map { list -> list.map { it.toDomain() } }
+        observeScopedDairyId().flatMapLatest { (role, dairyId) ->
+            when {
+                role == SessionRole.ADMIN && dairyId == null ->
+                    feedDao.observeAllActive().map { list -> list.map { it.toDomain() } }
+                role == SessionRole.OWNER && dairyId != null ->
+                    feedDao.observeActiveForDairy(dairyId).map { list -> list.map { it.toDomain() } }
+                else -> flowOf(emptyList())
+            }
+        }
 
     override suspend fun createAnimalFeedSale(
         customerId: Long,
@@ -161,9 +217,16 @@ class OperationsRepositoryImpl(
                 .setScale(2, RoundingMode.HALF_UP)
             val totalStr = totalScaled.toPlainString()
 
+            val (callerOwnerId, callerDairyId, actorName) = requireAuthorizedWriteScope("feed_sale_create")
             val customer = customerDao.getCustomerById(customerId)
                 ?: error("Producer not found")
-            val actor = ownerDao.getOwner()?.ownerName ?: "Dairy Owner"
+            if (callerOwnerId != null && customer.ownerId != callerOwnerId) {
+                throw SecurityException("Customer does not belong to current Owner")
+            }
+            if (callerDairyId != null && customer.dairyId != callerDairyId) {
+                throw SecurityException("Customer does not belong to current Dairy")
+            }
+            val actor = actorName
             val now = System.currentTimeMillis()
             val cleanRemarks = remarks?.trim()?.takeIf { it.isNotEmpty() }
 
@@ -315,13 +378,22 @@ class OperationsRepositoryImpl(
     override suspend fun deductCreditFeedSaleFromBill(feedSaleId: Long): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val (callerOwnerId, callerDairyId, actorName) = requireAuthorizedWriteScope("feed_sale_deduct")
                 val sale = feedDao.getById(feedSaleId) ?: error("Feed sale not found")
+                val customer = customerDao.getCustomerById(sale.customerId)
+                    ?: error("Producer not found")
+                if (callerOwnerId != null && customer.ownerId != callerOwnerId) {
+                    throw SecurityException("Feed sale does not belong to current Owner")
+                }
+                if (callerDairyId != null && customer.dairyId != callerDairyId) {
+                    throw SecurityException("Feed sale does not belong to current Dairy")
+                }
                 if (sale.settlementMode == FeedSettlementMode.DEDUCT_FROM_BILL.name &&
                     sale.linkedAdjustmentTxId != null
                 ) {
                     return@runCatching
                 }
-                val actor = ownerDao.getOwner()?.ownerName ?: "Dairy Owner"
+                val actor = actorName
                 val now = System.currentTimeMillis()
                 database.withTransaction {
                     val adjEntity = CustomerLedgerTransactionEntity(
@@ -380,7 +452,15 @@ class OperationsRepositoryImpl(
     override suspend fun deleteAnimalFeedSale(feedSaleId: Long): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val (callerOwnerId, callerDairyId, _) = requireAuthorizedWriteScope("feed_sale_delete")
                 val sale = feedDao.getById(feedSaleId) ?: return@runCatching
+                val customer = customerDao.getCustomerById(sale.customerId)
+                if (customer != null && callerOwnerId != null && customer.ownerId != callerOwnerId) {
+                    throw SecurityException("Feed sale does not belong to current Owner")
+                }
+                if (customer != null && callerDairyId != null && customer.dairyId != callerDairyId) {
+                    throw SecurityException("Feed sale does not belong to current Dairy")
+                }
                 val now = System.currentTimeMillis()
                 database.withTransaction {
                     feedDao.softDelete(feedSaleId, now)
@@ -409,8 +489,17 @@ class OperationsRepositoryImpl(
             }
         }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeMilkSales(): Flow<List<MilkSale>> =
-        milkSaleDao.observeAllActive().map { list -> list.map { it.toDomain() } }
+        observeScopedDairyId().flatMapLatest { (role, dairyId) ->
+            when {
+                role == SessionRole.ADMIN && dairyId == null ->
+                    milkSaleDao.observeAllActive().map { list -> list.map { it.toDomain() } }
+                role == SessionRole.OWNER && dairyId != null ->
+                    milkSaleDao.observeActiveForDairy(dairyId).map { list -> list.map { it.toDomain() } }
+                else -> flowOf(emptyList())
+            }
+        }
 
     override suspend fun createMilkSale(
         saleDate: String,
@@ -437,7 +526,9 @@ class OperationsRepositoryImpl(
                 .toPlainString()
 
             val now = System.currentTimeMillis()
-            val (ownerId, dairyId, actorName) = resolveOwnerDairyTriple()
+            val (scopeOwnerId, scopeDairyId, actorName) = requireAuthorizedWriteScope("milk_sale_create")
+            val ownerId = scopeOwnerId ?: resolveOwnerDairyTriple().first
+            val dairyId = scopeDairyId ?: resolveOwnerDairyTriple().second
             database.withTransaction {
                 val id = milkSaleDao.insert(
                     MilkSaleEntity(
@@ -484,6 +575,14 @@ class OperationsRepositoryImpl(
     override suspend fun markMilkSalePaid(saleId: Long, paymentMode: PaymentMode): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val (callerOwnerId, callerDairyId, _) = requireAuthorizedWriteScope("milk_sale_mark_paid")
+                val existing = milkSaleDao.getById(saleId) ?: return@runCatching
+                if (callerOwnerId != null && existing.ownerId != callerOwnerId) {
+                    throw SecurityException("Milk sale does not belong to current Owner")
+                }
+                if (callerDairyId != null && existing.dairyId != callerDairyId) {
+                    throw SecurityException("Milk sale does not belong to current Dairy")
+                }
                 milkSaleDao.markPaid(saleId, paymentMode.name, System.currentTimeMillis())
             }
         }
@@ -491,12 +590,29 @@ class OperationsRepositoryImpl(
     override suspend fun deleteMilkSale(saleId: Long): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val (callerOwnerId, callerDairyId, _) = requireAuthorizedWriteScope("milk_sale_delete")
+                val existing = milkSaleDao.getById(saleId) ?: return@runCatching
+                if (callerOwnerId != null && existing.ownerId != callerOwnerId) {
+                    throw SecurityException("Milk sale does not belong to current Owner")
+                }
+                if (callerDairyId != null && existing.dairyId != callerDairyId) {
+                    throw SecurityException("Milk sale does not belong to current Dairy")
+                }
                 milkSaleDao.softDelete(saleId, System.currentTimeMillis())
             }
         }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeDairyExpenses(): Flow<List<DairyExpense>> =
-        expenseDao.observeAllActive().map { list -> list.map { it.toDomain() } }
+        observeScopedDairyId().flatMapLatest { (role, dairyId) ->
+            when {
+                role == SessionRole.ADMIN && dairyId == null ->
+                    expenseDao.observeAllActive().map { list -> list.map { it.toDomain() } }
+                role == SessionRole.OWNER && dairyId != null ->
+                    expenseDao.observeActiveForDairy(dairyId).map { list -> list.map { it.toDomain() } }
+                else -> flowOf(emptyList())
+            }
+        }
 
     override suspend fun createDairyExpense(
         expenseDate: String,
@@ -513,7 +629,9 @@ class OperationsRepositoryImpl(
             val amountScaled = amount.setScale(2, RoundingMode.HALF_UP)
             require(amountScaled > BigDecimal.ZERO) { "Amount must be positive" }
             val now = System.currentTimeMillis()
-            val (ownerId, dairyId, actorName) = resolveOwnerDairyTriple()
+            val (scopeOwnerId, scopeDairyId, actorName) = requireAuthorizedWriteScope("dairy_expense_create")
+            val ownerId = scopeOwnerId ?: resolveOwnerDairyTriple().first
+            val dairyId = scopeDairyId ?: resolveOwnerDairyTriple().second
             val financeDao = database.dairyFinanceDao()
             database.withTransaction {
                 val seqKey = "EXP_${dairyId}_${expenseDate.take(4)}"
@@ -568,9 +686,15 @@ class OperationsRepositoryImpl(
         withContext(Dispatchers.IO) {
             runCatching {
                 val now = System.currentTimeMillis()
-                val (_, _, actorName) = resolveOwnerDairyTriple()
+                val (callerOwnerId, callerDairyId, actorName) = requireAuthorizedWriteScope("dairy_expense_delete")
                 database.withTransaction {
                     val existing = expenseDao.getById(expenseId) ?: return@withTransaction
+                    if (callerOwnerId != null && existing.ownerId != callerOwnerId) {
+                        throw SecurityException("Expense does not belong to current Owner")
+                    }
+                    if (callerDairyId != null && existing.dairyId != callerDairyId) {
+                        throw SecurityException("Expense does not belong to current Dairy")
+                    }
                     expenseDao.update(
                         existing.copy(
                             isDeleted = 1,

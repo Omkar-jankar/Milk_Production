@@ -24,13 +24,17 @@ import com.omkar.dairy.domain.repository.CustomerRepository
 import com.omkar.dairy.domain.usecase.ValidationUseCases
 import com.omkar.dairy.utils.DateTimeFormatterUtil
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -110,7 +114,7 @@ data class CustomerDetailsUiState(
     val isLoading: Boolean = true
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class CustomerViewModel(
     private val customerRepository: CustomerRepository,
     private val customerAuthRepository: CustomerAuthRepository? = null
@@ -119,22 +123,46 @@ class CustomerViewModel(
     private val _queryState = MutableStateFlow(CustomerFilterQuery())
     val queryState: StateFlow<CustomerFilterQuery> = _queryState.asStateFlow()
 
-    val listUiState: StateFlow<CustomerListUiState> = _queryState
-        .flatMapLatest { query ->
+    private val debouncedSearchQueryFlow: Flow<String> = _queryState
+        .map { it.searchQuery }
+        .distinctUntilChanged()
+        .debounce { q -> if (q.isEmpty()) 0L else 200L }
+
+    private val effectiveQueryFlow: Flow<CustomerFilterQuery> = combine(
+        debouncedSearchQueryFlow,
+        _queryState.map { Triple(it.filterOption, it.sortOption, it.limit) }.distinctUntilChanged()
+    ) { searchQuery, (filterOption, sortOption, limit) ->
+        CustomerFilterQuery(
+            searchQuery = searchQuery,
+            filterOption = filterOption,
+            sortOption = sortOption,
+            limit = limit
+        )
+    }.distinctUntilChanged()
+
+    private val totalCustomerCountFlow: Flow<Int> = customerRepository
+        .observeTotalCustomerCount()
+        .distinctUntilChanged()
+
+    val listUiState: StateFlow<CustomerListUiState> = combine(
+        effectiveQueryFlow.flatMapLatest { query ->
             combine(
                 customerRepository.observeCustomers(query),
-                customerRepository.observeFilteredCount(query),
-                customerRepository.observeTotalCustomerCount()
-            ) { customers, filteredCount, totalCount ->
-                CustomerListUiState(
-                    customers = customers,
-                    filteredCount = filteredCount,
-                    totalCount = totalCount,
-                    query = query,
-                    isLoading = false
-                )
+                customerRepository.observeFilteredCount(query)
+            ) { customers, filteredCount ->
+                Triple(query, customers, filteredCount)
             }
-        }
+        },
+        totalCustomerCountFlow
+    ) { (query, customers, filteredCount), totalCount ->
+        CustomerListUiState(
+            customers = customers,
+            filteredCount = filteredCount,
+            totalCount = totalCount,
+            query = query,
+            isLoading = false
+        )
+    }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),

@@ -643,7 +643,7 @@ class Phase16UnifiedAndSlipsRobolectricTest {
         ) as ReceiptResult.Success).data
 
         val exported = BackupSnapshotSerializer.exportSnapshot(database, System.currentTimeMillis())
-        assertEquals(16, exported.schemaVersion)
+        assertEquals(com.omkar.dairy.data.backup.BackupEncryptionService.CURRENT_DB_SCHEMA_VERSION, exported.schemaVersion)
         val parsed = (BackupSnapshotSerializer.parseAndValidateSnapshot(exported.jsonString) as BackupResult.Success).data
         assertTrue(BackupSnapshotSerializer.restoreSnapshotAtomically(database, parsed) is BackupResult.Success)
 

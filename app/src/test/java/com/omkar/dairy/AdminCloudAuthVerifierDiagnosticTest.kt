@@ -47,7 +47,7 @@ import org.robolectric.shadows.ShadowLog
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [36])
 class AdminCloudAuthVerifierDiagnosticTest {
 
     private lateinit var context: Context

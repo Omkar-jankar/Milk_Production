@@ -10,6 +10,7 @@ import com.omkar.dairy.data.entity.CustomerSequenceEntity
 import com.omkar.dairy.data.entity.RecycleBinEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.ActivityLogItem
@@ -83,24 +84,28 @@ class CustomerRepositoryImpl(
             )
         } else {
             sessionPreferences.sessionStateFlow.flatMapLatest { session ->
-                val activeOwnerId = if (session.isLoggedIn && session.role == SessionRole.OWNER) session.ownerId else null
-                if (activeOwnerId != null) {
-                    customerDao.observeFilteredCustomersByOwner(
-                        ownerId = activeOwnerId,
-                        query = cleanQuery,
-                        statusFilter = statusFilter,
-                        milkTypeFilter = milkFilter,
-                        sortBy = query.sortOption.name,
-                        limit = limit
-                    )
-                } else {
-                    customerDao.observeFilteredCustomers(
-                        query = cleanQuery,
-                        statusFilter = statusFilter,
-                        milkTypeFilter = milkFilter,
-                        sortBy = query.sortOption.name,
-                        limit = limit
-                    )
+                when {
+                    !session.isLoggedIn -> kotlinx.coroutines.flow.flowOf(emptyList())
+                    session.role == SessionRole.OWNER && session.ownerId != null -> {
+                        customerDao.observeFilteredCustomersByOwner(
+                            ownerId = session.ownerId,
+                            query = cleanQuery,
+                            statusFilter = statusFilter,
+                            milkTypeFilter = milkFilter,
+                            sortBy = query.sortOption.name,
+                            limit = limit
+                        )
+                    }
+                    session.role == SessionRole.ADMIN -> {
+                        customerDao.observeFilteredCustomers(
+                            query = cleanQuery,
+                            statusFilter = statusFilter,
+                            milkTypeFilter = milkFilter,
+                            sortBy = query.sortOption.name,
+                            limit = limit
+                        )
+                    }
+                    else -> kotlinx.coroutines.flow.flowOf(emptyList())
                 }
             }
         }
@@ -118,20 +123,24 @@ class CustomerRepositoryImpl(
             )
         } else {
             sessionPreferences.sessionStateFlow.flatMapLatest { session ->
-                val activeOwnerId = if (session.isLoggedIn && session.role == SessionRole.OWNER) session.ownerId else null
-                if (activeOwnerId != null) {
-                    customerDao.observeFilteredCustomerCountByOwner(
-                        ownerId = activeOwnerId,
-                        query = cleanQuery,
-                        statusFilter = statusFilter,
-                        milkTypeFilter = milkFilter
-                    )
-                } else {
-                    customerDao.observeFilteredCustomerCount(
-                        query = cleanQuery,
-                        statusFilter = statusFilter,
-                        milkTypeFilter = milkFilter
-                    )
+                when {
+                    !session.isLoggedIn -> kotlinx.coroutines.flow.flowOf(0)
+                    session.role == SessionRole.OWNER && session.ownerId != null -> {
+                        customerDao.observeFilteredCustomerCountByOwner(
+                            ownerId = session.ownerId,
+                            query = cleanQuery,
+                            statusFilter = statusFilter,
+                            milkTypeFilter = milkFilter
+                        )
+                    }
+                    session.role == SessionRole.ADMIN -> {
+                        customerDao.observeFilteredCustomerCount(
+                            query = cleanQuery,
+                            statusFilter = statusFilter,
+                            milkTypeFilter = milkFilter
+                        )
+                    }
+                    else -> kotlinx.coroutines.flow.flowOf(0)
                 }
             }
         }
@@ -142,18 +151,37 @@ class CustomerRepositoryImpl(
             customerDao.observeTotalCustomerCount()
         } else {
             sessionPreferences.sessionStateFlow.flatMapLatest { session ->
-                val activeOwnerId = if (session.isLoggedIn && session.role == SessionRole.OWNER) session.ownerId else null
-                if (activeOwnerId != null) {
-                    customerDao.observeTotalCustomerCountByOwner(activeOwnerId)
-                } else {
-                    customerDao.observeTotalCustomerCount()
+                when {
+                    !session.isLoggedIn -> kotlinx.coroutines.flow.flowOf(0)
+                    session.role == SessionRole.OWNER && session.ownerId != null -> {
+                        customerDao.observeTotalCustomerCountByOwner(session.ownerId)
+                    }
+                    session.role == SessionRole.ADMIN -> {
+                        customerDao.observeTotalCustomerCount()
+                    }
+                    else -> kotlinx.coroutines.flow.flowOf(0)
                 }
             }
         }
     }
 
     override fun observeCustomerById(customerId: Long): Flow<Customer?> {
-        return customerDao.observeCustomerById(customerId).map { it?.toDomain() }
+        val sp = sessionPreferences ?: return customerDao.observeCustomerById(customerId).map { it?.toDomain() }
+        return sp.sessionStateFlow.flatMapLatest { session ->
+            if (!session.isLoggedIn) {
+                kotlinx.coroutines.flow.flowOf(null)
+            } else {
+                customerDao.observeCustomerById(customerId).map { entity ->
+                    if (entity == null) null
+                    else when (session.role) {
+                        SessionRole.OWNER -> entity.takeIf { it.ownerId == session.ownerId }?.toDomain()
+                        SessionRole.CUSTOMER -> entity.takeIf { it.customerId == session.customerId }?.toDomain()
+                        SessionRole.ADMIN -> entity.toDomain()
+                        SessionRole.NONE -> null
+                    }
+                }
+            }
+        }
     }
 
     override fun observeCustomerActivities(
@@ -177,11 +205,15 @@ class CustomerRepositoryImpl(
             customerDao.observeActiveCustomersForCollection()
         } else {
             sessionPreferences.sessionStateFlow.flatMapLatest { session ->
-                val activeOwnerId = if (session.isLoggedIn && session.role == SessionRole.OWNER) session.ownerId else null
-                if (activeOwnerId != null) {
-                    customerDao.observeActiveCustomersForCollectionByOwner(activeOwnerId)
-                } else {
-                    customerDao.observeActiveCustomersForCollection()
+                when {
+                    !session.isLoggedIn -> kotlinx.coroutines.flow.flowOf(emptyList())
+                    session.role == SessionRole.OWNER && session.ownerId != null -> {
+                        customerDao.observeActiveCustomersForCollectionByOwner(session.ownerId)
+                    }
+                    session.role == SessionRole.ADMIN -> {
+                        customerDao.observeActiveCustomersForCollection()
+                    }
+                    else -> kotlinx.coroutines.flow.flowOf(emptyList())
                 }
             }
         }
@@ -189,7 +221,16 @@ class CustomerRepositoryImpl(
     }
 
     override suspend fun getCustomerById(customerId: Long): Customer? = withContext(Dispatchers.IO) {
-        customerDao.getCustomerById(customerId)?.toDomain()
+        val entity = customerDao.getCustomerById(customerId) ?: return@withContext null
+        val sp = sessionPreferences ?: return@withContext entity.toDomain()
+        val session = sp.getSessionState()
+        if (!session.isLoggedIn) return@withContext null
+        when (session.role) {
+            SessionRole.OWNER -> entity.takeIf { it.ownerId == session.ownerId }?.toDomain()
+            SessionRole.CUSTOMER -> entity.takeIf { it.customerId == session.customerId }?.toDomain()
+            SessionRole.ADMIN -> entity.toDomain()
+            SessionRole.NONE -> null
+        }
     }
 
     override suspend fun previewNextCustomerCode(): String = withContext(Dispatchers.IO) {
@@ -231,7 +272,17 @@ class CustomerRepositoryImpl(
         try {
             val result = database.withTransaction {
                 val session = sessionPreferences?.getSessionState()
-                if (session != null && session.isLoggedIn &&
+                if (sessionPreferences != null) {
+                    val check = SecurityCoordinator.validateCurrentOwnerSession(
+                        database = database,
+                        sessionPreferences = sessionPreferences,
+                        featureName = "customer_create",
+                        recordAuditOnFailure = true
+                    )
+                    if (check !is SecurityCoordinator.LocalSessionValidationResult.Valid) {
+                        return@withTransaction CustomerResult.Failure(CustomerError.UNAUTHORIZED_ACCESS)
+                    }
+                } else if (session != null && session.isLoggedIn &&
                     (session.role == SessionRole.CUSTOMER || session.role == SessionRole.ADMIN)
                 ) {
                     return@withTransaction CustomerResult.Failure(CustomerError.UNAUTHORIZED_ACCESS)
@@ -357,7 +408,17 @@ class CustomerRepositoryImpl(
         try {
             val result = database.withTransaction {
                 val session = sessionPreferences?.getSessionState()
-                if (session != null && session.isLoggedIn &&
+                if (sessionPreferences != null) {
+                    val check = SecurityCoordinator.validateCurrentOwnerSession(
+                        database = database,
+                        sessionPreferences = sessionPreferences,
+                        featureName = "customer_update",
+                        recordAuditOnFailure = true
+                    )
+                    if (check !is SecurityCoordinator.LocalSessionValidationResult.Valid) {
+                        return@withTransaction CustomerResult.Failure(CustomerError.UNAUTHORIZED_ACCESS)
+                    }
+                } else if (session != null && session.isLoggedIn &&
                     (session.role == SessionRole.CUSTOMER || session.role == SessionRole.ADMIN)
                 ) {
                     return@withTransaction CustomerResult.Failure(CustomerError.UNAUTHORIZED_ACCESS)
@@ -497,7 +558,17 @@ class CustomerRepositoryImpl(
         try {
             val result = database.withTransaction {
                 val session = sessionPreferences?.getSessionState()
-                if (session != null && session.isLoggedIn &&
+                if (sessionPreferences != null) {
+                    val check = SecurityCoordinator.validateCurrentOwnerSession(
+                        database = database,
+                        sessionPreferences = sessionPreferences,
+                        featureName = "customer_status",
+                        recordAuditOnFailure = true
+                    )
+                    if (check !is SecurityCoordinator.LocalSessionValidationResult.Valid) {
+                        return@withTransaction CustomerResult.Failure(CustomerError.UNAUTHORIZED_ACCESS)
+                    }
+                } else if (session != null && session.isLoggedIn &&
                     (session.role == SessionRole.CUSTOMER || session.role == SessionRole.ADMIN)
                 ) {
                     return@withTransaction CustomerResult.Failure(CustomerError.UNAUTHORIZED_ACCESS)
@@ -601,7 +672,17 @@ class CustomerRepositoryImpl(
         try {
             val result = database.withTransaction {
                 val session = sessionPreferences?.getSessionState()
-                if (session != null && session.isLoggedIn &&
+                if (sessionPreferences != null) {
+                    val check = SecurityCoordinator.validateCurrentOwnerSession(
+                        database = database,
+                        sessionPreferences = sessionPreferences,
+                        featureName = "customer_delete",
+                        recordAuditOnFailure = true
+                    )
+                    if (check !is SecurityCoordinator.LocalSessionValidationResult.Valid) {
+                        return@withTransaction CustomerResult.Failure(CustomerError.UNAUTHORIZED_ACCESS)
+                    }
+                } else if (session != null && session.isLoggedIn &&
                     (session.role == SessionRole.CUSTOMER || session.role == SessionRole.ADMIN)
                 ) {
                     return@withTransaction CustomerResult.Failure(CustomerError.UNAUTHORIZED_ACCESS)

@@ -22,6 +22,7 @@ import com.omkar.dairy.data.entity.OwnerEntity
 import com.omkar.dairy.data.entity.ReportAuditEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.SessionPreferences
+import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.data.receipt.FinancePdfAndExportGenerator
 import com.omkar.dairy.data.receipt.ReportCsvGenerator
 import com.omkar.dairy.data.receipt.ReportPdfGenerator
@@ -129,12 +130,21 @@ class ReportRepositoryImpl(
                 SessionRole.CUSTOMER, SessionRole.NONE -> ReportTenantScope.Denied
                 SessionRole.ADMIN -> ReportTenantScope.AdminScoped(dairyIdFilter)
                 SessionRole.OWNER -> {
-                    val oid = session.ownerId ?: return@combine ReportTenantScope.Denied
-                    val did = session.dairyId ?: profiles.firstOrNull { it.ownerId == oid }?.dairyId ?: oid
-                    if (dairyIdFilter != null && dairyIdFilter != did) {
+                    val check = SecurityCoordinator.validateOwnerSessionState(
+                        database = database,
+                        session = session,
+                        featureName = "report_read"
+                    )
+                    if (check !is SecurityCoordinator.LocalSessionValidationResult.Valid) {
                         ReportTenantScope.Denied
                     } else {
-                        ReportTenantScope.OwnerScoped(oid, did)
+                        val oid = check.owner.ownerId
+                        val did = session.dairyId ?: profiles.firstOrNull { it.ownerId == oid }?.dairyId ?: check.resolvedDairyId
+                        if (dairyIdFilter != null && dairyIdFilter != did) {
+                            ReportTenantScope.Denied
+                        } else {
+                            ReportTenantScope.OwnerScoped(oid, did)
+                        }
                     }
                 }
             }

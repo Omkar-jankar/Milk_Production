@@ -702,7 +702,7 @@ private fun ConflictResolutionDialog(
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Text(
-                        text = (item.conflictLocalJson ?: item.payloadJson).take(400),
+                        text = formatConflictSnapshotForDisplay(item.conflictLocalJson ?: item.payloadJson),
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         modifier = Modifier.padding(8.dp)
                     )
@@ -722,7 +722,7 @@ private fun ConflictResolutionDialog(
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Text(
-                        text = (item.conflictRemoteJson ?: "{}").take(400),
+                        text = formatConflictSnapshotForDisplay(item.conflictRemoteJson),
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         modifier = Modifier.padding(8.dp)
                     )
@@ -779,4 +779,32 @@ private fun ConflictResolutionDialog(
             }
         }
     )
+}
+
+private val CONFLICT_HIDDEN_INTERNAL_KEYS = setOf(
+    "syncUuid", "customerSyncUuid", "advanceSyncUuid", "sourceSyncUuid", "rateChartSyncUuid",
+    "ownerId", "ownerUid", "dairyId", "normalizedMobileNumber", "authEmail", "salt",
+    "password", "passwordHash", "passwordSalt", "pinHash", "recoveryKey", "recoveryKeyHash",
+    "token", "secret", "secretKey", "credentialHash"
+)
+
+private fun formatConflictSnapshotForDisplay(rawJson: String?): String {
+    if (rawJson.isNullOrBlank()) return "-"
+    return runCatching {
+        val sanitized = com.omkar.dairy.data.audit.AuditRecorder
+            .sanitizeJsonObject(org.json.JSONObject(rawJson))
+        val lines = mutableListOf<String>()
+        val keys = sanitized.keys()
+        while (keys.hasNext() && lines.size < 12) {
+            val key = keys.next()
+            if (key in CONFLICT_HIDDEN_INTERNAL_KEYS) continue
+            if (com.omkar.dairy.data.audit.AuditRecorder.isSensitiveKey(key)) continue
+            if (sanitized.isNull(key)) continue
+            val rawValue = sanitized.opt(key)?.toString()?.trim().orEmpty()
+            if (rawValue.isEmpty() || rawValue == "null" || rawValue == "[REDACTED]") continue
+            val clippedValue = if (rawValue.length > 60) rawValue.take(57) + "..." else rawValue
+            lines.add("$key: $clippedValue")
+        }
+        if (lines.isEmpty()) "-" else lines.joinToString("\n")
+    }.getOrElse { "-" }
 }
