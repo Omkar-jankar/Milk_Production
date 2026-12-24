@@ -946,6 +946,14 @@ class OwnerRepositoryImpl(
             DomainResult.Success(UnifiedLoginOutcome.AdminDashboard)
         } catch (e: Exception) {
             android.util.Log.w("UnifiedLogin", "STAGE=ROOM_SYNC exception=${e.javaClass.simpleName}")
+            if (com.example.BuildConfig.DEBUG) {
+                com.omkar.dairy.debug.DebugAuthDiagnostics.recordStage(
+                    stage = "ROOM_SYNC",
+                    errorCode = "DATABASE_ERROR",
+                    exceptionClass = e.javaClass.simpleName,
+                    status = "ROOM_OR_KEYSTORE_ERROR"
+                )
+            }
             DomainResult.Failure(AuthError.DATABASE_ERROR)
         }
     }

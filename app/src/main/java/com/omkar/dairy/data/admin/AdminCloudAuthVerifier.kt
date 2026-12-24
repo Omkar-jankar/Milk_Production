@@ -7,7 +7,9 @@ import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.example.BuildConfig
 import com.example.R
+import com.omkar.dairy.debug.DebugAuthDiagnostics
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
@@ -134,6 +136,21 @@ class FirebaseAdminCloudAuthVerifier(
 
         private fun logStage(stage: String, detail: String) {
             Log.w(TAG, "STAGE=$stage $detail")
+            if (BuildConfig.DEBUG) {
+                val kv = detail.split(" ")
+                    .mapNotNull { token ->
+                        val idx = token.indexOf('=')
+                        if (idx <= 0 || idx >= token.lastIndex) null
+                        else token.substring(0, idx) to token.substring(idx + 1)
+                    }
+                    .toMap()
+                DebugAuthDiagnostics.recordStage(
+                    stage = stage,
+                    errorCode = kv["code"] ?: kv["reason"],
+                    exceptionClass = kv["exception"],
+                    status = kv["result"] ?: kv["outcome"]
+                )
+            }
         }
 
         /**
@@ -214,7 +231,7 @@ class FirebaseAdminCloudAuthVerifier(
         internal fun mapFirestoreVerificationException(
             e: FirebaseFirestoreException
         ): AdminCloudVerificationResult {
-            logStage("FIRESTORE_ADMIN_DOC", "result=EXCEPTION code=${e.code.name}")
+            logStage("FIRESTORE_ADMIN_DOC", "result=EXCEPTION code=${e.code.name} exception=${e.javaClass.simpleName}")
             return if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
                 AdminCloudVerificationResult.InsufficientPrivileges
             } else {
@@ -227,7 +244,7 @@ class FirebaseAdminCloudAuthVerifier(
                 is FirebaseAuthInvalidUserException -> {
                     logStage(
                         "FIREBASE_SIGN_IN",
-                        "result=INVALID_USER code=${e.errorCode}"
+                        "result=INVALID_USER code=${e.errorCode} exception=${e.javaClass.simpleName}"
                     )
                     if (e.errorCode == ERROR_USER_DISABLED) {
                         AdminCredentialLoginResult.AccountDisabled
@@ -238,22 +255,22 @@ class FirebaseAdminCloudAuthVerifier(
                 is FirebaseAuthInvalidCredentialsException -> {
                     logStage(
                         "FIREBASE_SIGN_IN",
-                        "result=INVALID_CREDENTIALS code=${e.errorCode}"
+                        "result=INVALID_CREDENTIALS code=${e.errorCode} exception=${e.javaClass.simpleName}"
                     )
                     AdminCredentialLoginResult.InvalidCredentials
                 }
                 is FirebaseTooManyRequestsException -> {
-                    logStage("FIREBASE_SIGN_IN", "result=RATE_LIMITED")
+                    logStage("FIREBASE_SIGN_IN", "result=RATE_LIMITED exception=${e.javaClass.simpleName}")
                     AdminCredentialLoginResult.RateLimited
                 }
                 is FirebaseNetworkException -> {
-                    logStage("FIREBASE_SIGN_IN", "result=NETWORK_ERROR")
+                    logStage("FIREBASE_SIGN_IN", "result=NETWORK_ERROR code=NETWORK_ERROR exception=${e.javaClass.simpleName}")
                     AdminCredentialLoginResult.ServerError("NETWORK_ERROR")
                 }
                 is com.google.firebase.auth.FirebaseAuthException -> {
                     logStage(
                         "FIREBASE_SIGN_IN",
-                        "result=AUTH_EXCEPTION code=${e.errorCode}"
+                        "result=AUTH_EXCEPTION code=${e.errorCode} exception=${e.javaClass.simpleName}"
                     )
                     AdminCredentialLoginResult.ServerError(e.errorCode.ifBlank { "AUTH_ERROR" })
                 }

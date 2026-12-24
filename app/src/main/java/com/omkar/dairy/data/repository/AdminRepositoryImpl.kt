@@ -288,6 +288,14 @@ class AdminRepositoryImpl(
             )
             DomainResult.Success(updatedAdmin.toDomain())
         } catch (e: Exception) {
+            if (com.example.BuildConfig.DEBUG) {
+                com.omkar.dairy.debug.DebugAuthDiagnostics.recordStage(
+                    stage = "SESSION_PERSIST",
+                    errorCode = "DATABASE_ERROR",
+                    exceptionClass = e.javaClass.simpleName,
+                    status = "ROOM_OR_KEYSTORE_ERROR"
+                )
+            }
             DomainResult.Failure(AuthError.DATABASE_ERROR)
         }
     }

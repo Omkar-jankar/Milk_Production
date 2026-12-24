@@ -220,6 +220,10 @@ fun OwnerLoginScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            if (com.example.BuildConfig.DEBUG) {
+                com.omkar.dairy.debug.DebugAuthDiagnosticsTrigger()
+            }
         }
 
         AnimatedVisibility(
