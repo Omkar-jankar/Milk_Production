@@ -266,6 +266,13 @@ class AdminViewModel(
         val idErr = if (s.identifier.trim().isNotEmpty()) null else R.string.p11_err_invalid_input
         val passErr = if (s.password.isNotEmpty()) null else R.string.err_invalid_credentials
         if (idErr != null || passErr != null) {
+            if (com.example.BuildConfig.DEBUG) {
+                com.omkar.dairy.debug.DebugAuthDiagnostics.recordStage(
+                    stage = "INPUT_VALIDATION",
+                    errorCode = if (idErr != null) "USER_ID_EMPTY" else "PASSWORD_EMPTY",
+                    status = "UI_VALIDATION_FAILED"
+                )
+            }
             _loginState.update { it.copy(identifierError = idErr, passwordError = passErr) }
             return
         }

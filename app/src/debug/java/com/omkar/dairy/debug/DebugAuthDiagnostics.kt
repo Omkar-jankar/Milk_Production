@@ -64,7 +64,15 @@ data class DebugAuthDiagnosticSnapshot(
     val errorCode: String,
     val exceptionClass: String,
     val status: String,
-    val timestampMillis: Long
+    val timestampMillis: Long,
+    val sequence: Long = 0L
+)
+
+data class DebugFirebaseInitSummary(
+    val firebaseAppsCount: Int,
+    val googleAppIdPresent: Boolean,
+    val persistenceKeyAvailable: Boolean,
+    val debugStoreFileCount: Int
 )
 
 /**
@@ -85,8 +93,13 @@ object DebugAuthDiagnostics {
     private val LONG_NUMBER = Regex("\\d{8,}")
     private val SAFE_LABEL = Regex("[^A-Za-z0-9_.:/-]")
 
+    private val _sequenceCounter = java.util.concurrent.atomic.AtomicLong(0L)
+
     private val _lastDiagnostic = MutableStateFlow<DebugAuthDiagnosticSnapshot?>(null)
     val lastDiagnostic: StateFlow<DebugAuthDiagnosticSnapshot?> = _lastDiagnostic.asStateFlow()
+
+    private val _initDiagnostics = MutableStateFlow<Map<String, DebugAuthDiagnosticSnapshot>>(emptyMap())
+    val initDiagnostics: StateFlow<Map<String, DebugAuthDiagnosticSnapshot>> = _initDiagnostics.asStateFlow()
 
     fun recordStage(
         stage: String,
@@ -96,22 +109,80 @@ object DebugAuthDiagnostics {
     ) {
         if (!BuildConfig.DEBUG) return
         val now = System.currentTimeMillis()
+        val seq = _sequenceCounter.incrementAndGet()
         _lastDiagnostic.value = DebugAuthDiagnosticSnapshot(
             stage = sanitizeValue(stage, fallback = "UNKNOWN", maxLen = 48),
             errorCode = sanitizeValue(errorCode, fallback = "NONE", maxLen = 64),
             exceptionClass = sanitizeValue(exceptionClass, fallback = "NONE", maxLen = 64),
             status = sanitizeValue(status, fallback = "UNKNOWN", maxLen = 64),
-            timestampMillis = now
+            timestampMillis = now,
+            sequence = seq
         )
+    }
+
+    fun recordInitDiagnostic(
+        component: String,
+        status: String,
+        errorCode: String? = null,
+        exceptionClass: String? = null
+    ) {
+        if (!BuildConfig.DEBUG) return
+        val key = sanitizeValue(component, fallback = "UNKNOWN", maxLen = 32)
+        val snap = DebugAuthDiagnosticSnapshot(
+            stage = key,
+            errorCode = sanitizeValue(errorCode, fallback = "NONE", maxLen = 64),
+            exceptionClass = sanitizeValue(exceptionClass, fallback = "NONE", maxLen = 64),
+            status = sanitizeValue(status, fallback = "UNKNOWN", maxLen = 64),
+            timestampMillis = System.currentTimeMillis(),
+            sequence = _sequenceCounter.incrementAndGet()
+        )
+        _initDiagnostics.value = _initDiagnostics.value + (key to snap)
     }
 
     fun clearLastDiagnostic() {
         _lastDiagnostic.value = null
     }
 
+    internal fun clearAllForTests() {
+        _lastDiagnostic.value = null
+        _initDiagnostics.value = emptyMap()
+        _sequenceCounter.set(0L)
+    }
+
+    /**
+     * Reads non-sensitive Firebase initialization facts strictly read-only.
+     * Never initializes FirebaseApp, generates tokens, or exposes keys/filenames.
+     */
+    fun readFirebaseInitSummary(context: Context): DebugFirebaseInitSummary {
+        val appsCount = runCatching { FirebaseApp.getApps(context).size }.getOrDefault(-1)
+        val googleAppIdPresent = runCatching {
+            val resId = context.resources.getIdentifier("google_app_id", "string", context.packageName)
+            resId != 0 && context.getString(resId).isNotBlank()
+        }.getOrDefault(false)
+        val persistenceKeyAvailable = runCatching {
+            FirebaseApp.getApps(context).firstOrNull()?.persistenceKey?.isNotBlank() == true
+        }.getOrDefault(false)
+        val storeFileCount = runCatching {
+            val prefsDir = context.applicationInfo?.dataDir?.let { java.io.File(it, "shared_prefs") }
+            if (prefsDir != null && prefsDir.exists() && prefsDir.isDirectory) {
+                prefsDir.listFiles { _, name ->
+                    name.startsWith(APP_CHECK_STORE_PREFIX) && name.endsWith(".xml")
+                }?.size ?: 0
+            } else {
+                0
+            }
+        }.getOrDefault(-1)
+        return DebugFirebaseInitSummary(
+            firebaseAppsCount = appsCount,
+            googleAppIdPresent = googleAppIdPresent,
+            persistenceKeyAvailable = persistenceKeyAvailable,
+            debugStoreFileCount = storeFileCount
+        )
+    }
+
     /**
      * Reads the existing Firebase App Check debug secret directly from the SDK's local
-     * SharedPreferences without modifying it or generating a replacement.
+     * SharedPreferences without modifying it, initializing FirebaseApp, or generating a replacement.
      */
     fun readAppCheckDebugSecret(
         context: Context,
@@ -120,10 +191,7 @@ object DebugAuthDiagnostics {
         if (!BuildConfig.DEBUG) return null
         val persistenceKey = persistenceKeyOverride?.takeIf { it.isNotBlank() }
             ?: runCatching {
-                if (FirebaseApp.getApps(context).isEmpty()) {
-                    FirebaseApp.initializeApp(context)
-                }
-                FirebaseApp.getInstance().persistenceKey
+                FirebaseApp.getApps(context).firstOrNull()?.persistenceKey
             }.getOrNull()
             ?: return null
 
@@ -236,9 +304,14 @@ internal fun DebugAuthDiagnosticsDialog(
 
     val context = LocalContext.current
     val lastDiag by DebugAuthDiagnostics.lastDiagnostic.collectAsStateWithLifecycle()
+    val initDiags by DebugAuthDiagnostics.initDiagnostics.collectAsStateWithLifecycle()
     var refreshTick by remember { mutableStateOf(0) }
     var secretVisible by remember { mutableStateOf(false) }
     var copiedNotice by remember { mutableStateOf(false) }
+
+    val initSummary = remember(refreshTick) {
+        DebugAuthDiagnostics.readFirebaseInitSummary(context)
+    }
 
     val debugSecret = remember(refreshTick, persistenceKeyOverride) {
         if (persistenceKeyOverride != null) {
@@ -408,6 +481,41 @@ internal fun DebugAuthDiagnosticsDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
+                            text = "Firebase Initialization Status",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        DiagnosticRow("FirebaseApp Count", initSummary.firebaseAppsCount.toString(), "debug_init_apps_count")
+                        DiagnosticRow("google_app_id Present", if (initSummary.googleAppIdPresent) "YES" else "NO", "debug_init_app_id_present")
+                        DiagnosticRow("persistenceKey Available", if (initSummary.persistenceKeyAvailable) "YES" else "NO", "debug_init_persistence_key")
+                        DiagnosticRow("AppCheck Store Files", initSummary.debugStoreFileCount.toString(), "debug_init_store_files")
+                        for (component in listOf("FIREBASE_APP", "APP_CHECK", "FIREBASE_AUTH", "FIRESTORE")) {
+                            val entry = initDiags[component]
+                            if (entry != null) {
+                                DiagnosticRow(
+                                    label = component,
+                                    value = "${entry.status} | code=${entry.errorCode} | ex=${entry.exceptionClass}",
+                                    valueTestTag = "debug_init_${component.lowercase(Locale.US)}"
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
                             text = "Last Admin Login Diagnostic",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
@@ -421,6 +529,7 @@ internal fun DebugAuthDiagnosticsDialog(
                                 modifier = Modifier.testTag("debug_stage_empty")
                             )
                         } else {
+                            DiagnosticRow("Event #", "#${snap.sequence}", "debug_sequence_value")
                             DiagnosticRow("Stage", snap.stage, "debug_stage_value")
                             DiagnosticRow("Error Code", snap.errorCode, "debug_error_code_value")
                             DiagnosticRow("Exception", snap.exceptionClass, "debug_exception_value")

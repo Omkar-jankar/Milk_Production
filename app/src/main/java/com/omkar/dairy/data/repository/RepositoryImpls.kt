@@ -567,6 +567,13 @@ class OwnerRepositoryImpl(
     ): DomainResult<UnifiedLoginOutcome> = withContext(Dispatchers.IO) {
         val trimmed = userId.trim()
         if (trimmed.length < 3 || password.isEmpty()) {
+            if (com.example.BuildConfig.DEBUG) {
+                com.omkar.dairy.debug.DebugAuthDiagnostics.recordStage(
+                    stage = "INPUT_VALIDATION",
+                    errorCode = if (trimmed.length < 3) "USER_ID_TOO_SHORT" else "PASSWORD_EMPTY",
+                    status = "REPO_VALIDATION_FAILED"
+                )
+            }
             return@withContext DomainResult.Failure(AuthError.INVALID_INPUT)
         }
 
@@ -847,6 +854,12 @@ class OwnerRepositoryImpl(
 
             // 3. Server-verified Global Admin login (User ID + Password verified strictly on backend,
             //    never via local Room password checks or client-side role flags).
+            if (com.example.BuildConfig.DEBUG) {
+                com.omkar.dairy.debug.DebugAuthDiagnostics.recordStage(
+                    stage = "UNIFIED_ROUTE",
+                    status = "ADMIN_CLOUD_ROUTE"
+                )
+            }
             val verifiedIdentity = when (
                 val adminRes = adminCloudAuthVerifier.loginWithCredentials(trimmed, password)
             ) {

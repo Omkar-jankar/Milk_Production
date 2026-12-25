@@ -285,14 +285,123 @@ class FirebaseAdminCloudAuthVerifier(
         }
     }
 
-    private fun resolveAuth(): FirebaseAuth? = runCatching { FirebaseAuth.getInstance() }.getOrNull()
+    private fun classifyInitThrowable(t: Throwable): String {
+        val msg = t.message.orEmpty()
+        return when {
+            msg.contains("Default FirebaseApp is not initialized", ignoreCase = true) -> "NO_DEFAULT_APP"
+            msg.contains("google_app_id", ignoreCase = true) -> "NO_GOOGLE_APP_ID"
+            msg.contains("not found", ignoreCase = true) -> "RESOURCE_OR_CLASS_MISSING"
+            t is LinkageError -> "LINKAGE_ERROR"
+            t is IllegalStateException -> "ILLEGAL_STATE"
+            t is SecurityException -> "SECURITY_EXCEPTION"
+            else -> "INIT_EXCEPTION"
+        }
+    }
+
+    private data class AuthResolution(
+        val auth: FirebaseAuth?,
+        val errorCode: String? = null,
+        val exceptionClass: String? = null
+    )
+
+    private fun resolveAuthWithDiagnostics(): AuthResolution {
+        val ctx = context
+        if (ctx != null) {
+            val existingApps = runCatching { FirebaseApp.getApps(ctx) }.getOrNull()
+            if (existingApps.isNullOrEmpty()) {
+                val initResult = try {
+                    FirebaseApp.initializeApp(ctx)
+                } catch (t: Throwable) {
+                    val code = classifyInitThrowable(t)
+                    val ex = t.javaClass.simpleName
+                    if (BuildConfig.DEBUG) {
+                        DebugAuthDiagnostics.recordInitDiagnostic(
+                            component = "FIREBASE_APP",
+                            status = "INIT_FAILED",
+                            errorCode = code,
+                            exceptionClass = ex
+                        )
+                    }
+                    logStage("FIREBASE_INIT", "result=INIT_FAILED code=$code exception=$ex")
+                    return AuthResolution(null, code, ex)
+                }
+                if (initResult == null) {
+                    val hasGoogleAppId = runCatching {
+                        val resId = ctx.resources.getIdentifier("google_app_id", "string", ctx.packageName)
+                        resId != 0 && ctx.getString(resId).isNotBlank()
+                    }.getOrDefault(false)
+                    val code = if (hasGoogleAppId) "INIT_RETURNED_NULL" else "NO_GOOGLE_APP_ID"
+                    if (BuildConfig.DEBUG) {
+                        DebugAuthDiagnostics.recordInitDiagnostic(
+                            component = "FIREBASE_APP",
+                            status = "NULL_RETURN",
+                            errorCode = code
+                        )
+                    }
+                    logStage("FIREBASE_INIT", "result=NULL_RETURN code=$code")
+                    return AuthResolution(null, code, null)
+                }
+                if (BuildConfig.DEBUG) {
+                    DebugAuthDiagnostics.recordInitDiagnostic(
+                        component = "FIREBASE_APP",
+                        status = "INITIALIZED_FALLBACK"
+                    )
+                }
+                logStage("FIREBASE_INIT", "result=OK")
+            }
+        }
+        return try {
+            val auth = FirebaseAuth.getInstance()
+            if (BuildConfig.DEBUG) {
+                DebugAuthDiagnostics.recordInitDiagnostic(
+                    component = "FIREBASE_AUTH",
+                    status = "OK"
+                )
+            }
+            AuthResolution(auth)
+        } catch (t: Throwable) {
+            val code = classifyInitThrowable(t)
+            val ex = t.javaClass.simpleName
+            if (BuildConfig.DEBUG) {
+                DebugAuthDiagnostics.recordInitDiagnostic(
+                    component = "FIREBASE_AUTH",
+                    status = "AUTH_UNAVAILABLE",
+                    errorCode = code,
+                    exceptionClass = ex
+                )
+            }
+            AuthResolution(null, code, ex)
+        }
+    }
+
+    private fun resolveAuth(): FirebaseAuth? = resolveAuthWithDiagnostics().auth
 
     private fun resolveFirestore(): FirebaseFirestore? {
         val ctx = context ?: return null
-        return runCatching {
+        return try {
             val dbId = ctx.getString(R.string.firestore_database_id)
-            FirebaseFirestore.getInstance(FirebaseApp.getInstance(), dbId)
-        }.getOrNull()
+            val db = FirebaseFirestore.getInstance(FirebaseApp.getInstance(), dbId)
+            if (BuildConfig.DEBUG) {
+                DebugAuthDiagnostics.recordInitDiagnostic(
+                    component = "FIRESTORE",
+                    status = "OK"
+                )
+            }
+            db
+        } catch (t: Throwable) {
+            val code = classifyInitThrowable(t)
+            val ex = t.javaClass.simpleName
+            if (BuildConfig.DEBUG) {
+                DebugAuthDiagnostics.recordInitDiagnostic(
+                    component = "FIRESTORE",
+                    status = "FIRESTORE_UNAVAILABLE",
+                    errorCode = code,
+                    exceptionClass = ex
+                )
+            }
+            logStage("FIRESTORE_INIT", "result=FIRESTORE_UNAVAILABLE code=$code exception=$ex")
+            null
+        }
     }
 
     override fun currentFirebaseUid(): String? {
@@ -300,8 +409,11 @@ class FirebaseAdminCloudAuthVerifier(
     }
 
     override suspend fun verifyCurrentAdmin(forceRefresh: Boolean): AdminCloudVerificationResult {
-        val auth = resolveAuth() ?: run {
-            logStage("AUTH_INIT", "result=AUTH_UNAVAILABLE")
+        val resolution = resolveAuthWithDiagnostics()
+        val auth = resolution.auth ?: run {
+            val codePart = resolution.errorCode?.let { " code=$it" }.orEmpty()
+            val exPart = resolution.exceptionClass?.let { " exception=$it" }.orEmpty()
+            logStage("AUTH_INIT", "result=AUTH_UNAVAILABLE$codePart$exPart")
             return AdminCloudVerificationResult.NotSignedIn
         }
         val user = auth.currentUser ?: run {
@@ -309,7 +421,6 @@ class FirebaseAdminCloudAuthVerifier(
             return AdminCloudVerificationResult.NotSignedIn
         }
         val firestore = resolveFirestore() ?: run {
-            logStage("FIRESTORE_INIT", "result=FIRESTORE_UNAVAILABLE")
             return AdminCloudVerificationResult.ServerError("Firestore database is unavailable")
         }
 
@@ -443,11 +554,17 @@ class FirebaseAdminCloudAuthVerifier(
             return@withContext AdminCredentialLoginResult.InvalidCredentials
         }
 
-        val auth = resolveAuth() ?: run {
-            logStage("AUTH_INIT", "result=AUTH_UNAVAILABLE")
+        logStage("INPUT_VALIDATION", "result=FORMAT_OK")
+
+        val resolution = resolveAuthWithDiagnostics()
+        val auth = resolution.auth ?: run {
+            val codePart = resolution.errorCode?.let { " code=$it" }.orEmpty()
+            val exPart = resolution.exceptionClass?.let { " exception=$it" }.orEmpty()
+            logStage("AUTH_INIT", "result=AUTH_UNAVAILABLE$codePart$exPart")
             return@withContext AdminCredentialLoginResult.ServerError("AUTH_UNAVAILABLE")
         }
 
+        logStage("AUTH_REQUEST", "result=STARTED")
         try {
             auth.signInWithEmailAndPassword(email, password).await()
             logStage("FIREBASE_SIGN_IN", "result=OK")

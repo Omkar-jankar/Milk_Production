@@ -14,6 +14,13 @@ object DebugAuthDiagnostics {
         exceptionClass: String? = null,
         status: String? = null
     ) = Unit
+
+    fun recordInitDiagnostic(
+        component: String,
+        status: String,
+        errorCode: String? = null,
+        exceptionClass: String? = null
+    ) = Unit
 }
 
 @Composable
