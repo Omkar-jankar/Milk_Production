@@ -205,15 +205,36 @@ class DebugAuthDiagnosticsTest {
     @Test
     fun firebaseInitAndAppCheckAndAuth_probeWithAppResources() {
         com.google.firebase.FirebaseApp.getApps(context).forEach { it.delete() }
+
+        val googleAppIdRes = context.resources.getIdentifier("google_app_id", "string", context.packageName)
+        assertTrue("Expected google_app_id string resource under context.packageName", googleAppIdRes != 0)
+        assertTrue("Expected google_app_id string resource to be non-blank", context.getString(googleAppIdRes).isNotBlank())
+
+        val options = com.google.firebase.FirebaseOptions.fromResource(context)
+        assertTrue("Expected FirebaseOptions.fromResource to return non-null options", options != null)
+        assertTrue("Expected non-blank applicationId in FirebaseOptions", options!!.applicationId.isNotBlank())
+        assertTrue("Expected non-blank apiKey in FirebaseOptions", options.apiKey.isNotBlank())
+        assertTrue("Expected non-blank projectId in FirebaseOptions", !options.projectId.isNullOrBlank())
+        assertTrue("Expected non-blank gcmSenderId in FirebaseOptions", !options.gcmSenderId.isNullOrBlank())
+        assertTrue("Expected non-blank storageBucket in FirebaseOptions", !options.storageBucket.isNullOrBlank())
+
         val app = com.google.firebase.FirebaseApp.initializeApp(context)
         assertTrue("Expected FirebaseApp.initializeApp to succeed with generated google-services resources", app != null)
         val firebaseApp = app!!
         try {
+            assertTrue("Expected non-blank FirebaseApp.persistenceKey", firebaseApp.persistenceKey.isNotBlank())
+
             val debugClazz = Class.forName("com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory")
             val factory = debugClazz.getMethod("getInstance").invoke(null) as com.google.firebase.appcheck.AppCheckProviderFactory
             com.google.firebase.appcheck.FirebaseAppCheck.getInstance(firebaseApp).installAppCheckProviderFactory(factory)
+
             val auth = com.google.firebase.auth.FirebaseAuth.getInstance(firebaseApp)
             assertEquals(firebaseApp.name, auth.app.name)
+
+            val dbId = context.getString(com.example.R.string.firestore_database_id)
+            assertTrue("Expected non-blank firestore_database_id resource", dbId.isNotBlank())
+            val firestore = com.google.firebase.firestore.FirebaseFirestore.getInstance(firebaseApp, dbId)
+            assertEquals(firebaseApp.name, firestore.app.name)
 
             val expectedPrefs = "${DebugAuthDiagnostics.APP_CHECK_STORE_PREFIX}${firebaseApp.persistenceKey}"
             var secret: String? = null

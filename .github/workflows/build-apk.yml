@@ -137,21 +137,64 @@ jobs:
           keytool -list -keystore "$KEYSTORE_FILE" -storepass android -alias androiddebugkey
           echo "Verified readable debug keystore at $KEYSTORE_FILE"
 
-      - name: Configure Optional Google Services Secret
+      - name: Restore Google Services Config from Secret
         working-directory: ${{ github.workspace }}
         shell: bash
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           set -euo pipefail
-          if [ -f "app/google-services.json" ]; then
-            echo "Using existing app/google-services.json"
-          elif [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            echo "Configured app/google-services.json from GitHub secret"
-          else
-            echo "app/google-services.json not provided; continuing offline-first debug build via MissingGoogleServicesStrategy.WARN"
+          if [ -z "${GOOGLE_SERVICES_JSON:-}" ]; then
+            echo "Error: GOOGLE_SERVICES_JSON GitHub Actions secret is missing or empty." >&2
+            exit 1
           fi
+
+          if git ls-files --error-unmatch app/google-services.json >/dev/null 2>&1; then
+            echo "::warning::app/google-services.json is tracked in git; remove it from the repository so only the secret is used."
+          fi
+
+          rm -f app/google-services.json
+          (
+            umask 077
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          )
+          chmod 600 app/google-services.json
+
+          python3 - <<'PY'
+          import json, sys
+
+          try:
+              with open("app/google-services.json", "r", encoding="utf-8") as f:
+                  data = json.load(f)
+          except Exception:
+              print("Error: GOOGLE_SERVICES_JSON is not valid JSON.", file=sys.stderr)
+              sys.exit(1)
+
+          expected_pkg = "com.aistudio.omkardairy.xkmqzp"
+          clients = data.get("client") if isinstance(data, dict) else None
+          matched = False
+          has_app_id = False
+          if isinstance(clients, list):
+              for client in clients:
+                  if not isinstance(client, dict):
+                      continue
+                  ci = client.get("client_info") or {}
+                  aci = ci.get("android_client_info") or {}
+                  if aci.get("package_name") == expected_pkg:
+                      matched = True
+                      app_id = ci.get("mobilesdk_app_id")
+                      has_app_id = isinstance(app_id, str) and bool(app_id.strip())
+                      break
+
+          if not matched:
+              print(f"Error: google-services.json missing client entry for {expected_pkg}.", file=sys.stderr)
+              sys.exit(1)
+          if not has_app_id:
+              print("Error: google-services.json missing non-blank mobilesdk_app_id.", file=sys.stderr)
+              sys.exit(1)
+
+          print("Verified google-services.json structure (package_name match=true, mobilesdk_app_id present=true).")
+          PY
 
       - name: Build Debug APK
         working-directory: ${{ github.workspace }}
@@ -199,10 +242,54 @@ jobs:
             "$APKSIGNER" verify --verbose "$APK_PATH"
           fi
 
+          # Verify google_app_id is packaged and non-blank without printing its value
+          AAPT2="${ANDROID_HOME}/build-tools/36.0.0/aapt2"
+          if [ ! -x "$AAPT2" ]; then
+            echo "Error: Expected aapt2 not found at $AAPT2" >&2
+            exit 1
+          fi
+          AAPT2_BIN="$AAPT2" APK_FILE="$APK_PATH" python3 - <<'PY'
+          import os, re, subprocess, sys
+
+          res = subprocess.run(
+              [os.environ["AAPT2_BIN"], "dump", "resources", os.environ["APK_FILE"]],
+              capture_output=True,
+              text=True,
+              errors="replace",
+              check=True,
+          )
+          lines = res.stdout.splitlines()
+          found = False
+          non_blank = False
+          for i, ln in enumerate(lines):
+              if re.search(r"\bstring/google_app_id\b", ln):
+                  found = True
+                  nxt = lines[i + 1].strip() if i + 1 < len(lines) else ""
+                  m = re.search(r'"([^"]*)"', nxt)
+                  non_blank = bool(m and m.group(1).strip())
+                  break
+
+          if not found or not non_blank:
+              print(f"Error: APK verification failed (google_app_id present={found}, non_blank={non_blank}).", file=sys.stderr)
+              sys.exit(1)
+
+          print("Verified APK Firebase resource (google_app_id present=true, non_blank=true).")
+          PY
+
           cp "$APK_PATH" OmkarDairy-debug.apk
           test -s OmkarDairy-debug.apk
           ls -lh "$APK_PATH" OmkarDairy-debug.apk
           sha256sum "$APK_PATH" OmkarDairy-debug.apk
+
+      - name: Cleanup Temporary Google Services Config
+        if: always()
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f app/google-services.json
+          test ! -e app/google-services.json
+          echo "Cleaned up temporary app/google-services.json."
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v7

@@ -22,4 +22,5 @@ debug.keystore
 functions/node_modules/
 service-account*.json
 *-credentials.json
+app/google-services.json
 
