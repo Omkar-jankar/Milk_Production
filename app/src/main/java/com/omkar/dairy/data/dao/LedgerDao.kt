@@ -161,8 +161,24 @@ interface AdvanceAdjustmentDao {
     @Query("SELECT * FROM advance_adjustments WHERE adjustmentId = :adjustmentId LIMIT 1")
     suspend fun getById(adjustmentId: Long): AdvanceAdjustmentEntity?
 
+    @Query("SELECT * FROM advance_adjustments WHERE targetTransactionId = :targetTransactionId ORDER BY adjustmentId ASC")
+    suspend fun getByTargetTransactionId(targetTransactionId: Long): List<AdvanceAdjustmentEntity>
+
+    @Query(
+        """
+        SELECT * FROM advance_adjustments
+        WHERE customerId = :customerId
+          AND adjustmentKind != 'REVERSED'
+        ORDER BY adjustmentDate DESC, createdAt DESC, adjustmentId DESC
+        """
+    )
+    suspend fun getActiveAdjustmentsForCustomer(customerId: Long): List<AdvanceAdjustmentEntity>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: AdvanceAdjustmentEntity): Long
+
+    @androidx.room.Update
+    suspend fun update(entity: AdvanceAdjustmentEntity)
 }
 
 @Dao

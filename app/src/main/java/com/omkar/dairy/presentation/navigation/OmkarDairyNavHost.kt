@@ -44,6 +44,7 @@ import com.omkar.dairy.presentation.collection.CollectionHistoryScreen
 import com.omkar.dairy.presentation.collection.CollectionSummaryScreen
 import com.omkar.dairy.presentation.collection.MilkCollectionFormScreen
 import com.omkar.dairy.presentation.collection.MilkCollectionViewModel
+import com.omkar.dairy.presentation.collection.CustomerAttendanceScreen
 import com.omkar.dairy.presentation.collection.TodayCollectionScreen
 import com.omkar.dairy.presentation.components.ProvideAppLocale
 import com.omkar.dairy.presentation.customers.CustomerDetailsScreen
@@ -166,6 +167,7 @@ object OmkarRoutes {
 
     // Phase 3: Milk Collection Management
     const val COLLECTIONS_TODAY = "collections/today"
+    const val CUSTOMER_ATTENDANCE = "collections/attendance"
     const val COLLECTION_ADD = "collections/add?date={date}&session={session}"
     const val COLLECTION_EDIT = "collections/edit/{collectionId}"
     const val COLLECTION_HISTORY = "collections/history"
@@ -699,10 +701,22 @@ fun OmkarDairyNavHost(
                                 OmkarRoutes.loginRoute(decision.lockedByInactivity)
                             }
                         }
-                        AuthSessionDecision.NeedsDairyProfileSetup -> OmkarRoutes.DAIRY_SETUP
-                        AuthSessionDecision.Authenticated -> OmkarRoutes.DASHBOARD
-                        AuthSessionDecision.AdminAuthenticated -> OmkarRoutes.ADMIN_DASHBOARD
-                        AuthSessionDecision.CustomerAuthenticated -> OmkarRoutes.CUSTOMER_DASHBOARD
+                        AuthSessionDecision.NeedsDairyProfileSetup -> {
+                            FreshInstallWelcomeManager.markFirstLoginCompleted(appContext)
+                            OmkarRoutes.DAIRY_SETUP
+                        }
+                        AuthSessionDecision.Authenticated -> {
+                            FreshInstallWelcomeManager.markFirstLoginCompleted(appContext)
+                            OmkarRoutes.DASHBOARD
+                        }
+                        AuthSessionDecision.AdminAuthenticated -> {
+                            FreshInstallWelcomeManager.markFirstLoginCompleted(appContext)
+                            OmkarRoutes.ADMIN_DASHBOARD
+                        }
+                        AuthSessionDecision.CustomerAuthenticated -> {
+                            FreshInstallWelcomeManager.markFirstLoginCompleted(appContext)
+                            OmkarRoutes.CUSTOMER_DASHBOARD
+                        }
                     }
                     navController.navigate(target) {
                         popUpTo(OmkarRoutes.SPLASH) { inclusive = true }
@@ -714,9 +728,10 @@ fun OmkarDairyNavHost(
         composable(OmkarRoutes.DEVELOPER_WELCOME) {
             DeveloperWelcomeScreen(
                 onContinueToLogin = {
-                    FreshInstallWelcomeManager.markWelcomeCompleted(appContext)
+                    // Do NOT mark onboarding completed here; keep DEVELOPER_WELCOME on the
+                    // backstack so Back from Login returns here until first successful login.
                     navController.navigate(OmkarRoutes.loginRoute(false)) {
-                        popUpTo(OmkarRoutes.DEVELOPER_WELCOME) { inclusive = true }
+                        launchSingleTop = true
                     }
                 }
             )
@@ -742,23 +757,27 @@ fun OmkarDairyNavHost(
                 viewModel = vm,
                 lockedByInactivity = locked,
                 onLoginToDashboard = {
+                    FreshInstallWelcomeManager.markFirstLoginCompleted(appContext)
                     navController.navigate(OmkarRoutes.DASHBOARD) {
-                        popUpTo(OmkarRoutes.LOGIN) { inclusive = true }
+                        popUpTo(0) { inclusive = true }
                     }
                 },
                 onLoginToDairySetup = {
+                    FreshInstallWelcomeManager.markFirstLoginCompleted(appContext)
                     navController.navigate(OmkarRoutes.DAIRY_SETUP) {
-                        popUpTo(OmkarRoutes.LOGIN) { inclusive = true }
+                        popUpTo(0) { inclusive = true }
                     }
                 },
                 onLoginToAdminDashboard = {
+                    FreshInstallWelcomeManager.markFirstLoginCompleted(appContext)
                     navController.navigate(OmkarRoutes.ADMIN_DASHBOARD) {
-                        popUpTo(OmkarRoutes.LOGIN) { inclusive = true }
+                        popUpTo(0) { inclusive = true }
                     }
                 },
                 onLoginToCustomerDashboard = {
+                    FreshInstallWelcomeManager.markFirstLoginCompleted(appContext)
                     navController.navigate(OmkarRoutes.CUSTOMER_DASHBOARD) {
-                        popUpTo(OmkarRoutes.LOGIN) { inclusive = true }
+                        popUpTo(0) { inclusive = true }
                     }
                 },
                 onForgotPassword = {
@@ -801,8 +820,9 @@ fun OmkarDairyNavHost(
                 viewModel = vm,
                 lockedByInactivity = locked,
                 onLoginSuccess = {
+                    FreshInstallWelcomeManager.markFirstLoginCompleted(appContext)
                     navController.navigate(OmkarRoutes.CUSTOMER_DASHBOARD) {
-                        popUpTo(OmkarRoutes.CUSTOMER_LOGIN) { inclusive = true }
+                        popUpTo(0) { inclusive = true }
                     }
                 },
                 onForgotPassword = {
@@ -866,8 +886,9 @@ fun OmkarDairyNavHost(
                     }
                 },
                 onAdminAuthenticated = {
+                    FreshInstallWelcomeManager.markFirstLoginCompleted(appContext)
                     navController.navigate(OmkarRoutes.ADMIN_DASHBOARD) {
-                        popUpTo(OmkarRoutes.ADMIN_LOGIN) { inclusive = true }
+                        popUpTo(0) { inclusive = true }
                     }
                 }
             )
@@ -1058,6 +1079,9 @@ fun OmkarDairyNavHost(
                 onOpenAnalytics = {
                     navController.navigate(OmkarRoutes.ANALYTICS_DASHBOARD)
                 },
+                onOpenAttendance = {
+                    navController.navigate(OmkarRoutes.CUSTOMER_ATTENDANCE)
+                },
                 onLoggedOut = {
                     navController.navigate(OmkarRoutes.loginRoute(lockedByInactivity = false)) {
                         popUpTo(0) { inclusive = true }
@@ -1200,7 +1224,17 @@ fun OmkarDairyNavHost(
                 },
                 onOpenPendingRates = {
                     navController.navigate(OmkarRoutes.PENDING_RATES)
+                },
+                onOpenAttendance = {
+                    navController.navigate(OmkarRoutes.CUSTOMER_ATTENDANCE)
                 }
+            )
+        }
+
+        composable(OmkarRoutes.CUSTOMER_ATTENDANCE) {
+            CustomerAttendanceScreen(
+                viewModel = milkCollectionViewModel,
+                onBack = { navController.popBackStack() }
             )
         }
 

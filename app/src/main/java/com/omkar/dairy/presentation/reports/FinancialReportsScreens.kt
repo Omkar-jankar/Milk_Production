@@ -631,10 +631,10 @@ fun AdvanceReportScreen(
                             )
                         }
                         items(data.adjustmentHistory, key = { it.adjustmentId }) { adj ->
-                            val kindLabel = if (adj.adjustmentKind == AdvanceAdjustmentKind.BILL_ADJUSTMENT) {
-                                appString(R.string.p7_advance_adjusted)
-                            } else {
-                                appString(R.string.p7_advance_returned)
+                            val kindLabel = when (adj.adjustmentKind) {
+                                AdvanceAdjustmentKind.BILL_ADJUSTMENT -> appString(R.string.p7_advance_adjusted)
+                                AdvanceAdjustmentKind.CASH_RETURN -> appString(R.string.p7_advance_returned)
+                                AdvanceAdjustmentKind.REVERSED -> appString(R.string.label_adjustment_reversed)
                             }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),

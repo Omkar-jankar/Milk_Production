@@ -261,6 +261,14 @@ class Phase16UnifiedAndSlipsRobolectricTest {
             snfVariationTolerance = 0.5
         )
 
+        // Seed active Cow and Buffalo rate charts so baseline collections save cleanly under strict rate validation
+        val cowChart = (rateRepository.createRateChart("Cow Var", MilkType.COW, "2026-12-01", null, null) as RateResult.Success).data
+        rateRepository.addRateEntry(cowChart.rateChartId, RateEntryMode.EXACT, "4.0", "8.5", "", "", "", "", "40.00", "2026-12-01", null, RateEntryStatus.ACTIVE)
+        rateRepository.activateRateChart(cowChart.rateChartId)
+        val bufChart = (rateRepository.createRateChart("Buf Var", MilkType.BUFFALO, "2026-12-01", null, null) as RateResult.Success).data
+        rateRepository.addRateEntry(bufChart.rateChartId, RateEntryMode.EXACT, "7.5", "9.2", "", "", "", "", "60.00", "2026-12-01", null, RateEntryStatus.ACTIVE)
+        rateRepository.activateRateChart(bufChart.rateChartId)
+
         // Only 2 COW entries -> alert suppressed (< variationMinSamples)
         collectionRepository.saveCollection(cust.customerId, "2026-12-01", CollectionSession.MORNING, MilkType.COW, 10.0, 4.0, 8.5)
         collectionRepository.saveCollection(cust.customerId, "2026-12-02", CollectionSession.MORNING, MilkType.COW, 10.0, 4.0, 8.5)
@@ -341,9 +349,29 @@ class Phase16UnifiedAndSlipsRobolectricTest {
         ) as CollectionResult.Success).data
         assertEquals(RateStatus.CALCULATED, calculated.rateStatus)
 
-        val pending = (collectionRepository.saveCollection(
+        val blockedPending = collectionRepository.saveCollection(
             cust.customerId, "2026-12-05", CollectionSession.EVENING, MilkType.BUFFALO, 5.0, 6.5, 9.0
-        ) as CollectionResult.Success).data
+        )
+        assertEquals(CollectionResult.Failure(com.omkar.dairy.domain.model.CollectionError.RATE_NOT_AVAILABLE), blockedPending)
+        val pendingColId = database.milkCollectionDao().insert(
+            com.omkar.dairy.data.entity.MilkCollectionEntity(
+                customerId = cust.customerId,
+                customerCodeSnapshot = cust.customerCode,
+                customerNameSnapshot = cust.customerName,
+                mobileNumberSnapshot = cust.mobileNumber,
+                collectionDate = "2026-12-05",
+                session = CollectionSession.EVENING.name,
+                milkType = MilkType.BUFFALO.name,
+                liters = 5.0,
+                fat = 6.5,
+                snf = 9.0,
+                rateStatus = RateStatus.PENDING.name,
+                pendingReason = "NO_ACTIVE_CHART",
+                createdAt = System.currentTimeMillis(),
+                modifiedAt = System.currentTimeMillis()
+            )
+        )
+        val pending = collectionRepository.getCollectionById(pendingColId)!!
         assertEquals(RateStatus.PENDING, pending.rateStatus)
 
         // Ledger has Rs 400 payable before deletion

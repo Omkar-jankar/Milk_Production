@@ -15,17 +15,19 @@ import java.io.File
  * Guarantees:
  * - Uses its own isolated SharedPreferences file (`dairysphere_welcome_prefs`);
  *   never modifies or resets existing login sessions, user preferences, or Room data.
- * - Shows the welcome card ONLY on a genuinely fresh installation:
- *   1. `welcome_completed` is false
- *   2. `lastUpdateTime <= firstInstallTime` (never updated from an older version)
- *   3. No pre-existing Room DB (`omkar_dairy.db`) or DataStore session/prefs files
- *      exist before the fresh welcome flag is latched.
- * - App updates and existing users are immediately marked completed and never see the card.
- * - Once the user taps Continue, `welcome_completed = true` is persisted permanently.
+ * - Shows the welcome card on a genuinely fresh installation and keeps showing it
+ *   across app close, process kill, restart, or failed login attempts until the user
+ *   completes their first successful authenticated login (Admin, Owner, or Customer).
+ * - App updates, pre-existing Room DB / DataStore artifacts, legacy completed flags,
+ *   and active existing sessions are immediately marked `has_completed_first_login = true`
+ *   so existing users never see the welcome card again.
+ * - Once `has_completed_first_login = true` is persisted (via synchronous commit),
+ *   the welcome card never appears again — including after logout, restart, or process death.
  */
 object FreshInstallWelcomeManager {
     const val PREFS_NAME = "dairysphere_welcome_prefs"
-    private const val KEY_WELCOME_COMPLETED = "welcome_completed"
+    internal const val KEY_HAS_COMPLETED_FIRST_LOGIN = "has_completed_first_login"
+    internal const val KEY_WELCOME_COMPLETED = "welcome_completed"
     private const val KEY_FRESH_WELCOME_PENDING = "fresh_welcome_pending"
     private const val KEY_RECORDED_FIRST_INSTALL_TIME = "recorded_first_install_time"
 
@@ -50,18 +52,19 @@ object FreshInstallWelcomeManager {
     )
 
     /**
-     * Pure evaluator for unit-testing all fresh-install, pending-reopen, Continue-dismissed,
-     * existing-user, and app-update scenarios deterministically.
+     * Pure evaluator for unit-testing all fresh-install, pending-reopen (including after
+     * tapping Continue without completing login), first-login-completed, existing-user,
+     * and app-update scenarios deterministically.
      */
     internal fun evaluateWelcomeDecision(
-        welcomeCompleted: Boolean,
+        hasCompletedFirstLogin: Boolean,
         freshWelcomePending: Boolean,
         recordedFirstInstallTime: Long,
         currentFirstInstallTime: Long,
         currentLastUpdateTime: Long,
         hasExistingAppArtifacts: Boolean
     ): WelcomeEvaluationResult {
-        if (welcomeCompleted) {
+        if (hasCompletedFirstLogin) {
             return WelcomeEvaluationResult(
                 shouldShow = false,
                 markCompleted = false,
@@ -70,7 +73,8 @@ object FreshInstallWelcomeManager {
         }
 
         // If this exact fresh installation was already identified on launch 1 and the user
-        // closed the app before tapping Continue, keep showing until they tap Continue.
+        // closed/killed the app before completing their first successful login, keep showing
+        // the Welcome / Contact screen on subsequent launches.
         if (freshWelcomePending &&
             recordedFirstInstallTime > 0L &&
             recordedFirstInstallTime == currentFirstInstallTime &&
@@ -139,14 +143,23 @@ object FreshInstallWelcomeManager {
     fun evaluateOnAppStart(context: Context): Boolean {
         val appContext = context.applicationContext ?: context
         val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val completed = prefs.getBoolean(KEY_WELCOME_COMPLETED, false)
+        val persistedFirstLogin = prefs.getBoolean(KEY_HAS_COMPLETED_FIRST_LOGIN, false)
+        val legacyCompleted = prefs.getBoolean(KEY_WELCOME_COMPLETED, false)
+        val completed = persistedFirstLogin || legacyCompleted
+        if (legacyCompleted && !persistedFirstLogin) {
+            prefs.edit()
+                .putBoolean(KEY_HAS_COMPLETED_FIRST_LOGIN, true)
+                .putBoolean(KEY_FRESH_WELCOME_PENDING, false)
+                .commit()
+        }
+
         val pending = prefs.getBoolean(KEY_FRESH_WELCOME_PENDING, false)
         val recordedFirstInstall = prefs.getLong(KEY_RECORDED_FIRST_INSTALL_TIME, 0L)
         val (firstInstallTime, lastUpdateTime) = readInstallTimestamps(appContext)
         val hasArtifacts = if (!completed && !pending) hasExistingAppArtifacts(appContext) else false
 
         val decision = evaluateWelcomeDecision(
-            welcomeCompleted = completed,
+            hasCompletedFirstLogin = completed,
             freshWelcomePending = pending,
             recordedFirstInstallTime = recordedFirstInstall,
             currentFirstInstallTime = firstInstallTime,
@@ -156,15 +169,16 @@ object FreshInstallWelcomeManager {
 
         if (decision.markCompleted) {
             prefs.edit()
+                .putBoolean(KEY_HAS_COMPLETED_FIRST_LOGIN, true)
                 .putBoolean(KEY_WELCOME_COMPLETED, true)
                 .putBoolean(KEY_FRESH_WELCOME_PENDING, false)
                 .putLong(KEY_RECORDED_FIRST_INSTALL_TIME, firstInstallTime)
-                .apply()
+                .commit()
         } else if (decision.markPendingFresh) {
             prefs.edit()
                 .putBoolean(KEY_FRESH_WELCOME_PENDING, true)
                 .putLong(KEY_RECORDED_FIRST_INSTALL_TIME, firstInstallTime)
-                .apply()
+                .commit()
         }
 
         snapshotShouldShow = decision.shouldShow
@@ -175,15 +189,32 @@ object FreshInstallWelcomeManager {
         return snapshotShouldShow ?: evaluateOnAppStart(context)
     }
 
-    fun markWelcomeCompleted(context: Context) {
+    fun hasCompletedFirstLogin(context: Context): Boolean {
         val appContext = context.applicationContext ?: context
         val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_HAS_COMPLETED_FIRST_LOGIN, false) ||
+            prefs.getBoolean(KEY_WELCOME_COMPLETED, false)
+    }
+
+    /**
+     * Permanently records that the user has completed their first successful authenticated login
+     * (Admin, Owner, or Customer). Uses synchronous commit so process death immediately after
+     * login cannot lose this flag. Never cleared on logout.
+     */
+    fun markFirstLoginCompleted(context: Context) {
+        val appContext = context.applicationContext ?: context
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_HAS_COMPLETED_FIRST_LOGIN, false)) {
+            snapshotShouldShow = false
+            return
+        }
         val (firstInstallTime, _) = readInstallTimestamps(appContext)
         prefs.edit()
+            .putBoolean(KEY_HAS_COMPLETED_FIRST_LOGIN, true)
             .putBoolean(KEY_WELCOME_COMPLETED, true)
             .putBoolean(KEY_FRESH_WELCOME_PENDING, false)
             .putLong(KEY_RECORDED_FIRST_INSTALL_TIME, firstInstallTime)
-            .apply()
+            .commit()
         snapshotShouldShow = false
     }
 

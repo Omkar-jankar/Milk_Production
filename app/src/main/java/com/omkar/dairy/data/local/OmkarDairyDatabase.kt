@@ -45,6 +45,7 @@ import com.omkar.dairy.data.dao.ReportAuditDao
 import com.omkar.dairy.data.dao.ReportDao
 import com.omkar.dairy.data.dao.SalarySlipDao
 import com.omkar.dairy.data.dao.SyncQueueDao
+import com.omkar.dairy.data.dao.TenDayBillDao
 import com.omkar.dairy.data.dao.TenantSyncDao
 import com.omkar.dairy.data.entity.AdminAccountEntity
 import com.omkar.dairy.data.entity.AdminAuditLogEntity
@@ -97,6 +98,7 @@ import com.omkar.dairy.data.entity.ReportAuditEntity
 import com.omkar.dairy.data.entity.RestoreHistoryEntity
 import com.omkar.dairy.data.entity.SalarySlipEntity
 import com.omkar.dairy.data.entity.SyncQueueEntity
+import com.omkar.dairy.data.entity.TenDayBillEntity
 
 @Database(
     entities = [
@@ -150,9 +152,10 @@ import com.omkar.dairy.data.entity.SyncQueueEntity
         RegisteredDeviceEntity::class,
         RateLimitBucketEntity::class,
         RestoreHistoryEntity::class,
-        SalarySlipEntity::class
+        SalarySlipEntity::class,
+        TenDayBillEntity::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = false
 )
 abstract class OmkarDairyDatabase : RoomDatabase() {
@@ -195,6 +198,7 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
     abstract fun dairyFinanceDao(): DairyFinanceDao
     abstract fun phase15SecurityDao(): Phase15SecurityDao
     abstract fun salarySlipDao(): SalarySlipDao
+    abstract fun tenDayBillDao(): TenDayBillDao
     abstract fun tenantSyncDao(): TenantSyncDao
 
     companion object {
@@ -1979,6 +1983,81 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v17 -> v18 non-destructive migration.
+         * Adds:
+         * - AppSettings advanceDeductionMode & fixedAdvanceDeductionAmount
+         * - Feed purchase paymentStatus (backfilled from totalAmount/paidAmount/pendingAmount)
+         * - Feed purchase item weightPerBagKg (default 0.0)
+         * - Feed order paymentMethod (default 'CASH')
+         * - ten_day_bills table preserving finalized & superseded 10-day bill snapshots
+         */
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `app_settings` ADD COLUMN `advanceDeductionMode` TEXT NOT NULL DEFAULT 'AUTO_DEDUCTION'")
+                db.execSQL("ALTER TABLE `app_settings` ADD COLUMN `fixedAdvanceDeductionAmount` TEXT NOT NULL DEFAULT '0.00'")
+
+                db.execSQL("ALTER TABLE `feed_purchases` ADD COLUMN `paymentStatus` TEXT NOT NULL DEFAULT 'UNPAID'")
+                db.execSQL(
+                    """
+                    UPDATE `feed_purchases`
+                    SET `paymentStatus` = CASE
+                        WHEN CAST(`paidAmount` AS REAL) <= 0 THEN 'UNPAID'
+                        WHEN CAST(`pendingAmount` AS REAL) <= 0 THEN 'PAID'
+                        ELSE 'PARTIALLY_PAID'
+                    END
+                    """.trimIndent()
+                )
+                db.execSQL("ALTER TABLE `feed_purchase_items` ADD COLUMN `weightPerBagKg` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `feed_orders` ADD COLUMN `paymentMethod` TEXT NOT NULL DEFAULT 'CASH'")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ten_day_bills` (
+                        `billId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `dairyId` INTEGER NOT NULL,
+                        `customerId` INTEGER NOT NULL,
+                        `billNumber` TEXT NOT NULL,
+                        `periodStartDate` TEXT NOT NULL,
+                        `periodEndDate` TEXT NOT NULL,
+                        `billVersion` INTEGER NOT NULL DEFAULT 1,
+                        `status` TEXT NOT NULL DEFAULT 'FINALIZED',
+                        `advanceDeductionMode` TEXT NOT NULL DEFAULT 'AUTO_DEDUCTION',
+                        `milkAmountText` TEXT NOT NULL,
+                        `openingAdvanceBalanceText` TEXT NOT NULL,
+                        `previousAdvanceDeductionsText` TEXT NOT NULL,
+                        `defaultAdvanceDeductionText` TEXT NOT NULL,
+                        `appliedAdvanceDeductionText` TEXT NOT NULL,
+                        `remainingAdvanceBalanceText` TEXT NOT NULL,
+                        `defaultFeedDeductionText` TEXT NOT NULL,
+                        `appliedFeedDeductionText` TEXT NOT NULL,
+                        `otherAdjustmentsText` TEXT NOT NULL,
+                        `finalPayableText` TEXT NOT NULL,
+                        `isEdited` INTEGER NOT NULL DEFAULT 0,
+                        `editReason` TEXT,
+                        `linkedAdvanceAdjId` INTEGER,
+                        `linkedAdvanceTxId` INTEGER,
+                        `linkedFeedAdjTxId` INTEGER,
+                        `createdBy` TEXT NOT NULL DEFAULT '',
+                        `modifiedBy` TEXT NOT NULL DEFAULT '',
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `recordVersion` INTEGER NOT NULL DEFAULT 1,
+                        `syncStatus` TEXT NOT NULL DEFAULT 'PENDING',
+                        `syncUuid` TEXT NOT NULL DEFAULT '',
+                        FOREIGN KEY(`customerId`) REFERENCES `customers`(`customerId`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ten_day_bills_ownerId_dairyId` ON `ten_day_bills` (`ownerId`, `dairyId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ten_day_bills_customerId` ON `ten_day_bills` (`customerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ten_day_bills_periodStartDate_periodEndDate` ON `ten_day_bills` (`periodStartDate`, `periodEndDate`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_ten_day_bills_customerId_periodStartDate_periodEndDate_billVersion` ON `ten_day_bills` (`customerId`, `periodStartDate`, `periodEndDate`, `billVersion`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ten_day_bills_status` ON `ten_day_bills` (`status`)")
+            }
+        }
+
         val MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -1995,7 +2074,8 @@ abstract class OmkarDairyDatabase : RoomDatabase() {
             MIGRATION_13_14,
             MIGRATION_14_15,
             MIGRATION_15_16,
-            MIGRATION_16_17
+            MIGRATION_16_17,
+            MIGRATION_17_18
         )
 
         @Volatile

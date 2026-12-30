@@ -140,7 +140,19 @@ enum class RateError {
     AMBIGUOUS_RATE_FOR_PENDING,
     CANNOT_DELETE_USED_OR_ACTIVE_CHART,
     REASON_REQUIRED,
+    UNAUTHORIZED_ACCESS,
+    SESSION_EXPIRED,
     DATABASE_ERROR
+}
+
+enum class RateAdjustmentType {
+    FIXED_AMOUNT,
+    PERCENTAGE
+}
+
+enum class RateAdjustmentDirection {
+    INCREASE,
+    DECREASE
 }
 
 sealed interface RateResult<out T> {

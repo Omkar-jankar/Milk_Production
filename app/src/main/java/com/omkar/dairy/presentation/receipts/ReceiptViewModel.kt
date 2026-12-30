@@ -7,7 +7,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.omkar.dairy.data.receipt.PdfGenerator
+import com.omkar.dairy.domain.model.AdvanceDeductionMode
 import com.omkar.dairy.domain.model.AppLanguage
+import com.omkar.dairy.domain.model.AppSettings
 import com.omkar.dairy.domain.model.CloudSlipSyncStatus
 import com.omkar.dairy.domain.model.CollectionSession
 import com.omkar.dairy.domain.model.Customer
@@ -62,6 +64,12 @@ fun ReceiptError.toStringRes(): Int = when (this) {
     ReceiptError.FILE_SAVE_FAILED -> R.string.err_receipt_save_failed
     ReceiptError.INVALID_MONTH_YEAR -> R.string.err_receipt_invalid_month_year
     ReceiptError.INVALID_SALARY_SLIP_DATA -> R.string.err_salary_slip_invalid_data
+    ReceiptError.UNAUTHORIZED_ACCESS -> R.string.p12_err_unauthorized
+    ReceiptError.SESSION_EXPIRED -> R.string.err_session_expired
+    ReceiptError.INSUFFICIENT_ADVANCE_BALANCE -> R.string.err_ledger_adjust_exceeds_advance
+    ReceiptError.INSUFFICIENT_FEED_BALANCE -> R.string.err_bill_insufficient_feed
+    ReceiptError.EDIT_REASON_REQUIRED -> R.string.p9_dialog_reason_required
+    ReceiptError.INVALID_DEDUCTION_MODE -> R.string.err_bill_invalid_mode
     ReceiptError.DATABASE_ERROR -> R.string.err_database_generic
 }
 
@@ -153,7 +161,10 @@ class ReceiptViewModel(
     private val rateProvider: RateProvider? = null
 ) : ViewModel() {
 
-    val activeLanguage: StateFlow<AppLanguage> = settingsRepository.observeSettings()
+    val appSettings: StateFlow<AppSettings> = settingsRepository.observeSettings()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+
+    val activeLanguage: StateFlow<AppLanguage> = appSettings
         .map { it.language }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppLanguage.MARATHI)
 
@@ -940,6 +951,59 @@ class ReceiptViewModel(
                     _errorRes.value = res.error.toStringRes()
                 }
             }
+        }
+    }
+
+    fun generateOrUpdateTenDayBill(
+        mode: AdvanceDeductionMode,
+        appliedAdvanceDeduction: BigDecimal,
+        appliedFeedDeduction: BigDecimal,
+        reason: String?,
+        onDone: (Boolean) -> Unit = {}
+    ) {
+        val current = _tenDaySlipState.value
+        val custId = current.selectedCustomerId ?: return
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val lang = settingsRepository.observeSettings().first().language
+            when (
+                val res = receiptRepository.generateOrUpdateTenDayBill(
+                    customerId = custId,
+                    startDate = current.startDate,
+                    endDate = current.endDate,
+                    mode = mode,
+                    appliedAdvanceDeduction = appliedAdvanceDeduction,
+                    appliedFeedDeduction = appliedFeedDeduction,
+                    reason = reason,
+                    language = lang
+                )
+            ) {
+                is ReceiptResult.Success -> {
+                    val refreshed = receiptRepository.getTenDayMilkSlipData(custId, current.startDate, current.endDate)
+                    _tenDaySlipState.update {
+                        it.copy(data = refreshed, generatedReceipt = null)
+                    }
+                    _isBusy.value = false
+                    _snackbarRes.value = R.string.r6_msg_bill_generated
+                    onDone(true)
+                }
+                is ReceiptResult.Failure -> {
+                    _isBusy.value = false
+                    _errorRes.value = res.error.toStringRes()
+                    onDone(false)
+                }
+            }
+        }
+    }
+
+    fun updateAdvanceDeductionSettings(
+        mode: AdvanceDeductionMode,
+        fixedAmount: String
+    ) {
+        viewModelScope.launch {
+            settingsRepository.updateAdvanceDeductionSettings(mode, fixedAmount)
+            _snackbarRes.value = R.string.r6_msg_advance_mode_saved
         }
     }
 

@@ -23,6 +23,7 @@ import com.omkar.dairy.domain.model.FeedPaymentStatus
 import com.omkar.dairy.domain.model.FeedProduct
 import com.omkar.dairy.domain.model.FeedPurchase
 import com.omkar.dairy.domain.model.FeedPurchaseItem
+import com.omkar.dairy.domain.model.FeedPurchasePaymentStatus
 import com.omkar.dairy.domain.model.FeedPurchaseStatus
 import com.omkar.dairy.domain.model.FeedSettlementMode
 import com.omkar.dairy.domain.model.FeedStockMovement
@@ -76,7 +77,8 @@ internal fun FeedPurchaseItemEntity.toDomain() = FeedPurchaseItem(
     unitSnapshot = FeedUnit.fromCode(unitSnapshot),
     quantity = quantity,
     unitCost = LedgerValidation.parseExactScale2(unitCost),
-    lineTotal = LedgerValidation.parseExactScale2(lineTotal)
+    lineTotal = LedgerValidation.parseExactScale2(lineTotal),
+    weightPerBagKg = weightPerBagKg
 )
 
 internal fun FeedPurchaseEntity.toDomain(items: List<FeedPurchaseItem>) = FeedPurchase(
@@ -96,7 +98,8 @@ internal fun FeedPurchaseEntity.toDomain(items: List<FeedPurchaseItem>) = FeedPu
     remarks = remarks,
     items = items,
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    paymentStatus = FeedPurchasePaymentStatus.fromCode(paymentStatus)
 )
 
 internal fun FeedOrderItemEntity.toDomain() = FeedOrderItem(
@@ -132,7 +135,8 @@ internal fun FeedOrderEntity.toDomain(items: List<FeedOrderItem>) = FeedOrder(
     remarks = remarks,
     items = items,
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    paymentMethod = PaymentMode.fromCode(paymentMethod)
 )
 
 internal fun FeedCustomerPaymentEntity.toDomain() = FeedCustomerPayment(

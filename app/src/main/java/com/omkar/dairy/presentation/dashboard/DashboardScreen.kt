@@ -133,6 +133,7 @@ fun DashboardScreen(
     onOpenExpenses: () -> Unit = {},
     onOpenFinanceHub: (Int) -> Unit = {},
     onOpenAnalytics: () -> Unit = {},
+    onOpenAttendance: () -> Unit = {},
     onLoggedOut: () -> Unit = {}
 ) {
     val contentState by viewModel.contentState.collectAsStateWithLifecycle()
@@ -227,14 +228,29 @@ fun DashboardScreen(
                             )
                         }
 
-                        // C2. Finance & Profit/Loss Summary Card (Phase 14)
+                        // C1. Customer Present / Absent Attendance Dashboard Shortcut (Req 2)
                         item {
-                            FinanceDashboardSummaryCard(
-                                summary = financeSummary,
-                                onOpenHub = { onOpenFinanceHub(0) },
-                                onOpenProfitLoss = { onOpenFinanceHub(3) },
-                                onOpenAnalytics = onOpenAnalytics
-                            )
+                            OutlinedButton(
+                                onClick = onOpenAttendance,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("dashboard_open_attendance_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Groups,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = appString(R.string.r6_attendance_title),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
 
                         // D. 3-Column Module Grid Section Header
@@ -279,6 +295,16 @@ fun DashboardScreen(
                                     Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
+                        }
+
+                        // C2. Finance & Profit/Loss Summary Card (Phase 14)
+                        item {
+                            FinanceDashboardSummaryCard(
+                                summary = financeSummary,
+                                onOpenHub = { onOpenFinanceHub(0) },
+                                onOpenProfitLoss = { onOpenFinanceHub(3) },
+                                onOpenAnalytics = onOpenAnalytics
+                            )
                         }
 
                         // App Helper & Visual Guide Card on Main Dashboard (read-only helpline)

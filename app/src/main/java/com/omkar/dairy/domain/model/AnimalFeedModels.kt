@@ -60,6 +60,23 @@ enum class FeedPaymentStatus {
     }
 }
 
+enum class FeedPurchasePaymentStatus {
+    PAID,
+    PARTIALLY_PAID,
+    UNPAID;
+
+    companion object {
+        fun fromCode(code: String?): FeedPurchasePaymentStatus =
+            entries.firstOrNull { it.name == code } ?: UNPAID
+
+        fun compute(total: BigDecimal, paid: BigDecimal): FeedPurchasePaymentStatus = when {
+            paid.compareTo(BigDecimal.ZERO) <= 0 -> UNPAID
+            paid.compareTo(total) >= 0 -> PAID
+            else -> PARTIALLY_PAID
+        }
+    }
+}
+
 enum class FeedLedgerEntryType {
     SALE_ORDER,
     LEGACY_SALE,
@@ -139,6 +156,16 @@ data class FeedProduct(
             .setScale(2, RoundingMode.HALF_UP)
 }
 
+data class FeedSupplierSummary(
+    val supplierName: String,
+    val supplierMobile: String?,
+    val purchaseCount: Int,
+    val totalPurchasedAmount: BigDecimal,
+    val totalPaidAmount: BigDecimal,
+    val outstandingAmount: BigDecimal,
+    val lastPurchaseDate: String?
+)
+
 data class FeedDashboardStats(
     val totalProducts: Int = 0,
     val activeProducts: Int = 0,
@@ -147,7 +174,11 @@ data class FeedDashboardStats(
     val totalCustomerOutstanding: BigDecimal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
     val totalSupplierPayable: BigDecimal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
     val todayFeedSales: BigDecimal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
-    val monthlyFeedSales: BigDecimal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+    val monthlyFeedSales: BigDecimal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+    val totalPurchasedQty: Double = 0.0,
+    val totalSoldQty: Double = 0.0,
+    val totalAvailableStockQty: Double = 0.0,
+    val supplierSummaries: List<FeedSupplierSummary> = emptyList()
 )
 
 data class FeedStockMovement(
@@ -172,7 +203,8 @@ data class FeedStockMovement(
 data class FeedPurchaseLineInput(
     val productId: Long,
     val quantity: Double,
-    val unitCost: BigDecimal
+    val unitCost: BigDecimal,
+    val weightPerBagKg: Double = 0.0
 )
 
 data class FeedPurchaseItem(
@@ -183,7 +215,8 @@ data class FeedPurchaseItem(
     val unitSnapshot: FeedUnit,
     val quantity: Double,
     val unitCost: BigDecimal,
-    val lineTotal: BigDecimal
+    val lineTotal: BigDecimal,
+    val weightPerBagKg: Double = 0.0
 )
 
 data class FeedPurchase(
@@ -203,7 +236,8 @@ data class FeedPurchase(
     val remarks: String?,
     val items: List<FeedPurchaseItem>,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val paymentStatus: FeedPurchasePaymentStatus = FeedPurchasePaymentStatus.compute(totalAmount, paidAmount)
 )
 
 data class FeedSaleLineInput(
@@ -245,7 +279,8 @@ data class FeedOrder(
     val remarks: String?,
     val items: List<FeedOrderItem>,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val paymentMethod: PaymentMode = PaymentMode.CASH
 )
 
 data class FeedCustomerPayment(

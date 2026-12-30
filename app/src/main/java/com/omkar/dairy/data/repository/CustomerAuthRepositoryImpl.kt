@@ -43,6 +43,7 @@ import com.omkar.dairy.domain.model.DairyProfile
 import com.omkar.dairy.domain.model.DomainResult
 import com.omkar.dairy.domain.model.FeedCustomerLedgerDetail
 import com.omkar.dairy.domain.model.LedgerTransaction
+import com.omkar.dairy.domain.model.LedgerTransactionStatus
 import com.omkar.dairy.domain.model.LedgerTransactionWithBalance
 import com.omkar.dairy.domain.model.MilkCollection
 import com.omkar.dairy.domain.model.MilkType
@@ -1181,10 +1182,15 @@ class CustomerAuthRepositoryImpl(
             val cid = activeCustomerIdFromSession(session) ?: return@flatMapLatest flowOf(emptyList())
             combine(
                 observeAuthorizedCustomerContext(session),
-                adjustmentDao.observeAdjustmentsForCustomer(cid)
-            ) { authCtx, rows ->
+                adjustmentDao.observeAdjustmentsForCustomer(cid),
+                ledgerDao.observeTransactionsForCustomer(cid)
+            ) { authCtx, rows, txs ->
                 if (authCtx == null) return@combine emptyList()
-                rows.filter { it.customerId == cid }.map { it.toDomain() }
+                val reversedIds = txs
+                    .filter { it.status == LedgerTransactionStatus.REVERSED.name }
+                    .map { it.transactionId }
+                    .toSet()
+                rows.filter { it.customerId == cid }.map { it.toDomain(reversedIds) }
             }
         }
     }

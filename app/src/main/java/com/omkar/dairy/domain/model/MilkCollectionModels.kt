@@ -116,6 +116,7 @@ enum class CollectionError {
     FAT_OUT_OF_RANGE,
     INVALID_SNF,
     SNF_OUT_OF_RANGE,
+    RATE_NOT_AVAILABLE,
     DUPLICATE_ENTRY,
     RECORD_NOT_FOUND,
     CANNOT_DELETE_CONFIRMED_COLLECTION,
@@ -129,3 +130,69 @@ sealed interface CollectionResult<out T> {
     data class Success<T>(val data: T) : CollectionResult<T>
     data class Failure(val error: CollectionError) : CollectionResult<Nothing>
 }
+
+enum class AttendanceFilter {
+    ALL,
+    PRESENT,
+    ABSENT,
+    MORNING_ABSENT,
+    EVENING_ABSENT,
+    COW,
+    BUFFALO
+}
+
+data class CustomerAttendanceRow(
+    val customerId: Long,
+    val customerCode: String,
+    val customerName: String,
+    val mobileNumber: String,
+    val milkType: MilkType,
+    val dateIso: String,
+    val morningPresent: Boolean,
+    val morningLiters: Double,
+    val eveningPresent: Boolean,
+    val eveningLiters: Double
+) {
+    val isPresent: Boolean get() = morningPresent || eveningPresent
+    val totalLiters: Double get() = morningLiters + eveningLiters
+}
+
+data class CustomerAttendanceSummary(
+    val dateIso: String,
+    val totalActiveCustomers: Int = 0,
+    val presentCustomers: Int = 0,
+    val absentCustomers: Int = 0,
+    val morningPresentCount: Int = 0,
+    val morningAbsentCount: Int = 0,
+    val eveningPresentCount: Int = 0,
+    val eveningAbsentCount: Int = 0,
+    val cowActiveCount: Int = 0,
+    val cowPresentCount: Int = 0,
+    val cowAbsentCount: Int = 0,
+    val cowLiters: Double = 0.0,
+    val buffaloActiveCount: Int = 0,
+    val buffaloPresentCount: Int = 0,
+    val buffaloAbsentCount: Int = 0,
+    val buffaloLiters: Double = 0.0,
+    val rows: List<CustomerAttendanceRow> = emptyList()
+)
+
+data class AttendanceDateReportRow(
+    val dateIso: String,
+    val totalActiveCustomers: Int,
+    val presentCount: Int,
+    val absentCount: Int,
+    val morningPresentCount: Int,
+    val eveningPresentCount: Int,
+    val cowLiters: Double,
+    val buffaloLiters: Double
+)
+
+data class AttendanceReportData(
+    val startDate: String,
+    val endDate: String,
+    val dailyRows: List<AttendanceDateReportRow> = emptyList(),
+    val totalDays: Int = 0,
+    val totalPresentInstances: Int = 0,
+    val totalAbsentInstances: Int = 0
+)

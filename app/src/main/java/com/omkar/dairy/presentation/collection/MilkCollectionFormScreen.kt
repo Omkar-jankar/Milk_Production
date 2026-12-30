@@ -633,11 +633,24 @@ fun MilkCollectionFormScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Text(
-                                        text = appString(R.string.rate_chart_save_check_hint),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    val hasQualityInputs =
+                                        CollectionValidation.parsePositiveDecimal(state.fatText) != null &&
+                                            CollectionValidation.parsePositiveDecimal(state.snfText) != null
+                                    if (hasQualityInputs) {
+                                        Text(
+                                            text = appString(R.string.err_rate_not_available_marathi),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.testTag("collection_rate_unavailable_alert")
+                                        )
+                                    } else {
+                                        Text(
+                                            text = appString(R.string.rate_chart_save_check_hint),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
 
                                 is RateLookupResult.Calculated -> {
@@ -695,15 +708,20 @@ fun MilkCollectionFormScreen(
                         }
                     }
 
-                    state.formError?.let { errId ->
-                        InfoBannerCard(
-                            text = appString(errId),
-                            icon = Icons.Rounded.WarningAmber,
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.testTag("collection_form_error_banner")
-                        )
-                    }
+                    val showingInlineRateAlert = state.ratePreview is RateLookupResult.Pending &&
+                        CollectionValidation.parsePositiveDecimal(state.fatText) != null &&
+                        CollectionValidation.parsePositiveDecimal(state.snfText) != null
+                    state.formError
+                        ?.takeUnless { it == R.string.err_rate_not_available_marathi && showingInlineRateAlert }
+                        ?.let { errId ->
+                            InfoBannerCard(
+                                text = appString(errId),
+                                icon = Icons.Rounded.WarningAmber,
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.testTag("collection_form_error_banner")
+                            )
+                        }
 
                     Spacer(modifier = Modifier.height(16.dp))
                 }

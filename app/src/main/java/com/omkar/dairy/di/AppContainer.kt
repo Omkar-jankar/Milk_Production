@@ -146,7 +146,7 @@ class AppContainer(context: Context) {
     }
 
     val rateRepository: RateRepository by lazy {
-        RateRepositoryImpl(database, rateProvider, appContext)
+        RateRepositoryImpl(database, rateProvider, appContext, sessionPreferences)
     }
 
     val milkCollectionRepository: MilkCollectionRepository by lazy {
@@ -184,7 +184,8 @@ class AppContainer(context: Context) {
             context = appContext,
             database = database,
             connectivityMonitor = connectivityMonitor,
-            cloudSlipService = customerCloudSlipService
+            cloudSlipService = customerCloudSlipService,
+            sessionPreferences = sessionPreferences
         )
     }
 

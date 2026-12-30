@@ -3,6 +3,8 @@ package com.omkar.dairy.domain.repository
 import com.omkar.dairy.domain.model.MilkCollection
 import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.model.PendingCollectionEvaluation
+import com.omkar.dairy.domain.model.RateAdjustmentDirection
+import com.omkar.dairy.domain.model.RateAdjustmentType
 import com.omkar.dairy.domain.model.RateAuditLog
 import com.omkar.dairy.domain.model.RateChart
 import com.omkar.dairy.domain.model.RateChartSummary
@@ -121,4 +123,15 @@ interface RateRepository {
         rateChartId: Long,
         reason: String
     ): RateResult<Unit>
+
+    suspend fun adjustRateChartRates(
+        sourceChartId: Long,
+        direction: RateAdjustmentDirection,
+        adjustmentType: RateAdjustmentType,
+        adjustmentValue: BigDecimal,
+        effectiveFrom: String,
+        newChartName: String? = null,
+        remarks: String? = null,
+        activateImmediately: Boolean = true
+    ): RateResult<RateChart>
 }

@@ -21,12 +21,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -36,13 +38,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -69,6 +77,26 @@ fun CollectionHistoryScreen(
     onOpenDetails: (Long) -> Unit
 ) {
     val state by viewModel.historyUiState.collectAsStateWithLifecycle()
+    val selectedIds by viewModel.selectedCollectionIds.collectAsStateWithLifecycle()
+    val bulkBusy by viewModel.bulkDeleteBusy.collectAsStateWithLifecycle()
+    val bulkFeedback by viewModel.bulkDeleteFeedback.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var selectionMode by remember { mutableStateOf(false) }
+    var showBulkDeleteDialog by remember { mutableStateOf(false) }
+
+    val selectableIds = remember(state.items) {
+        state.items.filter { !it.isDeleted && !it.isReversed }.map { it.collectionId }
+    }
+
+    val feedbackText = bulkFeedback?.let { (resId, arg) ->
+        if (arg != null) appString(resId, arg) else appString(resId)
+    }
+    LaunchedEffect(feedbackText) {
+        if (feedbackText != null) {
+            snackbarHostState.showSnackbar(feedbackText)
+            viewModel.consumeBulkDeleteFeedback()
+        }
+    }
 
     val hasActiveExtraFilters = state.query.startDate.isNotBlank() ||
         state.query.endDate.isNotBlank() ||
@@ -102,6 +130,24 @@ fun CollectionHistoryScreen(
                 actions = {
                     IconButton(
                         onClick = {
+                            if (selectionMode) {
+                                viewModel.clearCollectionSelection()
+                                selectionMode = false
+                            } else {
+                                selectionMode = true
+                            }
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("history_toggle_select_mode_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Checklist,
+                            contentDescription = appString(R.string.r6_select_multiple)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
                             viewModel.syncDraftFilterFromHistory()
                             onOpenFilters()
                         },
@@ -122,7 +168,8 @@ fun CollectionHistoryScreen(
                     actionIconContentColor = Color.White
                 )
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -335,15 +382,52 @@ fun CollectionHistoryScreen(
                     }
 
                     else -> {
+                        if (selectionMode || selectedIds.isNotEmpty()) {
+                            BulkCollectionSelectionBar(
+                                selectedCount = selectedIds.size,
+                                totalSelectableCount = selectableIds.size,
+                                isBusy = bulkBusy,
+                                onSelectAll = { viewModel.selectAllCollections(selectableIds) },
+                                onClearSelection = {
+                                    viewModel.clearCollectionSelection()
+                                    selectionMode = false
+                                },
+                                onRequestBulkDelete = { showBulkDeleteDialog = true }
+                            )
+                        }
                         LazyColumn(
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(state.items, key = { it.collectionId }) { item ->
-                                CollectionEntryCard(
-                                    item = item,
-                                    onClick = { onOpenDetails(item.collectionId) }
-                                )
+                                val canSelect = !item.isDeleted && !item.isReversed
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (selectionMode || selectedIds.isNotEmpty()) {
+                                        Checkbox(
+                                            checked = item.collectionId in selectedIds,
+                                            enabled = canSelect,
+                                            onCheckedChange = {
+                                                viewModel.toggleCollectionSelection(item.collectionId)
+                                            },
+                                            modifier = Modifier.testTag("history_select_${item.collectionId}")
+                                        )
+                                    }
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        CollectionEntryCard(
+                                            item = item,
+                                            onClick = {
+                                                if (selectionMode && canSelect) {
+                                                    viewModel.toggleCollectionSelection(item.collectionId)
+                                                } else {
+                                                    onOpenDetails(item.collectionId)
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
                             }
                             if (state.canLoadMore) {
                                 item {
@@ -362,5 +446,19 @@ fun CollectionHistoryScreen(
                 }
             }
         }
+    }
+
+    if (showBulkDeleteDialog) {
+        BulkCollectionDeleteDialog(
+            selectedCount = selectedIds.size,
+            isBusy = bulkBusy,
+            onDismiss = { showBulkDeleteDialog = false },
+            onConfirm = { reason ->
+                showBulkDeleteDialog = false
+                viewModel.bulkDeleteSelectedCollections(reason) {
+                    selectionMode = false
+                }
+            }
+        )
     }
 }

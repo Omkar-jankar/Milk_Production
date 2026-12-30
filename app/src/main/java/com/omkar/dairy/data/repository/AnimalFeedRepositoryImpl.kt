@@ -41,7 +41,9 @@ import com.omkar.dairy.domain.model.FeedPaymentStatus
 import com.omkar.dairy.domain.model.FeedProduct
 import com.omkar.dairy.domain.model.FeedPurchase
 import com.omkar.dairy.domain.model.FeedPurchaseLineInput
+import com.omkar.dairy.domain.model.FeedPurchasePaymentStatus
 import com.omkar.dairy.domain.model.FeedPurchaseStatus
+import com.omkar.dairy.domain.model.FeedSupplierSummary
 import com.omkar.dairy.domain.model.FeedReportData
 import com.omkar.dairy.domain.model.FeedReportFilter
 import com.omkar.dairy.domain.model.FeedReportType
@@ -204,12 +206,44 @@ class AnimalFeedRepositoryImpl(
                     observeCustomerSummaries()
                 ) { products, purchases, orders, customerSummaries ->
                     val completedOrders = orders.filter { it.status == FeedOrderStatus.COMPLETED }
+                    val completedPurchases = purchases.filter { it.status == FeedPurchaseStatus.COMPLETED }
                     val todaySales = completedOrders
                         .filter { it.saleDate == todayIso }
                         .fold(AnimalFeedValidation.ZERO) { acc, o -> acc.add(o.totalAmount) }
                     val monthlySales = completedOrders
                         .filter { it.saleDate.startsWith(monthPrefix) }
                         .fold(AnimalFeedValidation.ZERO) { acc, o -> acc.add(o.totalAmount) }
+                    val totalPurchasedQty = AnimalFeedValidation.roundStock3(
+                        completedPurchases.sumOf { p -> p.items.sumOf { it.quantity } }
+                    )
+                    val totalSoldQty = AnimalFeedValidation.roundStock3(
+                        completedOrders.sumOf { o -> o.items.sumOf { it.quantity } }
+                    )
+                    val totalAvailableStockQty = AnimalFeedValidation.roundStock3(
+                        products.filter { it.isActive }.sumOf { it.stockQuantity.coerceAtLeast(0.0) }
+                    )
+                    val supplierSummaries = completedPurchases
+                        .groupBy { it.supplierName.trim().lowercase() }
+                        .values
+                        .map { group ->
+                            val latest = group.maxByOrNull { it.purchaseDate + "|" + it.createdAt }
+                            FeedSupplierSummary(
+                                supplierName = latest?.supplierName ?: group.first().supplierName,
+                                supplierMobile = group.firstNotNullOfOrNull { it.supplierMobile?.takeIf { m -> m.isNotBlank() } },
+                                purchaseCount = group.size,
+                                totalPurchasedAmount = AnimalFeedValidation.scale2(
+                                    group.fold(AnimalFeedValidation.ZERO) { acc, p -> acc.add(p.totalAmount) }
+                                ),
+                                totalPaidAmount = AnimalFeedValidation.scale2(
+                                    group.fold(AnimalFeedValidation.ZERO) { acc, p -> acc.add(p.paidAmount) }
+                                ),
+                                outstandingAmount = AnimalFeedValidation.scale2(
+                                    group.fold(AnimalFeedValidation.ZERO) { acc, p -> acc.add(p.pendingAmount) }
+                                ),
+                                lastPurchaseDate = latest?.purchaseDate
+                            )
+                        }
+                        .sortedByDescending { it.outstandingAmount }
                     FeedDashboardStats(
                         totalProducts = products.size,
                         activeProducts = products.count { it.isActive },
@@ -222,7 +256,11 @@ class AnimalFeedRepositoryImpl(
                         ),
                         totalSupplierPayable = AnimalFeedValidation.computeSupplierPayable(purchases),
                         todayFeedSales = AnimalFeedValidation.scale2(todaySales),
-                        monthlyFeedSales = AnimalFeedValidation.scale2(monthlySales)
+                        monthlyFeedSales = AnimalFeedValidation.scale2(monthlySales),
+                        totalPurchasedQty = totalPurchasedQty,
+                        totalSoldQty = totalSoldQty,
+                        totalAvailableStockQty = totalAvailableStockQty,
+                        supplierSummaries = supplierSummaries
                     )
                 }
             }
@@ -795,6 +833,7 @@ class AnimalFeedRepositoryImpl(
                     paidAmount = scaledPaid.toPlainString(),
                     pendingAmount = pendingAmt.toPlainString(),
                     paymentMode = paymentMode.name,
+                    paymentStatus = FeedPurchasePaymentStatus.compute(totalAmt, scaledPaid).name,
                     status = FeedPurchaseStatus.COMPLETED.name,
                     remarks = cleanRemarks,
                     isDeleted = false,
@@ -863,7 +902,8 @@ class AnimalFeedRepositoryImpl(
                             unitSnapshot = latestProd.unit,
                             quantity = addQty,
                             unitCost = line.unitCost.toPlainString(),
-                            lineTotal = lineTotal.toPlainString()
+                            lineTotal = lineTotal.toPlainString(),
+                            weightPerBagKg = line.weightPerBagKg.coerceAtLeast(0.0)
                         )
                     )
                 }
@@ -933,10 +973,12 @@ class AnimalFeedRepositoryImpl(
                 }
                 val nextPaid = AnimalFeedValidation.scale2(currentPaid.add(scaledPay))
                 val nextPending = AnimalFeedValidation.scale2(currentPending.subtract(scaledPay))
+                val totalPurchaseAmt = LedgerValidation.parseExactScale2(existing.totalAmount)
                 val updated = existing.copy(
                     paidAmount = nextPaid.toPlainString(),
                     pendingAmount = nextPending.toPlainString(),
                     paymentMode = paymentMode.name,
+                    paymentStatus = FeedPurchasePaymentStatus.compute(totalPurchaseAmt, nextPaid).name,
                     updatedAt = now,
                     recordVersion = existing.recordVersion + 1,
                     syncStatus = SyncRecordStatus.PENDING.name,
@@ -1069,7 +1111,8 @@ class AnimalFeedRepositoryImpl(
         items: List<FeedSaleLineInput>,
         settlementMode: FeedSettlementMode,
         paidAtSaleAmount: BigDecimal,
-        remarks: String?
+        remarks: String?,
+        paymentMethod: PaymentMode
     ): FeedResult<FeedOrder> = withContext(Dispatchers.IO) {
         val tenant = requireActiveOwnerTenantForWrite()
             ?: return@withContext FeedResult.Failure(FeedError.UNAUTHORIZED_ACCESS)
@@ -1163,6 +1206,7 @@ class AnimalFeedRepositoryImpl(
                     billDeductedAmount = effectiveBillDeducted.toPlainString(),
                     pendingDueAmount = effectivePendingDue.toPlainString(),
                     settlementMode = settlementMode.name,
+                    paymentMethod = paymentMethod.name,
                     linkedDuesTxId = null,
                     linkedAdjustmentTxId = null,
                     status = FeedOrderStatus.COMPLETED.name,

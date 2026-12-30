@@ -95,6 +95,10 @@ interface SettingsRepository {
         fatVariationTolerance: Double = 0.5,
         snfVariationTolerance: Double = 0.5
     )
+    suspend fun updateAdvanceDeductionSettings(
+        mode: com.omkar.dairy.domain.model.AdvanceDeductionMode,
+        fixedAmount: String
+    )
     suspend fun markLocalDatabaseRefreshed()
 }
 

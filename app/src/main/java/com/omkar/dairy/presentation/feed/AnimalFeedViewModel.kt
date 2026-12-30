@@ -315,6 +315,7 @@ class AnimalFeedViewModel(
         settlementMode: FeedSettlementMode,
         paidAtSaleAmount: BigDecimal,
         remarks: String?,
+        paymentMethod: PaymentMode = PaymentMode.CASH,
         onSuccess: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -325,7 +326,8 @@ class AnimalFeedViewModel(
                 items = items,
                 settlementMode = settlementMode,
                 paidAtSaleAmount = paidAtSaleAmount,
-                remarks = remarks
+                remarks = remarks,
+                paymentMethod = paymentMethod
             )
             _isBusy.value = false
             when (res) {

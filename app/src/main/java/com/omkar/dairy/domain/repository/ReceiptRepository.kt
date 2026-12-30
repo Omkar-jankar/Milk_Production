@@ -1,5 +1,6 @@
 package com.omkar.dairy.domain.repository
 
+import com.omkar.dairy.domain.model.AdvanceDeductionMode
 import com.omkar.dairy.domain.model.AppLanguage
 import com.omkar.dairy.domain.model.CloudSlipSaveOutcome
 import com.omkar.dairy.domain.model.CustomerCloudSlipMetadata
@@ -10,6 +11,8 @@ import com.omkar.dairy.domain.model.ReceiptRecord
 import com.omkar.dairy.domain.model.ReceiptResult
 import com.omkar.dairy.domain.model.ShareChannel
 import com.omkar.dairy.domain.model.ShareMessageDraft
+import com.omkar.dairy.domain.model.TenDayBillPreview
+import com.omkar.dairy.domain.model.TenDayBillRecord
 import com.omkar.dairy.domain.model.TenDayMilkSlipData
 import kotlinx.coroutines.flow.Flow
 import java.io.File
@@ -33,6 +36,31 @@ interface ReceiptRepository {
         startDate: String,
         endDate: String
     ): TenDayMilkSlipData?
+
+    suspend fun getTenDayBillPreview(
+        customerId: Long,
+        startDate: String,
+        endDate: String
+    ): TenDayBillPreview?
+
+    suspend fun generateOrUpdateTenDayBill(
+        customerId: Long,
+        startDate: String,
+        endDate: String,
+        mode: AdvanceDeductionMode,
+        appliedAdvanceDeduction: BigDecimal,
+        appliedFeedDeduction: BigDecimal,
+        reason: String?,
+        language: AppLanguage = AppLanguage.MARATHI
+    ): ReceiptResult<TenDayBillRecord>
+
+    fun observeBillsForCustomer(customerId: Long): Flow<List<TenDayBillRecord>>
+
+    suspend fun getBillsForPeriod(
+        customerId: Long,
+        startDate: String,
+        endDate: String
+    ): List<TenDayBillRecord>
 
     suspend fun getOrBuildSalarySlipsForPeriod(
         customerId: Long,

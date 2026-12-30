@@ -104,7 +104,8 @@ interface AnimalFeedRepository {
         items: List<FeedSaleLineInput>,
         settlementMode: FeedSettlementMode,
         paidAtSaleAmount: BigDecimal = BigDecimal.ZERO,
-        remarks: String? = null
+        remarks: String? = null,
+        paymentMethod: PaymentMode = PaymentMode.CASH
     ): FeedResult<FeedOrder>
 
     suspend fun deductOrderFromMilkBill(orderId: Long): FeedResult<FeedOrder>

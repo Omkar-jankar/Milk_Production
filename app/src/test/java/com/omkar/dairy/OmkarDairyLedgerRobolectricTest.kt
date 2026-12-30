@@ -148,8 +148,8 @@ class OmkarDairyLedgerRobolectricTest {
         assertEquals(1, milkTxCount)
         assertEquals(BigDecimal("600.00"), txListAfterEdit.first().transaction.creditAmount)
 
-        // 4. Save PENDING Buffalo collection (5L) -> isolated from finalized milk bill until rate added & recalculated
-        val pendingCol = (collectionRepository.saveCollection(
+        // 4. Unrated Buffalo collection is blocked on save; insert synthetic legacy PENDING row to verify isolation & recalculation
+        val blockedPending = collectionRepository.saveCollection(
             customerId = customer.customerId,
             collectionDate = "2026-11-12",
             session = CollectionSession.EVENING,
@@ -157,7 +157,27 @@ class OmkarDairyLedgerRobolectricTest {
             liters = 5.0,
             fat = 6.5,
             snf = 9.0
-        ) as CollectionResult.Success).data
+        )
+        assertEquals(CollectionResult.Failure(com.omkar.dairy.domain.model.CollectionError.RATE_NOT_AVAILABLE), blockedPending)
+        val pendingColId = database.milkCollectionDao().insert(
+            com.omkar.dairy.data.entity.MilkCollectionEntity(
+                customerId = customer.customerId,
+                customerCodeSnapshot = customer.customerCode,
+                customerNameSnapshot = customer.customerName,
+                mobileNumberSnapshot = customer.mobileNumber,
+                collectionDate = "2026-11-12",
+                session = CollectionSession.EVENING.name,
+                milkType = MilkType.BUFFALO.name,
+                liters = 5.0,
+                fat = 6.5,
+                snf = 9.0,
+                rateStatus = RateStatus.PENDING.name,
+                pendingReason = "NO_ACTIVE_CHART",
+                createdAt = System.currentTimeMillis(),
+                modifiedAt = System.currentTimeMillis()
+            )
+        )
+        val pendingCol = collectionRepository.getCollectionById(pendingColId)!!
         assertEquals(RateStatus.PENDING, pendingCol.rateStatus)
 
         summary = ledgerRepository.observeCustomerFinancialSummary(customer.customerId).first()!!

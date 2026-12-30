@@ -123,6 +123,7 @@ fun TenDaySalarySlipScreen(
     var showCustomerPicker by remember { mutableStateOf(false) }
     var pendingSaveReceiptId by remember { mutableStateOf<Long?>(null) }
     var editingSalarySlip by remember { mutableStateOf<CustomerSalarySlip?>(null) }
+    var showBillEditorDialog by remember { mutableStateOf(false) }
 
     val saveLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
@@ -535,6 +536,33 @@ fun TenDaySalarySlipScreen(
                     }
 
                     slip != null -> {
+                        // Req 4: Show Advance Deduction Breakdown ONLY AFTER the 10-day bill is generated.
+                        val finalized = slip.finalizedBill
+                        if (finalized != null) {
+                            item {
+                                PostBillAdvanceBreakdownCard(
+                                    bill = finalized,
+                                    onEditBill = { showBillEditorDialog = true }
+                                )
+                            }
+                        } else if (slip.billPreview != null) {
+                            item {
+                                Button(
+                                    onClick = { showBillEditorDialog = true },
+                                    enabled = !isBusy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("generate_ten_day_bill_button")
+                                ) {
+                                    Icon(Icons.Rounded.Calculate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(appString(R.string.r6_generate_bill_title))
+                                }
+                            }
+                        }
+
                         item {
                             TenDaySlipDocumentCard(slip = slip)
                         }
@@ -637,6 +665,23 @@ fun TenDaySalarySlipScreen(
             },
             onCancelAndCorrect = {
                 viewModel.dismissTenDaySaveVariationAlert()
+            }
+        )
+    }
+
+    if (showBillEditorDialog && slip?.billPreview != null) {
+        GenerateOrEditTenDayBillDialog(
+            preview = slip.billPreview,
+            isBusy = isBusy,
+            onDismiss = { showBillEditorDialog = false },
+            onConfirmGenerate = { mode, appliedAdv, appliedFeed, reason ->
+                viewModel.generateOrUpdateTenDayBill(
+                    mode = mode,
+                    appliedAdvanceDeduction = appliedAdv,
+                    appliedFeedDeduction = appliedFeed,
+                    reason = reason,
+                    onDone = { ok -> if (ok) showBillEditorDialog = false }
+                )
             }
         )
     }

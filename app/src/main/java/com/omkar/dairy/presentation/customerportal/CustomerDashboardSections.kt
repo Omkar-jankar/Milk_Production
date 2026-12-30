@@ -403,8 +403,9 @@ fun CustomerAdvanceSection(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     adjustments.forEach { adj ->
+                        val suffix = if (adj.isReversed) " • ${appString(R.string.label_adjustment_reversed)}" else ""
                         MetricRow(
-                            "${DateTimeFormatterUtil.formatIndianDate(adj.adjustmentDate)} (${adj.adjustmentKind.name})",
+                            "${DateTimeFormatterUtil.formatIndianDate(adj.adjustmentDate)} (${adj.adjustmentKind.name})$suffix",
                             formatInr(adj.adjustmentAmount)
                         )
                     }

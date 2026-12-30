@@ -1,10 +1,12 @@
 package com.omkar.dairy.domain.repository
 
 import com.omkar.dairy.domain.model.ActivityLogItem
+import com.omkar.dairy.domain.model.AttendanceReportData
 import com.omkar.dairy.domain.model.CollectionFilterQuery
 import com.omkar.dairy.domain.model.CollectionResult
 import com.omkar.dairy.domain.model.CollectionSession
 import com.omkar.dairy.domain.model.CollectionSummary
+import com.omkar.dairy.domain.model.CustomerAttendanceSummary
 import com.omkar.dairy.domain.model.MilkCollection
 import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.rate.RateLookupResult
@@ -58,6 +60,20 @@ interface MilkCollectionRepository {
         collectionId: Long,
         reason: String
     ): CollectionResult<Unit>
+
+    suspend fun softDeleteCollectionsBulk(
+        collectionIds: List<Long>,
+        reason: String
+    ): CollectionResult<Int>
+
+    fun observeAttendanceForDate(dateIso: String): Flow<CustomerAttendanceSummary>
+
+    suspend fun getAttendanceForDate(dateIso: String): CustomerAttendanceSummary
+
+    suspend fun getAttendanceReport(
+        startDate: String,
+        endDate: String
+    ): AttendanceReportData
 
     suspend fun getRecentValidCollectionsForVariation(
         customerId: Long,

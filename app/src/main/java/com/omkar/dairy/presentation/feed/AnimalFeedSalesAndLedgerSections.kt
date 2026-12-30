@@ -147,7 +147,8 @@ fun FeedSalesTab(
                                     color = OmkarColors.NavyInk
                                 )
                                 Text(
-                                    text = "${DateTimeFormatterUtil.formatIndianDate(order.saleDate)} • ${feedSettlementDisplayLabel(order.settlementMode)}",
+                                    text = "${DateTimeFormatterUtil.formatIndianDate(order.saleDate)} • ${feedSettlementDisplayLabel(order.settlementMode)}" +
+                                        if (order.settlementMode == FeedSettlementMode.CASH_PAID) " (${paymentModeLabel(order.paymentMethod)})" else "",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = OmkarColors.NavyMuted
                                 )
@@ -602,7 +603,8 @@ fun FeedSaleCreateDialog(
         items: List<FeedSaleLineInput>,
         mode: FeedSettlementMode,
         paidAtSale: BigDecimal,
-        remarks: String?
+        remarks: String?,
+        paymentMethod: PaymentMode
     ) -> Unit
 ) {
     val activeProducts = remember(products) { products.filter { it.isActive && it.stockQuantity > 0.0 } }
@@ -616,13 +618,23 @@ fun FeedSaleCreateDialog(
     var linePriceStr by remember { mutableStateOf(selectedProduct?.sellingPrice?.toPlainString() ?: "") }
     val cart = remember { mutableStateListOf<FeedSaleLineInput>() }
 
-    var settlementMode by remember { mutableStateOf(FeedSettlementMode.CREDIT_DUE) }
-    var paidAtSaleStr by remember { mutableStateOf("0") }
+    // Exactly two payment options in the Feed Sales Form:
+    // 1. DEDUCT_FROM_BILL (BILL_DEDUCTION)
+    // 2. CASH_PAID (CASH_PAYMENT with Cash/UPI/Bank Transfer/Other sub-selector)
+    var settlementMode by remember { mutableStateOf(FeedSettlementMode.DEDUCT_FROM_BILL) }
+    var cashPaymentMethod by remember { mutableStateOf(PaymentMode.CASH) }
     var remarks by remember { mutableStateOf("") }
 
     val cartTotal = cart.fold(BigDecimal.ZERO) { acc, line ->
         acc.add(BigDecimal.valueOf(line.quantity).multiply(line.unitPrice))
     }.setScale(2, RoundingMode.HALF_UP)
+
+    val selectedAvailableStock = selectedProduct?.let { prod ->
+        val alreadyInCart = cart.filter { it.productId == prod.productId }.sumOf { it.quantity }
+        (prod.stockQuantity - alreadyInCart).coerceAtLeast(0.0)
+    } ?: 0.0
+    val requestedQty = lineQtyStr.trim().toDoubleOrNull() ?: 0.0
+    val isOversellLine = selectedProduct != null && requestedQty > selectedAvailableStock + 1e-6
 
     if (showCustomerPicker) {
         CustomerSelectorDialog(
@@ -680,11 +692,23 @@ fun FeedSaleCreateDialog(
                         )
                     }
                 }
+                selectedProduct?.let { prod ->
+                    Text(
+                        text = appString(
+                            R.string.r6_feed_available_stock_badge,
+                            "${formatFeedQty(selectedAvailableStock)} ${feedUnitDisplayLabel(prod.unit)}"
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (selectedAvailableStock > 0.0) OmkarColors.TealPrimary else OmkarColors.ErrorRed
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = lineQtyStr,
                         onValueChange = { lineQtyStr = it },
                         label = { Text(appString(R.string.p13_label_qty)) },
+                        isError = isOversellLine,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -698,11 +722,12 @@ fun FeedSaleCreateDialog(
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedButton(
+                        enabled = selectedProduct != null && requestedQty > 0.0 && !isOversellLine,
                         onClick = {
                             val p = selectedProduct ?: return@OutlinedButton
                             val q = lineQtyStr.trim().toDoubleOrNull() ?: 0.0
                             val rate = linePriceStr.trim().toBigDecimalOrNull() ?: BigDecimal.ZERO
-                            if (q > 0.0 && rate > BigDecimal.ZERO) {
+                            if (q > 0.0 && rate > BigDecimal.ZERO && q <= selectedAvailableStock + 1e-6) {
                                 cart.add(FeedSaleLineInput(p.productId, q, rate))
                             }
                         },
@@ -710,6 +735,13 @@ fun FeedSaleCreateDialog(
                     ) {
                         Text(appString(R.string.p13_action_add_item))
                     }
+                }
+                if (isOversellLine) {
+                    Text(
+                        text = appString(R.string.r6_feed_oversell_warning),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OmkarColors.ErrorRed
+                    )
                 }
                 if (cart.isNotEmpty()) {
                     Text(
@@ -735,24 +767,35 @@ fun FeedSaleCreateDialog(
                         }
                     }
                 }
+                Text(appString(R.string.r6_feed_sale_payment_option_label), style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FeedSettlementMode.entries.forEach { sm ->
-                        FilterChip(
-                            selected = settlementMode == sm,
-                            onClick = { settlementMode = sm },
-                            label = { Text(feedSettlementDisplayLabel(sm)) }
-                        )
-                    }
-                }
-                if (settlementMode == FeedSettlementMode.CREDIT_DUE) {
-                    OutlinedTextField(
-                        value = paidAtSaleStr,
-                        onValueChange = { paidAtSaleStr = it },
-                        label = { Text(appString(R.string.p13_field_paid_amount)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    FilterChip(
+                        selected = settlementMode == FeedSettlementMode.DEDUCT_FROM_BILL,
+                        onClick = { settlementMode = FeedSettlementMode.DEDUCT_FROM_BILL },
+                        label = { Text(appString(R.string.r6_feed_opt_bill_deduction)) }
                     )
+                    FilterChip(
+                        selected = settlementMode == FeedSettlementMode.CASH_PAID,
+                        onClick = { settlementMode = FeedSettlementMode.CASH_PAID },
+                        label = { Text(appString(R.string.r6_feed_opt_cash_payment)) }
+                    )
+                }
+                if (settlementMode == FeedSettlementMode.CASH_PAID) {
+                    Text(appString(R.string.r6_feed_payment_method_label), style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            PaymentMode.CASH,
+                            PaymentMode.UPI,
+                            PaymentMode.BANK_TRANSFER,
+                            PaymentMode.OTHER
+                        ).forEach { pm ->
+                            FilterChip(
+                                selected = cashPaymentMethod == pm,
+                                onClick = { cashPaymentMethod = pm },
+                                label = { Text(paymentModeLabel(pm)) }
+                            )
+                        }
+                    }
                 }
                 OutlinedTextField(
                     value = remarks,
@@ -768,12 +811,16 @@ fun FeedSaleCreateDialog(
                 enabled = !isBusy && selectedCustomer != null && cart.isNotEmpty(),
                 onClick = {
                     val cust = selectedCustomer ?: return@Button
-                    val paid = if (settlementMode == FeedSettlementMode.CREDIT_DUE) {
-                        paidAtSaleStr.trim().toBigDecimalOrNull() ?: BigDecimal.ZERO
-                    } else {
-                        BigDecimal.ZERO
-                    }
-                    onSave(cust.customerId, dateIso, cart.toList(), settlementMode, paid, remarks.ifBlank { null })
+                    val paid = if (settlementMode == FeedSettlementMode.CASH_PAID) cartTotal else BigDecimal.ZERO
+                    onSave(
+                        cust.customerId,
+                        dateIso,
+                        cart.toList(),
+                        settlementMode,
+                        paid,
+                        remarks.ifBlank { null },
+                        cashPaymentMethod
+                    )
                 },
                 modifier = Modifier.testTag("p13_save_sale_button")
             ) {

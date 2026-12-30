@@ -68,6 +68,7 @@ import com.omkar.dairy.domain.model.FeedMovementType
 import com.omkar.dairy.domain.model.FeedProduct
 import com.omkar.dairy.domain.model.FeedPurchase
 import com.omkar.dairy.domain.model.FeedPurchaseLineInput
+import com.omkar.dairy.domain.model.FeedPurchasePaymentStatus
 import com.omkar.dairy.domain.model.FeedPurchaseStatus
 import com.omkar.dairy.domain.model.FeedStockMovement
 import com.omkar.dairy.domain.model.FeedUnit
@@ -158,6 +159,32 @@ fun FeedOverviewTab(
                         value = formatRupees(stats.totalSupplierPayable),
                         accentColor = if (stats.totalSupplierPayable > BigDecimal.ZERO) OmkarColors.WarningAmber else OmkarColors.SuccessGreen,
                         containerColor = if (stats.totalSupplierPayable > BigDecimal.ZERO) OmkarColors.WarningBg else OmkarColors.SuccessBg,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LedgerMetricTile(
+                        label = appString(R.string.r6_feed_kpi_purchased_qty),
+                        value = formatFeedQty(stats.totalPurchasedQty),
+                        accentColor = OmkarColors.NavyInk,
+                        containerColor = OmkarColors.MintSoftBackground,
+                        modifier = Modifier.weight(1f)
+                    )
+                    LedgerMetricTile(
+                        label = appString(R.string.r6_feed_kpi_sold_qty),
+                        value = formatFeedQty(stats.totalSoldQty),
+                        accentColor = OmkarColors.TealPrimary,
+                        containerColor = OmkarColors.MintSoftBackground,
+                        modifier = Modifier.weight(1f)
+                    )
+                    LedgerMetricTile(
+                        label = appString(R.string.r6_feed_kpi_available_qty),
+                        value = formatFeedQty(stats.totalAvailableStockQty),
+                        accentColor = if (stats.totalAvailableStockQty > 0.0) OmkarColors.SuccessGreen else OmkarColors.ErrorRed,
+                        containerColor = OmkarColors.MintSurface,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -326,6 +353,61 @@ fun FeedOverviewTab(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = OmkarColors.ErrorRed
+                        )
+                    }
+                }
+            }
+        }
+
+        if (stats.supplierSummaries.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = appString(R.string.r6_feed_supplier_summary_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = OmkarColors.NavyInk
+                )
+            }
+            items(stats.supplierSummaries, key = { "supp_${it.supplierName}" }) { sup ->
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = OmkarColors.PureWhite),
+                    border = BorderStroke(1.dp, OmkarColors.DividerStroke),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = sup.supplierName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = OmkarColors.NavyInk
+                            )
+                            Text(
+                                text = "${sup.purchaseCount} • ${appString(R.string.p13_label_total)}: ${formatRupees(sup.totalPurchasedAmount)} | ${appString(R.string.p13_label_paid)}: ${formatRupees(sup.totalPaidAmount)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OmkarColors.NavyMuted
+                            )
+                            sup.lastPurchaseDate?.let { lastDate ->
+                                Text(
+                                    text = DateTimeFormatterUtil.formatIndianDate(lastDate),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OmkarColors.NavyMuted
+                                )
+                            }
+                        }
+                        Text(
+                            text = formatRupees(sup.outstandingAmount),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (sup.outstandingAmount > BigDecimal.ZERO) OmkarColors.WarningAmber else OmkarColors.SuccessGreen
                         )
                     }
                 }
@@ -671,16 +753,31 @@ fun FeedPurchasesTab(
                             }
                             if (isCancelled) {
                                 FeedStatusBadge(appString(R.string.p13_status_cancelled), OmkarColors.ErrorBg, OmkarColors.ErrorRed)
-                            } else if (p.pendingAmount > BigDecimal.ZERO) {
-                                FeedStatusBadge(appString(R.string.p13_status_due), OmkarColors.WarningBg, OmkarColors.WarningAmber)
                             } else {
-                                FeedStatusBadge(appString(R.string.p13_status_settled), OmkarColors.SuccessBg, OmkarColors.SuccessGreen)
+                                when (p.paymentStatus) {
+                                    FeedPurchasePaymentStatus.PAID -> FeedStatusBadge(
+                                        appString(R.string.r6_feed_pay_status_paid),
+                                        OmkarColors.SuccessBg,
+                                        OmkarColors.SuccessGreen
+                                    )
+                                    FeedPurchasePaymentStatus.PARTIALLY_PAID -> FeedStatusBadge(
+                                        appString(R.string.r6_feed_pay_status_partial),
+                                        OmkarColors.WarningBg,
+                                        OmkarColors.WarningAmber
+                                    )
+                                    FeedPurchasePaymentStatus.UNPAID -> FeedStatusBadge(
+                                        appString(R.string.r6_feed_pay_status_unpaid),
+                                        OmkarColors.ErrorBg,
+                                        OmkarColors.ErrorRed
+                                    )
+                                }
                             }
                         }
 
                         p.items.forEach { item ->
+                            val bagSuffix = if (item.weightPerBagKg > 0.0) " (${formatFeedQty(item.weightPerBagKg)} kg/bag)" else ""
                             Text(
-                                text = "• ${item.productNameSnapshot}: ${formatFeedQty(item.quantity)} ${feedUnitDisplayLabel(item.unitSnapshot)} × ${formatRupees(item.unitCost)} = ${formatRupees(item.lineTotal)}",
+                                text = "• ${item.productNameSnapshot}$bagSuffix: ${formatFeedQty(item.quantity)} ${feedUnitDisplayLabel(item.unitSnapshot)} × ${formatRupees(item.unitCost)} = ${formatRupees(item.lineTotal)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = OmkarColors.NavyInk
                             )
@@ -997,6 +1094,7 @@ fun PurchaseCreateDialog(
     products: List<FeedProduct>,
     initialProduct: FeedProduct?,
     isBusy: Boolean,
+    existingSuppliers: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (
         dateIso: String,
@@ -1016,8 +1114,10 @@ fun PurchaseCreateDialog(
     var invoice by remember { mutableStateOf("") }
     var selectedProduct by remember { mutableStateOf(initialProduct ?: activeProducts.firstOrNull()) }
     var lineQtyStr by remember { mutableStateOf("1") }
+    var lineWeightKgStr by remember { mutableStateOf("") }
     var lineCostStr by remember { mutableStateOf(selectedProduct?.purchasePrice?.toPlainString() ?: "") }
     val cart = remember { mutableStateListOf<FeedPurchaseLineInput>() }
+    var payStatus by remember { mutableStateOf(FeedPurchasePaymentStatus.PAID) }
     var paidStr by remember { mutableStateOf("0") }
     var paymentMode by remember { mutableStateOf(PaymentMode.CASH) }
     var remarks by remember { mutableStateOf("") }
@@ -1026,6 +1126,16 @@ fun PurchaseCreateDialog(
     val cartTotal = cart.fold(BigDecimal.ZERO) { acc, item ->
         acc.add(BigDecimal.valueOf(item.quantity).multiply(item.unitCost))
     }.setScale(2, RoundingMode.HALF_UP)
+
+    val effectivePaid = when (payStatus) {
+        FeedPurchasePaymentStatus.PAID -> cartTotal
+        FeedPurchasePaymentStatus.UNPAID -> BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+        FeedPurchasePaymentStatus.PARTIALLY_PAID ->
+            (paidStr.trim().toBigDecimalOrNull() ?: BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+    }
+    val outstandingSupplier = cartTotal.subtract(effectivePaid).coerceAtLeast(BigDecimal.ZERO)
+        .setScale(2, RoundingMode.HALF_UP)
+    val paidExceedsTotal = payStatus == FeedPurchasePaymentStatus.PARTIALLY_PAID && effectivePaid > cartTotal
 
     if (showDatePicker) {
         LedgerIsoDatePickerDialog(
@@ -1058,6 +1168,17 @@ fun PurchaseCreateDialog(
                         .fillMaxWidth()
                         .testTag("p13_purchase_supplier_input")
                 )
+                if (existingSuppliers.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        existingSuppliers.take(6).forEach { sup ->
+                            FilterChip(
+                                selected = supplier.equals(sup, ignoreCase = true),
+                                onClick = { supplier = sup },
+                                label = { Text(sup) }
+                            )
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = mobile,
@@ -1093,11 +1214,21 @@ fun PurchaseCreateDialog(
                     OutlinedTextField(
                         value = lineQtyStr,
                         onValueChange = { lineQtyStr = it },
-                        label = { Text(appString(R.string.p13_label_qty)) },
+                        label = { Text(appString(R.string.r6_feed_bags_qty_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
+                    OutlinedTextField(
+                        value = lineWeightKgStr,
+                        onValueChange = { lineWeightKgStr = it },
+                        label = { Text(appString(R.string.r6_feed_weight_per_bag_label)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = lineCostStr,
                         onValueChange = { lineCostStr = it },
@@ -1110,12 +1241,16 @@ fun PurchaseCreateDialog(
                         onClick = {
                             val p = selectedProduct ?: return@OutlinedButton
                             val q = lineQtyStr.trim().toDoubleOrNull() ?: 0.0
+                            val wKg = lineWeightKgStr.trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
                             val cost = lineCostStr.trim().toBigDecimalOrNull() ?: BigDecimal.ZERO
                             if (q > 0.0 && cost > BigDecimal.ZERO) {
-                                cart.add(FeedPurchaseLineInput(p.productId, q, cost))
-                                paidStr = cart.fold(BigDecimal.ZERO) { acc, i ->
+                                cart.add(FeedPurchaseLineInput(p.productId, q, cost, wKg))
+                                val nextTotal = cart.fold(BigDecimal.ZERO) { acc, i ->
                                     acc.add(BigDecimal.valueOf(i.quantity).multiply(i.unitCost))
-                                }.setScale(2, RoundingMode.HALF_UP).toPlainString()
+                                }.setScale(2, RoundingMode.HALF_UP)
+                                if (payStatus == FeedPurchasePaymentStatus.PAID) {
+                                    paidStr = nextTotal.toPlainString()
+                                }
                             }
                         },
                         modifier = Modifier.minimumInteractiveComponentSize()
@@ -1132,13 +1267,14 @@ fun PurchaseCreateDialog(
                     )
                     cart.forEachIndexed { idx, line ->
                         val pName = activeProducts.firstOrNull { it.productId == line.productId }?.productName ?: "#${line.productId}"
+                        val wtText = if (line.weightPerBagKg > 0.0) " (${formatFeedQty(line.weightPerBagKg)} kg)" else ""
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "$pName: ${formatFeedQty(line.quantity)} × ${formatRupees(line.unitCost)}",
+                                text = "$pName$wtText: ${formatFeedQty(line.quantity)} × ${formatRupees(line.unitCost)}",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             TextButton(onClick = { cart.removeAt(idx) }) {
@@ -1147,21 +1283,62 @@ fun PurchaseCreateDialog(
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = paidStr,
-                    onValueChange = { paidStr = it },
-                    label = { Text(appString(R.string.p13_field_paid_amount)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Text(appString(R.string.r6_feed_payment_status_label), style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(PaymentMode.CASH, PaymentMode.UPI, PaymentMode.BANK_TRANSFER).forEach { pm ->
+                    FeedPurchasePaymentStatus.entries.forEach { st ->
+                        val label = when (st) {
+                            FeedPurchasePaymentStatus.PAID -> appString(R.string.r6_feed_pay_status_paid)
+                            FeedPurchasePaymentStatus.PARTIALLY_PAID -> appString(R.string.r6_feed_pay_status_partial)
+                            FeedPurchasePaymentStatus.UNPAID -> appString(R.string.r6_feed_pay_status_unpaid)
+                        }
                         FilterChip(
-                            selected = paymentMode == pm,
-                            onClick = { paymentMode = pm },
-                            label = { Text(paymentModeLabel(pm)) }
+                            selected = payStatus == st,
+                            onClick = {
+                                payStatus = st
+                                paidStr = when (st) {
+                                    FeedPurchasePaymentStatus.PAID -> cartTotal.toPlainString()
+                                    FeedPurchasePaymentStatus.UNPAID -> "0"
+                                    FeedPurchasePaymentStatus.PARTIALLY_PAID -> paidStr
+                                }
+                            },
+                            label = { Text(label) }
                         )
+                    }
+                }
+                if (payStatus == FeedPurchasePaymentStatus.PARTIALLY_PAID) {
+                    OutlinedTextField(
+                        value = paidStr,
+                        onValueChange = { paidStr = it },
+                        label = { Text(appString(R.string.p13_field_paid_amount)) },
+                        isError = paidExceedsTotal,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (cart.isNotEmpty()) {
+                    Text(
+                        text = "${appString(R.string.r6_feed_supplier_outstanding_label)}: ${formatRupees(outstandingSupplier)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (outstandingSupplier > BigDecimal.ZERO) OmkarColors.WarningAmber else OmkarColors.SuccessGreen
+                    )
+                }
+                if (payStatus != FeedPurchasePaymentStatus.UNPAID) {
+                    Text(appString(R.string.r6_feed_payment_method_label), style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            PaymentMode.CASH,
+                            PaymentMode.UPI,
+                            PaymentMode.BANK_TRANSFER,
+                            PaymentMode.OTHER
+                        ).forEach { pm ->
+                            FilterChip(
+                                selected = paymentMode == pm,
+                                onClick = { paymentMode = pm },
+                                label = { Text(paymentModeLabel(pm)) }
+                            )
+                        }
                     }
                 }
                 OutlinedTextField(
@@ -1175,16 +1352,15 @@ fun PurchaseCreateDialog(
         },
         confirmButton = {
             Button(
-                enabled = !isBusy && cart.isNotEmpty(),
+                enabled = !isBusy && cart.isNotEmpty() && !paidExceedsTotal,
                 onClick = {
-                    val paid = paidStr.trim().toBigDecimalOrNull() ?: BigDecimal.ZERO
                     onSave(
                         dateIso,
                         supplier,
                         mobile.ifBlank { null },
                         invoice.ifBlank { null },
                         cart.toList(),
-                        paid,
+                        effectivePaid,
                         paymentMode,
                         remarks.ifBlank { null }
                     )

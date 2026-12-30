@@ -708,7 +708,9 @@ object ReportCalculator {
 
         val validAdjustments = adjustments
             .filter { adj ->
-                adj.adjustmentDate in startDate..endDate &&
+                !adj.isReversed &&
+                    adj.adjustmentKind != AdvanceAdjustmentKind.REVERSED &&
+                    adj.adjustmentDate in startDate..endDate &&
                     adj.advanceId !in reversedAdvanceIds &&
                     adj.adjustmentId !in reversedAdjSourceIds &&
                     (adj.targetTransactionId == null || adj.targetTransactionId !in reversedTxIds)

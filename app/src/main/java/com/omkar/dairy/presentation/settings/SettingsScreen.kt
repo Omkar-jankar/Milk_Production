@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -63,7 +64,9 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -214,6 +217,14 @@ fun SettingsScreen(
                             subtitle = appString(R.string.settings_collection_rules_desc),
                             onClick = { viewModel.openDialog(SettingsActiveDialog.COLLECTION_RULES) },
                             testTag = "settings_collection_rules_item"
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        SettingsRowItem(
+                            icon = Icons.Rounded.AccountBalanceWallet,
+                            title = appString(R.string.r6_advance_mode_label),
+                            subtitle = com.omkar.dairy.presentation.receipts.advanceModeLabel(data.settings.advanceDeductionMode),
+                            onClick = { viewModel.openDialog(SettingsActiveDialog.ADVANCE_DEDUCTION_MODE) },
+                            testTag = "settings_advance_mode_item"
                         )
                     }
                 }
@@ -481,6 +492,59 @@ fun SettingsScreen(
                 confirmButton = {
                     TextButton(onClick = viewModel::dismissDialog) {
                         Text(appString(R.string.action_close))
+                    }
+                }
+            )
+        }
+
+        SettingsActiveDialog.ADVANCE_DEDUCTION_MODE -> {
+            var selectedMode by remember(data.settings) {
+                mutableStateOf(data.settings.advanceDeductionMode)
+            }
+            var fixedText by remember(data.settings) {
+                mutableStateOf(data.settings.fixedAdvanceDeductionAmount)
+            }
+            AlertDialog(
+                onDismissRequest = viewModel::dismissDialog,
+                icon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null) },
+                title = { Text(appString(R.string.r6_advance_mode_label)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.omkar.dairy.domain.model.AdvanceDeductionMode.entries.forEach { mode ->
+                            androidx.compose.material3.FilterChip(
+                                selected = selectedMode == mode,
+                                onClick = { selectedMode = mode },
+                                label = { Text(com.omkar.dairy.presentation.receipts.advanceModeLabel(mode)) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_adv_mode_${mode.name}")
+                            )
+                        }
+                        if (selectedMode == com.omkar.dairy.domain.model.AdvanceDeductionMode.FIXED_DEDUCTION) {
+                            OutlinedTextField(
+                                value = fixedText,
+                                onValueChange = { fixedText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                label = { Text(appString(R.string.r6_default_fixed_adv_label)) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_fixed_adv_input")
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = { viewModel.saveAdvanceDeductionSettings(selectedMode, fixedText) },
+                        modifier = Modifier.testTag("settings_save_adv_mode_btn")
+                    ) {
+                        Text(appString(R.string.action_save))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = viewModel::dismissDialog) {
+                        Text(appString(R.string.action_cancel))
                     }
                 }
             )

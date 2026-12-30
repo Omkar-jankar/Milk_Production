@@ -1,0 +1,13 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+*.map
+tsconfig.tsbuildinfo
+*.log
+*.pem
+*.key
+service-account*.json
+*-credentials.json
+.firebase

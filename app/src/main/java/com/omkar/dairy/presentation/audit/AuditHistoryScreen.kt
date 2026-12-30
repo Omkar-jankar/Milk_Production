@@ -700,4 +700,7 @@ private fun auditActionLabel(action: AuditActionType): String = when (action) {
     AuditActionType.SESSION_REVOCATION_RETRY_FAILED -> "Session Revocation Retry Failed"
     AuditActionType.STALE_SESSION_BLOCKED -> "Stale Session Blocked"
     AuditActionType.OWNER_SESSION_REAUTH_REQUIRED -> "Re-authentication Required"
+    AuditActionType.MILK_COLLECTION_BULK_DELETED -> appString(R.string.r6_bulk_delete_action)
+    AuditActionType.TEN_DAY_BILL_GENERATED -> appString(R.string.r6_generate_bill_title)
+    AuditActionType.TEN_DAY_BILL_EDITED -> appString(R.string.r6_bill_finalized_title)
 }

@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteConstraintException
 import androidx.room.withTransaction
 import com.omkar.dairy.data.audit.AuditRecorder
 import com.omkar.dairy.data.entity.ApplicationActivityEntity
+import com.omkar.dairy.data.entity.CustomerEntity
 import com.omkar.dairy.data.entity.CustomerLedgerTransactionEntity
 import com.omkar.dairy.data.entity.LedgerAuditEntity
 import com.omkar.dairy.data.entity.MilkCollectionEntity
@@ -16,6 +17,8 @@ import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.ActivityLogItem
 import com.omkar.dairy.domain.model.AppLanguage
+import com.omkar.dairy.domain.model.AttendanceDateReportRow
+import com.omkar.dairy.domain.model.AttendanceReportData
 import com.omkar.dairy.domain.model.AuditActionType
 import com.omkar.dairy.domain.model.AuditModule
 import com.omkar.dairy.domain.model.CollectionError
@@ -24,6 +27,8 @@ import com.omkar.dairy.domain.model.CollectionResult
 import com.omkar.dairy.domain.model.CollectionSession
 import com.omkar.dairy.domain.model.CollectionSummary
 import com.omkar.dairy.domain.model.CollectionValidationConfig
+import com.omkar.dairy.domain.model.CustomerAttendanceRow
+import com.omkar.dairy.domain.model.CustomerAttendanceSummary
 import com.omkar.dairy.domain.model.CustomerStatus
 import com.omkar.dairy.domain.model.LedgerSourceType
 import com.omkar.dairy.domain.model.LedgerTransactionStatus
@@ -315,6 +320,10 @@ class MilkCollectionRepositoryImpl(
                     return@withTransaction CollectionResult.Failure(CollectionError.DUPLICATE_ENTRY)
                 }
 
+                if (rateResult is RateLookupResult.Pending) {
+                    return@withTransaction CollectionResult.Failure(CollectionError.RATE_NOT_AVAILABLE)
+                }
+
                 val now = System.currentTimeMillis()
                 val rateColumns = buildRateFields(liters, rateResult)
                 val syncUuid = SyncQueueEnqueuer.newSyncUuid("COL")
@@ -498,6 +507,10 @@ class MilkCollectionRepositoryImpl(
                 )
                 if (duplicate != null) {
                     return@withTransaction CollectionResult.Failure(CollectionError.DUPLICATE_ENTRY)
+                }
+
+                if (rateResult is RateLookupResult.Pending) {
+                    return@withTransaction CollectionResult.Failure(CollectionError.RATE_NOT_AVAILABLE)
                 }
 
                 val now = System.currentTimeMillis()
@@ -824,6 +837,194 @@ class MilkCollectionRepositoryImpl(
         }
     }
 
+    override suspend fun softDeleteCollectionsBulk(
+        collectionIds: List<Long>,
+        reason: String
+    ): CollectionResult<Int> = withContext(Dispatchers.IO) {
+        if (!isAuthorizedWrite("milk_collection_bulk_delete")) {
+            return@withContext CollectionResult.Failure(CollectionError.UNAUTHORIZED_ACCESS)
+        }
+        val cleanIds = collectionIds.distinct().filter { it > 0L }
+        if (cleanIds.isEmpty()) {
+            return@withContext CollectionResult.Failure(CollectionError.RECORD_NOT_FOUND)
+        }
+        val cleanReason = reason.trim().ifEmpty {
+            return@withContext CollectionResult.Failure(CollectionError.REASON_REQUIRED)
+        }
+        try {
+            val result = database.withTransaction {
+                val now = System.currentTimeMillis()
+                val actor = AuditRecorder.resolveActorName(database)
+                val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
+                val timeStr = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(now))
+                var deletedCount = 0
+                val deletedSummaryIds = mutableListOf<Long>()
+
+                for (id in cleanIds) {
+                    val existing = collectionDao.getById(id) ?: continue
+                    if (existing.isDeleted || existing.isReversed) continue
+                    val snapJson = collectionSnapshotJson(existing)
+                    val updated = existing.copy(
+                        isDeleted = true,
+                        deletedAt = now,
+                        deletedBy = actor,
+                        deletionReason = cleanReason,
+                        modifiedAt = now,
+                        recordVersion = existing.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = existing.syncUuid.ifBlank { "COL_${existing.collectionId}" }
+                    )
+                    collectionDao.update(updated)
+                    MilkCollectionLedgerSync.syncInTransaction(
+                        database = database,
+                        collection = updated,
+                        actorName = actor,
+                        now = now
+                    )
+
+                    val amountSubtitle = if (existing.rateStatus == RateStatus.CALCULATED.name && !existing.totalAmount.isNullOrBlank()) {
+                        "CALCULATED • ₹${existing.totalAmount}"
+                    } else {
+                        existing.rateStatus
+                    }
+                    val displayDate = DateTimeFormatterUtil.formatIndianDate(existing.collectionDate)
+                    val recycleEntity = RecycleBinEntity(
+                        recycleUuid = SyncQueueEnqueuer.newSyncUuid("REC"),
+                        category = RecycleBinCategory.MILK_COLLECTION.name,
+                        entityTable = "milk_collections",
+                        originalRecordId = id,
+                        recordCodeOrKey = "COL-${existing.collectionId}",
+                        displayTitle = "${existing.customerNameSnapshot} • ${formatQty(existing.liters)} L (${existing.milkType})",
+                        displaySubtitle = "$displayDate • ${existing.session} • $amountSubtitle",
+                        snapshotJson = snapJson,
+                        deletedAt = now,
+                        deletedDate = dateStr,
+                        deletedTime = timeStr,
+                        deletedBy = actor,
+                        deletionReason = cleanReason,
+                        status = RecycleBinStatus.IN_BIN.name,
+                        syncStatus = SyncRecordStatus.PENDING.name
+                    )
+                    val recId = recycleBinDao.insert(recycleEntity)
+                    val savedRec = recycleEntity.copy(recycleId = recId)
+
+                    activityDao.insertActivity(
+                        ApplicationActivityEntity(
+                            action = "COLLECTION_BULK_DELETED",
+                            description = "Bulk deleted to Recycle Bin: ${existing.customerCodeSnapshot} • ${formatQty(existing.liters)} L (${existing.milkType})",
+                            createdAt = now,
+                            customerId = existing.customerId,
+                            collectionId = id,
+                            previousValue = formatAuditSnapshot(existing),
+                            newValue = "Moved to Recycle Bin ($cleanReason)"
+                        )
+                    )
+                    SyncQueueEnqueuer.enqueueMilkCollection(database, updated, "SOFT_DELETE", now)
+                    SyncQueueEnqueuer.enqueueRecycleBin(database, savedRec, "CREATE", now)
+                    deletedCount++
+                    deletedSummaryIds.add(id)
+                }
+
+                if (deletedCount == 0) {
+                    return@withTransaction CollectionResult.Failure(CollectionError.RECORD_NOT_FOUND)
+                }
+                markLocalUpdateLocked(now)
+
+                val bulkAudit = AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.MILK_COLLECTION,
+                    action = AuditActionType.MILK_COLLECTION_BULK_DELETED,
+                    recordId = deletedSummaryIds.joinToString(","),
+                    recordTitle = "Bulk delete ($deletedCount entries)",
+                    previousValue = "ACTIVE:$deletedCount",
+                    newValue = "IN_RECYCLE_BIN:$deletedCount",
+                    diffSummary = "Bulk soft-deleted IDs: ${deletedSummaryIds.joinToString(",")}",
+                    reasonOrRemark = cleanReason,
+                    performedByOverride = actor,
+                    createdAtMillis = now
+                )
+                SyncQueueEnqueuer.enqueueAuditHistory(database, bulkAudit, now)
+                CollectionResult.Success(deletedCount)
+            }
+            if (result is CollectionResult.Success) {
+                SyncScheduler.enqueueImmediateSync(context)
+            }
+            result
+        } catch (e: Exception) {
+            CollectionResult.Failure(CollectionError.DATABASE_ERROR)
+        }
+    }
+
+    override fun observeAttendanceForDate(dateIso: String): Flow<CustomerAttendanceSummary> {
+        val customersFlow = customerDao.observeActiveCustomersForCollection()
+        val collectionsFlow = collectionDao.observeValidCollectionsForDate(dateIso)
+        return kotlinx.coroutines.flow.combine(customersFlow, collectionsFlow) { customers, collections ->
+            computeAttendanceSummary(dateIso, customers, collections)
+        }
+    }
+
+    override suspend fun getAttendanceForDate(dateIso: String): CustomerAttendanceSummary =
+        withContext(Dispatchers.IO) {
+            val customers = customerDao.getActiveCustomersForAttendance()
+            val collections = collectionDao.getValidCollectionsForDate(dateIso)
+            computeAttendanceSummary(dateIso, customers, collections)
+        }
+
+    override suspend fun getAttendanceReport(
+        startDate: String,
+        endDate: String
+    ): AttendanceReportData = withContext(Dispatchers.IO) {
+        val safeStart = startDate.trim()
+        val safeEnd = endDate.trim()
+        if (safeStart.isBlank() || safeEnd.isBlank() || safeStart > safeEnd) {
+            return@withContext AttendanceReportData(startDate = safeStart, endDate = safeEnd)
+        }
+        val activeCustomers = customerDao.getActiveCustomersForAttendance()
+        val collections = collectionDao.getValidCollectionsBetween(safeStart, safeEnd)
+        val byDate = collections.groupBy { it.collectionDate }
+
+        val cal = java.util.Calendar.getInstance()
+        val startMillis = DateTimeFormatterUtil.isoDateToEpochMillis(safeStart)
+            ?: return@withContext AttendanceReportData(startDate = safeStart, endDate = safeEnd)
+        val endMillis = DateTimeFormatterUtil.isoDateToEpochMillis(safeEnd)
+            ?: return@withContext AttendanceReportData(startDate = safeStart, endDate = safeEnd)
+        cal.timeInMillis = startMillis
+
+        val dailyRows = mutableListOf<AttendanceDateReportRow>()
+        var totalPresent = 0
+        var totalAbsent = 0
+        var guard = 0
+        while (cal.timeInMillis <= endMillis && guard < 366) {
+            val dIso = DateTimeFormatterUtil.todayIsoDate(cal.timeInMillis)
+            val summary = computeAttendanceSummary(dIso, activeCustomers, byDate[dIso].orEmpty())
+            dailyRows.add(
+                AttendanceDateReportRow(
+                    dateIso = dIso,
+                    totalActiveCustomers = summary.totalActiveCustomers,
+                    presentCount = summary.presentCustomers,
+                    absentCount = summary.absentCustomers,
+                    morningPresentCount = summary.morningPresentCount,
+                    eveningPresentCount = summary.eveningPresentCount,
+                    cowLiters = summary.cowLiters,
+                    buffaloLiters = summary.buffaloLiters
+                )
+            )
+            totalPresent += summary.presentCustomers
+            totalAbsent += summary.absentCustomers
+            cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+            guard++
+        }
+
+        AttendanceReportData(
+            startDate = safeStart,
+            endDate = safeEnd,
+            dailyRows = dailyRows,
+            totalDays = dailyRows.size,
+            totalPresentInstances = totalPresent,
+            totalAbsentInstances = totalAbsent
+        )
+    }
+
     override suspend fun reverseOrCorrectCollection(
         collectionId: Long,
         reason: String,
@@ -878,7 +1079,7 @@ class MilkCollectionRepositoryImpl(
                     ) {
                         return@withTransaction CollectionResult.Failure(CollectionError.SNF_OUT_OF_RANGE)
                     }
-                    rateProvider.lookupRate(
+                    val lookedUp = rateProvider.lookupRate(
                         RateLookupRequest(
                             collectionDate = existing.collectionDate,
                             session = CollectionSession.fromCode(existing.session),
@@ -887,6 +1088,10 @@ class MilkCollectionRepositoryImpl(
                             snf = s
                         )
                     )
+                    if (lookedUp is RateLookupResult.Pending) {
+                        return@withTransaction CollectionResult.Failure(CollectionError.RATE_NOT_AVAILABLE)
+                    }
+                    lookedUp
                 } else {
                     null
                 }
@@ -1191,6 +1396,97 @@ class MilkCollectionRepositoryImpl(
                 calculatedCount = calculatedCount,
                 pendingRateCount = pendingRateCount,
                 confirmedTotalAmount = CollectionMoneyCalculator.sumAmounts(confirmedAmounts)
+            )
+        }
+
+        fun computeAttendanceSummary(
+            dateIso: String,
+            activeCustomers: List<CustomerEntity>,
+            validCollections: List<MilkCollectionEntity>
+        ): CustomerAttendanceSummary {
+            val eligibleCustomers = activeCustomers.filter {
+                !it.isDeleted && it.status == CustomerStatus.ACTIVE.name
+            }
+            val validByCustomer = validCollections
+                .filter { !it.isDeleted && !it.isReversed && it.collectionDate == dateIso }
+                .groupBy { it.customerId }
+
+            var presentCount = 0
+            var absentCount = 0
+            var morningPresentCount = 0
+            var morningAbsentCount = 0
+            var eveningPresentCount = 0
+            var eveningAbsentCount = 0
+            var cowActiveCount = 0
+            var cowPresentCount = 0
+            var cowAbsentCount = 0
+            var cowLiters = 0.0
+            var buffaloActiveCount = 0
+            var buffaloPresentCount = 0
+            var buffaloAbsentCount = 0
+            var buffaloLiters = 0.0
+
+            val rows = eligibleCustomers.map { customer ->
+                val entries = validByCustomer[customer.customerId].orEmpty()
+                val morningEntries = entries.filter { it.session == CollectionSession.MORNING.name }
+                val eveningEntries = entries.filter { it.session == CollectionSession.EVENING.name }
+                val mPresent = morningEntries.isNotEmpty()
+                val ePresent = eveningEntries.isNotEmpty()
+                val mLiters = morningEntries.sumOf { it.liters }
+                val eLiters = eveningEntries.sumOf { it.liters }
+                val isPresent = mPresent || ePresent
+
+                if (isPresent) presentCount++ else absentCount++
+                if (mPresent) morningPresentCount++ else morningAbsentCount++
+                if (ePresent) eveningPresentCount++ else eveningAbsentCount++
+
+                val cMilkType = MilkType.fromCode(customer.milkType)
+                val cCowLiters = entries.filter { it.milkType == MilkType.COW.name }.sumOf { it.liters }
+                val cBufLiters = entries.filter { it.milkType == MilkType.BUFFALO.name }.sumOf { it.liters }
+                cowLiters += cCowLiters
+                buffaloLiters += cBufLiters
+
+                if (cMilkType == MilkType.COW || cMilkType == MilkType.BOTH) {
+                    cowActiveCount++
+                    if (entries.any { it.milkType == MilkType.COW.name }) cowPresentCount++ else cowAbsentCount++
+                }
+                if (cMilkType == MilkType.BUFFALO || cMilkType == MilkType.BOTH) {
+                    buffaloActiveCount++
+                    if (entries.any { it.milkType == MilkType.BUFFALO.name }) buffaloPresentCount++ else buffaloAbsentCount++
+                }
+
+                CustomerAttendanceRow(
+                    customerId = customer.customerId,
+                    customerCode = customer.customerCode,
+                    customerName = customer.customerName,
+                    mobileNumber = customer.mobileNumber,
+                    milkType = cMilkType,
+                    dateIso = dateIso,
+                    morningPresent = mPresent,
+                    morningLiters = mLiters,
+                    eveningPresent = ePresent,
+                    eveningLiters = eLiters
+                )
+            }
+
+            return CustomerAttendanceSummary(
+                dateIso = dateIso,
+                totalActiveCustomers = eligibleCustomers.size,
+                presentCustomers = presentCount,
+                absentCustomers = absentCount,
+                morningPresentCount = morningPresentCount,
+                morningAbsentCount = morningAbsentCount,
+                eveningPresentCount = eveningPresentCount,
+                eveningAbsentCount = eveningAbsentCount,
+                cowActiveCount = cowActiveCount,
+                cowPresentCount = cowPresentCount,
+                cowAbsentCount = cowAbsentCount,
+                cowLiters = cowLiters,
+                buffaloActiveCount = buffaloActiveCount,
+                buffaloPresentCount = buffaloPresentCount,
+                buffaloAbsentCount = buffaloAbsentCount,
+                buffaloLiters = buffaloLiters,
+                rows = rows
             )
         }
     }

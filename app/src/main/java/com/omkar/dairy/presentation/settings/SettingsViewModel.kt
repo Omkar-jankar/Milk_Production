@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.R
+import com.omkar.dairy.domain.model.AdvanceDeductionMode
 import com.omkar.dairy.domain.model.AppLanguage
 import com.omkar.dairy.domain.model.AppSettings
 import com.omkar.dairy.domain.model.AuthError
@@ -66,6 +67,7 @@ enum class SettingsActiveDialog {
     LANGUAGE,
     THEME,
     COLLECTION_RULES,
+    ADVANCE_DEDUCTION_MODE,
     BACKUP_PLACEHOLDER,
     PRIVACY_SECURITY,
     APP_INFO,
@@ -351,6 +353,19 @@ class SettingsViewModel(
             ownerRepository.logout(lockedByInactivity = false)
             _controls.update {
                 it.copy(activeDialog = SettingsActiveDialog.NONE, loggedOut = true)
+            }
+        }
+    }
+
+    fun saveAdvanceDeductionSettings(mode: AdvanceDeductionMode, fixedAmount: String) {
+        viewModelScope.launch {
+            val clean = fixedAmount.trim().ifBlank { "0.00" }
+            settingsRepository.updateAdvanceDeductionSettings(mode, clean)
+            _controls.update {
+                it.copy(
+                    activeDialog = SettingsActiveDialog.NONE,
+                    snackbarMessageRes = R.string.r6_msg_advance_mode_saved
+                )
             }
         }
     }

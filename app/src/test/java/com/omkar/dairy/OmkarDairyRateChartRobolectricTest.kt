@@ -77,8 +77,8 @@ class OmkarDairyRateChartRobolectricTest {
             remarks = null
         ) as CustomerResult.Success).data
 
-        // 1. Save a collection BEFORE rate chart exists -> must be PENDING
-        val pendingCol = (collectionRepository.saveCollection(
+        // 1. Save BEFORE rate chart exists -> rejected with RATE_NOT_AVAILABLE; insert legacy PENDING row for recalc test
+        val blockedBefore = collectionRepository.saveCollection(
             customerId = customer.customerId,
             collectionDate = "2026-11-20",
             session = CollectionSession.MORNING,
@@ -86,7 +86,27 @@ class OmkarDairyRateChartRobolectricTest {
             liters = 10.0,
             fat = 4.2,
             snf = 8.5
-        ) as CollectionResult.Success).data
+        )
+        assertEquals(CollectionResult.Failure(com.omkar.dairy.domain.model.CollectionError.RATE_NOT_AVAILABLE), blockedBefore)
+        val pendingColId = database.milkCollectionDao().insert(
+            com.omkar.dairy.data.entity.MilkCollectionEntity(
+                customerId = customer.customerId,
+                customerCodeSnapshot = customer.customerCode,
+                customerNameSnapshot = customer.customerName,
+                mobileNumberSnapshot = customer.mobileNumber,
+                collectionDate = "2026-11-20",
+                session = CollectionSession.MORNING.name,
+                milkType = MilkType.COW.name,
+                liters = 10.0,
+                fat = 4.2,
+                snf = 8.5,
+                rateStatus = RateStatus.PENDING.name,
+                pendingReason = "NO_ACTIVE_CHART",
+                createdAt = System.currentTimeMillis(),
+                modifiedAt = System.currentTimeMillis()
+            )
+        )
+        val pendingCol = collectionRepository.getCollectionById(pendingColId)!!
         assertEquals(RateStatus.PENDING, pendingCol.rateStatus)
         assertNull(pendingCol.ratePerLiter)
 
@@ -214,8 +234,8 @@ class OmkarDairyRateChartRobolectricTest {
         assertEquals(BigDecimal("42.00"), v2Col.ratePerLiter)
         assertEquals(BigDecimal("420.00"), v2Col.totalAmount)
 
-        // Buffalo collection on same date does NOT use Cow rate chart
-        val buffaloCol = (collectionRepository.saveCollection(
+        // Buffalo collection on same date does NOT use Cow rate chart -> rejected
+        val buffaloCol = collectionRepository.saveCollection(
             customerId = customer.customerId,
             collectionDate = "2026-11-25",
             session = CollectionSession.MORNING,
@@ -223,9 +243,8 @@ class OmkarDairyRateChartRobolectricTest {
             liters = 5.0,
             fat = 4.2,
             snf = 8.5
-        ) as CollectionResult.Success).data
-        assertEquals(RateStatus.PENDING, buffaloCol.rateStatus)
-        assertNotNull(buffaloCol.pendingReason)
+        )
+        assertEquals(CollectionResult.Failure(com.omkar.dairy.domain.model.CollectionError.RATE_NOT_AVAILABLE), buffaloCol)
     }
 
     @Test

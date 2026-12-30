@@ -121,6 +121,9 @@ interface CustomerDao {
     @Query("SELECT * FROM customers WHERE isDeleted = 0 AND status = 'ACTIVE' ORDER BY customerName COLLATE NOCASE ASC")
     fun observeActiveCustomersForCollection(): Flow<List<CustomerEntity>>
 
+    @Query("SELECT * FROM customers WHERE isDeleted = 0 AND status = 'ACTIVE' ORDER BY customerName COLLATE NOCASE ASC")
+    suspend fun getActiveCustomersForAttendance(): List<CustomerEntity>
+
     @Query("SELECT * FROM customers WHERE isDeleted = 0 ORDER BY customerName COLLATE NOCASE ASC")
     fun observeAllCustomers(): Flow<List<CustomerEntity>>
 

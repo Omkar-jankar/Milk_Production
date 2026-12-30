@@ -124,7 +124,9 @@ data class FeedPurchaseEntity(
     @ColumnInfo(defaultValue = "'PENDING'")
     val syncStatus: String = "PENDING",
     @ColumnInfo(defaultValue = "''")
-    val syncUuid: String = ""
+    val syncUuid: String = "",
+    @ColumnInfo(defaultValue = "'UNPAID'")
+    val paymentStatus: String = "UNPAID"
 )
 
 @Entity(
@@ -157,7 +159,9 @@ data class FeedPurchaseItemEntity(
     val unitSnapshot: String,
     val quantity: Double,
     val unitCost: String,
-    val lineTotal: String
+    val lineTotal: String,
+    @ColumnInfo(defaultValue = "0.0")
+    val weightPerBagKg: Double = 0.0
 )
 
 @Entity(
@@ -210,7 +214,9 @@ data class FeedOrderEntity(
     @ColumnInfo(defaultValue = "'PENDING'")
     val syncStatus: String = "PENDING",
     @ColumnInfo(defaultValue = "''")
-    val syncUuid: String = ""
+    val syncUuid: String = "",
+    @ColumnInfo(defaultValue = "'CASH'")
+    val paymentMethod: String = "CASH"
 )
 
 @Entity(

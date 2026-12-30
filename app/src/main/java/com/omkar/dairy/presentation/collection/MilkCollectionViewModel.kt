@@ -8,6 +8,8 @@ import com.example.R
 import com.omkar.dairy.data.repository.MilkCollectionRepositoryImpl
 import com.omkar.dairy.domain.model.ActivityLogItem
 import com.omkar.dairy.domain.model.AppSettings
+import com.omkar.dairy.domain.model.AttendanceFilter
+import com.omkar.dairy.domain.model.AttendanceReportData
 import com.omkar.dairy.domain.model.CollectionError
 import com.omkar.dairy.domain.model.CollectionFilterQuery
 import com.omkar.dairy.domain.model.CollectionMilkTypeFilter
@@ -18,6 +20,7 @@ import com.omkar.dairy.domain.model.CollectionSessionFilter
 import com.omkar.dairy.domain.model.CollectionSummary
 import com.omkar.dairy.domain.model.CollectionValidationConfig
 import com.omkar.dairy.domain.model.Customer
+import com.omkar.dairy.domain.model.CustomerAttendanceSummary
 import com.omkar.dairy.domain.model.CustomerStatus
 import com.omkar.dairy.domain.model.MilkCollection
 import com.omkar.dairy.domain.model.MilkType
@@ -259,9 +262,43 @@ class MilkCollectionViewModel(
     private val _detailsBusy = MutableStateFlow(false)
     val detailsBusy: StateFlow<Boolean> = _detailsBusy.asStateFlow()
 
+    // --- Req 2: Customer Present / Absent Attendance Dashboard ---
+    private val _attendanceDateIso = MutableStateFlow(DateTimeFormatterUtil.todayIsoDate())
+    val attendanceDateIso: StateFlow<String> = _attendanceDateIso.asStateFlow()
+
+    private val _attendanceFilter = MutableStateFlow(AttendanceFilter.ALL)
+    val attendanceFilter: StateFlow<AttendanceFilter> = _attendanceFilter.asStateFlow()
+
+    val attendanceSummaryState: StateFlow<CustomerAttendanceSummary> = _attendanceDateIso
+        .flatMapLatest { date ->
+            collectionRepository.observeAttendanceForDate(date)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = CustomerAttendanceSummary(dateIso = DateTimeFormatterUtil.todayIsoDate())
+        )
+
+    private val _attendanceReport = MutableStateFlow<AttendanceReportData?>(null)
+    val attendanceReport: StateFlow<AttendanceReportData?> = _attendanceReport.asStateFlow()
+
+    private val _attendanceReportLoading = MutableStateFlow(false)
+    val attendanceReportLoading: StateFlow<Boolean> = _attendanceReportLoading.asStateFlow()
+
+    // --- Req 3: Multi-select Bulk Delete ---
+    private val _selectedCollectionIds = MutableStateFlow<Set<Long>>(emptySet())
+    val selectedCollectionIds: StateFlow<Set<Long>> = _selectedCollectionIds.asStateFlow()
+
+    private val _bulkDeleteBusy = MutableStateFlow(false)
+    val bulkDeleteBusy: StateFlow<Boolean> = _bulkDeleteBusy.asStateFlow()
+
+    private val _bulkDeleteFeedback = MutableStateFlow<Pair<Int, Int?>?>(null)
+    val bulkDeleteFeedback: StateFlow<Pair<Int, Int?>?> = _bulkDeleteFeedback.asStateFlow()
+
     private var variationSamples: List<MilkCollection> = emptyList()
     private var variationSamplesKey: Triple<Long, MilkType, Int>? = null
     private var variationFetchJob: Job? = null
+    private var ratePreviewJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -565,34 +602,53 @@ class MilkCollectionViewModel(
     }
 
     private fun refreshRatePreview() {
+        ratePreviewJob?.cancel()
         val current = _formState.value
         val liters = CollectionValidation.parsePositiveDecimal(current.litersText)
         val fat = CollectionValidation.parsePositiveDecimal(current.fatText)
         val snf = CollectionValidation.parsePositiveDecimal(current.snfText)
         if (fat == null || snf == null) {
             _formState.update {
-                it.copy(ratePreview = RateLookupResult.Pending(), previewTotalAmount = null)
+                it.copy(
+                    ratePreview = RateLookupResult.Pending(),
+                    previewTotalAmount = null,
+                    formError = if (it.formError == R.string.err_rate_not_available_marathi) null else it.formError
+                )
             }
             return
         }
-        viewModelScope.launch {
+        val reqDate = current.collectionDateIso
+        val reqSession = current.session
+        val reqMilkType = current.milkType
+        ratePreviewJob = viewModelScope.launch {
             val result = collectionRepository.previewRate(
-                collectionDate = current.collectionDateIso,
-                session = current.session,
-                milkType = current.milkType,
+                collectionDate = reqDate,
+                session = reqSession,
+                milkType = reqMilkType,
                 fat = fat,
                 snf = snf
             )
             val total = when (result) {
                 is RateLookupResult.Pending -> null
                 is RateLookupResult.Calculated -> {
-                    if (liters != null) {
-                        CollectionMoneyCalculator.calculateTotal(liters, result.ratePerLiter)
+                    val latestLiters = CollectionValidation.parsePositiveDecimal(_formState.value.litersText)
+                    if (latestLiters != null) {
+                        CollectionMoneyCalculator.calculateTotal(latestLiters, result.ratePerLiter)
                     } else null
                 }
             }
             _formState.update {
-                it.copy(ratePreview = result, previewTotalAmount = total)
+                it.copy(
+                    ratePreview = result,
+                    previewTotalAmount = total,
+                    formError = if (result is RateLookupResult.Pending) {
+                        R.string.err_rate_not_available_marathi
+                    } else if (it.formError == R.string.err_rate_not_available_marathi) {
+                        null
+                    } else {
+                        it.formError
+                    }
+                )
             }
         }
     }
@@ -709,6 +765,7 @@ class MilkCollectionViewModel(
                         isEvaluatingVariation = false,
                         ratePreview = rateResult,
                         previewTotalAmount = null,
+                        formError = R.string.err_rate_not_available_marathi,
                         showRateChartMissingDialog = true,
                         missingRateReason = rateResult.reason
                     )
@@ -983,6 +1040,67 @@ class MilkCollectionViewModel(
         _detailsFeedback.value = null
     }
 
+    // --- Req 2 Actions ---
+    fun setAttendanceDate(dateIso: String) {
+        _attendanceDateIso.value = dateIso
+    }
+
+    fun setAttendanceFilter(filter: AttendanceFilter) {
+        _attendanceFilter.value = filter
+    }
+
+    fun loadAttendanceReport(startDate: String, endDate: String) {
+        viewModelScope.launch {
+            _attendanceReportLoading.value = true
+            _attendanceReport.value = collectionRepository.getAttendanceReport(startDate, endDate)
+            _attendanceReportLoading.value = false
+        }
+    }
+
+    // --- Req 3 Bulk Delete Actions ---
+    fun toggleCollectionSelection(collectionId: Long) {
+        _selectedCollectionIds.update { current ->
+            if (collectionId in current) current - collectionId else current + collectionId
+        }
+    }
+
+    fun selectAllCollections(ids: List<Long>) {
+        _selectedCollectionIds.value = ids.toSet()
+    }
+
+    fun clearCollectionSelection() {
+        _selectedCollectionIds.value = emptySet()
+    }
+
+    fun consumeBulkDeleteFeedback() {
+        _bulkDeleteFeedback.value = null
+    }
+
+    fun bulkDeleteSelectedCollections(reason: String, onDone: (Int) -> Unit = {}) {
+        val ids = _selectedCollectionIds.value.toList()
+        if (ids.isEmpty() || _bulkDeleteBusy.value) return
+        val cleanReason = reason.trim()
+        if (cleanReason.isEmpty()) {
+            _bulkDeleteFeedback.value = R.string.p9_dialog_reason_required to null
+            return
+        }
+        viewModelScope.launch {
+            _bulkDeleteBusy.value = true
+            when (val res = collectionRepository.softDeleteCollectionsBulk(ids, cleanReason)) {
+                is CollectionResult.Success -> {
+                    _bulkDeleteBusy.value = false
+                    _selectedCollectionIds.value = emptySet()
+                    _bulkDeleteFeedback.value = R.string.r6_msg_bulk_delete_success to res.data
+                    onDone(res.data)
+                }
+                is CollectionResult.Failure -> {
+                    _bulkDeleteBusy.value = false
+                    _bulkDeleteFeedback.value = mapDetailsCollectionError(res.error) to null
+                }
+            }
+        }
+    }
+
     @StringRes
     private fun mapDetailsCollectionError(error: CollectionError): Int = when (error) {
         CollectionError.CANNOT_DELETE_CONFIRMED_COLLECTION -> R.string.p9_err_collection_confirmed_cannot_delete
@@ -994,6 +1112,7 @@ class MilkCollectionViewModel(
         CollectionError.FAT_OUT_OF_RANGE -> R.string.err_collection_fat_range
         CollectionError.INVALID_SNF -> R.string.err_collection_snf_invalid
         CollectionError.SNF_OUT_OF_RANGE -> R.string.err_collection_snf_range
+        CollectionError.RATE_NOT_AVAILABLE -> R.string.err_rate_not_available_marathi
         else -> R.string.err_generic_db
     }
 
@@ -1020,6 +1139,12 @@ class MilkCollectionViewModel(
                     state.copy(snfError = R.string.err_collection_snf_invalid)
                 CollectionError.SNF_OUT_OF_RANGE ->
                     state.copy(snfError = R.string.err_collection_snf_range)
+                CollectionError.RATE_NOT_AVAILABLE ->
+                    state.copy(
+                        formError = R.string.err_rate_not_available_marathi,
+                        previewTotalAmount = null,
+                        showRateChartMissingDialog = true
+                    )
                 CollectionError.DUPLICATE_ENTRY ->
                     state.copy(formError = R.string.err_collection_duplicate_entry)
                 CollectionError.RECORD_NOT_FOUND ->

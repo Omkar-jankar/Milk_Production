@@ -151,6 +151,57 @@ data class TenDayDeductionRow(
     val currentAdditions: BigDecimal
 )
 
+data class TenDayBillRecord(
+    val billId: Long = 0L,
+    val ownerId: Long = 1L,
+    val dairyId: Long = 1L,
+    val customerId: Long,
+    val billNumber: String,
+    val periodStartDate: String,
+    val periodEndDate: String,
+    val billVersion: Int = 1,
+    val status: String = "FINALIZED", // FINALIZED or SUPERSEDED
+    val advanceDeductionMode: AdvanceDeductionMode = AdvanceDeductionMode.AUTO_DEDUCTION,
+    val milkAmount: BigDecimal,
+    val openingAdvanceBalance: BigDecimal,
+    val previousAdvanceDeductions: BigDecimal,
+    val defaultAdvanceDeduction: BigDecimal,
+    val appliedAdvanceDeduction: BigDecimal,
+    val remainingAdvanceBalance: BigDecimal,
+    val defaultFeedDeduction: BigDecimal,
+    val appliedFeedDeduction: BigDecimal,
+    val otherAdjustments: BigDecimal, // manualCredits - payments - manualDebits
+    val finalPayable: BigDecimal,
+    val isEdited: Boolean = false,
+    val editReason: String? = null,
+    val linkedAdvanceAdjId: Long? = null,
+    val linkedAdvanceTxId: Long? = null,
+    val linkedFeedAdjTxId: Long? = null,
+    val createdBy: String = "",
+    val modifiedBy: String = "",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
+data class TenDayBillPreview(
+    val customerId: Long,
+    val startDate: String,
+    val endDate: String,
+    val milkAmount: BigDecimal,
+    val openingAdvanceBalance: BigDecimal,
+    val previousAdvanceDeductions: BigDecimal,
+    val remainingAdvanceBeforeBill: BigDecimal,
+    val configuredMode: AdvanceDeductionMode,
+    val configuredFixedAdvance: BigDecimal,
+    val defaultAdvanceDeduction: BigDecimal,
+    val defaultFeedDeduction: BigDecimal,
+    val maxAllowedFeedDeduction: BigDecimal,
+    val cashPaidFeedExcluded: BigDecimal,
+    val otherAdjustments: BigDecimal, // manualCredits - payments - manualDebits
+    val defaultFinalPayable: BigDecimal,
+    val existingLatestBill: TenDayBillRecord? = null
+)
+
 data class TenDayMilkSlipData(
     val billNumber: String,
     val dairyProfile: DairyProfile?,
@@ -172,7 +223,9 @@ data class TenDayMilkSlipData(
     val cowDailyRows: List<TenDayDailyMilkRow> = emptyList(),
     val cowTotals: TenDayTotals? = null,
     val buffaloDailyRows: List<TenDayDailyMilkRow> = emptyList(),
-    val buffaloTotals: TenDayTotals? = null
+    val buffaloTotals: TenDayTotals? = null,
+    val finalizedBill: TenDayBillRecord? = null,
+    val billPreview: TenDayBillPreview? = null
 )
 
 data class CustomerSalarySlip(
@@ -233,6 +286,12 @@ enum class ReceiptError {
     FILE_SAVE_FAILED,
     INVALID_MONTH_YEAR,
     INVALID_SALARY_SLIP_DATA,
+    UNAUTHORIZED_ACCESS,
+    SESSION_EXPIRED,
+    INSUFFICIENT_ADVANCE_BALANCE,
+    INSUFFICIENT_FEED_BALANCE,
+    EDIT_REASON_REQUIRED,
+    INVALID_DEDUCTION_MODE,
     DATABASE_ERROR
 }
 

@@ -61,6 +61,18 @@ data class DairyProfile(
     val contactNumber: String = mobileNumber
 )
 
+enum class AdvanceDeductionMode {
+    AUTO_DEDUCTION,
+    NO_DEDUCTION,
+    FIXED_DEDUCTION;
+
+    companion object {
+        fun fromCode(code: String?): AdvanceDeductionMode {
+            return entries.firstOrNull { it.name == code } ?: AUTO_DEDUCTION
+        }
+    }
+}
+
 data class AppSettings(
     val language: AppLanguage = AppLanguage.MARATHI,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
@@ -79,7 +91,9 @@ data class AppSettings(
     val variationMinSamples: Int = 3,
     val qtyVariationPercent: Double = 25.0,
     val fatVariationTolerance: Double = 0.5,
-    val snfVariationTolerance: Double = 0.5
+    val snfVariationTolerance: Double = 0.5,
+    val advanceDeductionMode: AdvanceDeductionMode = AdvanceDeductionMode.AUTO_DEDUCTION,
+    val fixedAdvanceDeductionAmount: String = "0.00"
 )
 
 data class DashboardCollectionSummary(

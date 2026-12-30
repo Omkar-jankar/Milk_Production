@@ -131,7 +131,11 @@ data class AppSettingsEntity(
     @ColumnInfo(defaultValue = "0.5")
     val fatVariationTolerance: Double = 0.5,
     @ColumnInfo(defaultValue = "0.5")
-    val snfVariationTolerance: Double = 0.5
+    val snfVariationTolerance: Double = 0.5,
+    @ColumnInfo(defaultValue = "'AUTO_DEDUCTION'")
+    val advanceDeductionMode: String = "AUTO_DEDUCTION",
+    @ColumnInfo(defaultValue = "'0.00'")
+    val fixedAdvanceDeductionAmount: String = "0.00"
 )
 
 @Entity(
@@ -862,6 +866,69 @@ data class SalarySlipEntity(
     val syncUuid: String = "",
     val createdAt: Long,
     val updatedAt: Long
+)
+
+/**
+ * Non-destructive v18 table persisting generated/edited 10-day milk bills,
+ * advance deduction mode/breakdown snapshots, editable feed/advance overrides,
+ * and preserved version history (SUPERSEDED vs FINALIZED).
+ */
+@Entity(
+    tableName = "ten_day_bills",
+    foreignKeys = [
+        ForeignKey(
+            entity = CustomerEntity::class,
+            parentColumns = ["customerId"],
+            childColumns = ["customerId"],
+            onDelete = ForeignKey.RESTRICT
+        )
+    ],
+    indices = [
+        Index(value = ["ownerId", "dairyId"]),
+        Index(value = ["customerId"]),
+        Index(value = ["periodStartDate", "periodEndDate"]),
+        Index(value = ["customerId", "periodStartDate", "periodEndDate", "billVersion"], unique = true),
+        Index(value = ["status"])
+    ]
+)
+data class TenDayBillEntity(
+    @PrimaryKey(autoGenerate = true)
+    val billId: Long = 0L,
+    val ownerId: Long,
+    val dairyId: Long,
+    val customerId: Long,
+    val billNumber: String,
+    val periodStartDate: String,
+    val periodEndDate: String,
+    val billVersion: Int = 1,
+    val status: String = "FINALIZED", // FINALIZED or SUPERSEDED
+    val advanceDeductionMode: String = "AUTO_DEDUCTION",
+    val milkAmountText: String,
+    val openingAdvanceBalanceText: String,
+    val previousAdvanceDeductionsText: String,
+    val defaultAdvanceDeductionText: String,
+    val appliedAdvanceDeductionText: String,
+    val remainingAdvanceBalanceText: String,
+    val defaultFeedDeductionText: String,
+    val appliedFeedDeductionText: String,
+    val otherAdjustmentsText: String,
+    val finalPayableText: String,
+    @ColumnInfo(defaultValue = "0")
+    val isEdited: Boolean = false,
+    val editReason: String? = null,
+    val linkedAdvanceAdjId: Long? = null,
+    val linkedAdvanceTxId: Long? = null,
+    val linkedFeedAdjTxId: Long? = null,
+    val createdBy: String = "",
+    val modifiedBy: String = "",
+    val createdAt: Long,
+    val updatedAt: Long,
+    @ColumnInfo(defaultValue = "1")
+    val recordVersion: Int = 1,
+    @ColumnInfo(defaultValue = "'PENDING'")
+    val syncStatus: String = "PENDING",
+    @ColumnInfo(defaultValue = "''")
+    val syncUuid: String = ""
 )
 
 

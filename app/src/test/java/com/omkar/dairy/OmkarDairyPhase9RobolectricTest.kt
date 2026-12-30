@@ -287,6 +287,22 @@ class OmkarDairyPhase9RobolectricTest {
         ) as CustomerResult.Success).data
 
         val today = DateTimeFormatterUtil.todayIsoDate()
+        val bufChart = (rateRepo.createRateChart("Buffalo Dep Test", MilkType.BUFFALO, "2026-01-01", null, null) as RateResult.Success).data
+        rateRepo.addRateEntry(
+            rateChartId = bufChart.rateChartId,
+            entryMode = RateEntryMode.EXACT,
+            fatRaw = "6.5",
+            snfRaw = "9.0",
+            fatMinRaw = "",
+            fatMaxRaw = "",
+            snfMinRaw = "",
+            snfMaxRaw = "",
+            rateRaw = "58.00",
+            effectiveFrom = "2026-01-01",
+            remarks = null,
+            status = RateEntryStatus.ACTIVE
+        )
+        rateRepo.activateRateChart(bufChart.rateChartId)
         val colRes = collectionRepo.saveCollection(
             customerId = custB.customerId,
             collectionDate = today,
@@ -359,8 +375,8 @@ class OmkarDairyPhase9RobolectricTest {
 
         val today = DateTimeFormatterUtil.todayIsoDate()
 
-        // 1. No active rate chart yet -> collection is PENDING
-        val pendingCol = (collectionRepo.saveCollection(
+        // 1. No active rate chart yet -> save blocked with RATE_NOT_AVAILABLE; insert legacy PENDING row for soft-delete/restore check
+        val blockedPending = collectionRepo.saveCollection(
             customerId = customer.customerId,
             collectionDate = today,
             session = CollectionSession.EVENING,
@@ -368,7 +384,27 @@ class OmkarDairyPhase9RobolectricTest {
             liters = 10.0,
             fat = 4.2,
             snf = 8.6
-        ) as CollectionResult.Success).data
+        )
+        assertEquals(CollectionResult.Failure(CollectionError.RATE_NOT_AVAILABLE), blockedPending)
+        val pendingColId = database.milkCollectionDao().insert(
+            com.omkar.dairy.data.entity.MilkCollectionEntity(
+                customerId = customer.customerId,
+                customerCodeSnapshot = customer.customerCode,
+                customerNameSnapshot = customer.customerName,
+                mobileNumberSnapshot = customer.mobileNumber,
+                collectionDate = today,
+                session = CollectionSession.EVENING.name,
+                milkType = MilkType.COW.name,
+                liters = 10.0,
+                fat = 4.2,
+                snf = 8.6,
+                rateStatus = RateStatus.PENDING.name,
+                pendingReason = "NO_ACTIVE_CHART",
+                createdAt = System.currentTimeMillis(),
+                modifiedAt = System.currentTimeMillis()
+            )
+        )
+        val pendingCol = collectionRepo.getCollectionById(pendingColId)!!
         assertEquals(RateStatus.PENDING, pendingCol.rateStatus)
 
         assertTrue(collectionRepo.softDeletePendingCollection(pendingCol.collectionId, "Entered wrong shift") is CollectionResult.Success)

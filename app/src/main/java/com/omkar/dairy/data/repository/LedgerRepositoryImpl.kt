@@ -138,7 +138,7 @@ internal fun CustomerAdvanceEntity.toDomain(
     updatedAt = updatedAt
 )
 
-internal fun AdvanceAdjustmentEntity.toDomain() = AdvanceAdjustment(
+internal fun AdvanceAdjustmentEntity.toDomain(reversedTxIds: Set<Long> = emptySet()) = AdvanceAdjustment(
     adjustmentId = adjustmentId,
     advanceId = advanceId,
     customerId = customerId,
@@ -147,7 +147,9 @@ internal fun AdvanceAdjustmentEntity.toDomain() = AdvanceAdjustment(
     adjustmentKind = AdvanceAdjustmentKind.fromCode(adjustmentKind),
     targetTransactionId = targetTransactionId,
     remarks = remarks,
-    createdAt = createdAt
+    createdAt = createdAt,
+    isReversed = adjustmentKind == AdvanceAdjustmentKind.REVERSED.name ||
+        (targetTransactionId != null && targetTransactionId in reversedTxIds)
 )
 
 internal fun LedgerAuditEntity.toDomain() = LedgerAuditLog(
@@ -736,11 +738,12 @@ class CustomerLedgerRepositoryImpl(
             }
         } else if (origType == LedgerTransactionType.ADVANCE_ADJUSTMENT && orig.sourceId != null) {
             val adj = adjustmentDao.getById(orig.sourceId)
-            if (adj != null) {
+            if (adj != null && adj.adjustmentKind != AdvanceAdjustmentKind.REVERSED.name) {
                 val adv = advanceDao.getById(adj.advanceId)
                 if (adv != null) {
                     val restored = LedgerValidation.parseExactScale2(adv.remainingAmount)
                         .add(LedgerValidation.parseExactScale2(adj.adjustmentAmount))
+                        .min(LedgerValidation.parseExactScale2(adv.originalAmount))
                         .setScale(2, RoundingMode.HALF_UP)
                     val origAmt = LedgerValidation.parseExactScale2(adv.originalAmount)
                     val newStatus = LedgerValidation.resolveAdvanceStatus(origAmt, restored, false)
@@ -755,14 +758,27 @@ class CustomerLedgerRepositoryImpl(
                     advanceDao.update(updatedAdv)
                     SyncQueueEnqueuer.enqueueAdvance(database, updatedAdv, "UPDATE", now)
                 }
+                val revAdj = adj.copy(
+                    adjustmentKind = AdvanceAdjustmentKind.REVERSED.name,
+                    remarks = listOfNotNull(
+                        adj.remarks?.takeIf { it.isNotBlank() },
+                        "Reversed: $reason (orig=${adj.adjustmentKind})"
+                    ).joinToString(" | "),
+                    recordVersion = adj.recordVersion + 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = adj.syncUuid.ifBlank { "ADJ_${adj.adjustmentId}" }
+                )
+                adjustmentDao.update(revAdj)
+                SyncQueueEnqueuer.enqueueAdvanceAdjustment(database, revAdj, "UPDATE", now)
             }
         } else if (origType == LedgerTransactionType.ADVANCE_REPAYMENT) {
-            val adjustments = adjustmentDao.observeAdjustmentsForCustomer(orig.customerId).first()
-                .filter { it.targetTransactionId == orig.transactionId }
+            val adjustments = adjustmentDao.getByTargetTransactionId(orig.transactionId)
             for (adj in adjustments) {
+                if (adj.adjustmentKind == AdvanceAdjustmentKind.REVERSED.name) continue
                 val adv = advanceDao.getById(adj.advanceId) ?: continue
                 val restored = LedgerValidation.parseExactScale2(adv.remainingAmount)
                     .add(LedgerValidation.parseExactScale2(adj.adjustmentAmount))
+                    .min(LedgerValidation.parseExactScale2(adv.originalAmount))
                     .setScale(2, RoundingMode.HALF_UP)
                 val origAmt = LedgerValidation.parseExactScale2(adv.originalAmount)
                 val updatedAdv = adv.copy(
@@ -775,6 +791,18 @@ class CustomerLedgerRepositoryImpl(
                 )
                 advanceDao.update(updatedAdv)
                 SyncQueueEnqueuer.enqueueAdvance(database, updatedAdv, "UPDATE", now)
+                val revAdj = adj.copy(
+                    adjustmentKind = AdvanceAdjustmentKind.REVERSED.name,
+                    remarks = listOfNotNull(
+                        adj.remarks?.takeIf { it.isNotBlank() },
+                        "Reversed: $reason (orig=${adj.adjustmentKind})"
+                    ).joinToString(" | "),
+                    recordVersion = adj.recordVersion + 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = adj.syncUuid.ifBlank { "ADJ_${adj.adjustmentId}" }
+                )
+                adjustmentDao.update(revAdj)
+                SyncQueueEnqueuer.enqueueAdvanceAdjustment(database, revAdj, "UPDATE", now)
             }
         }
 
@@ -1286,14 +1314,28 @@ class AdvanceRepositoryImpl(
     }
 
     override fun observeAdjustmentsForCustomer(customerId: Long): Flow<List<AdvanceAdjustment>> {
-        return adjustmentDao.observeAdjustmentsForCustomer(customerId).map { list ->
-            list.map { it.toDomain() }
+        return combine(
+            adjustmentDao.observeAdjustmentsForCustomer(customerId),
+            ledgerDao.observeTransactionsForCustomer(customerId)
+        ) { list, txs ->
+            val reversedIds = txs
+                .filter { it.status == LedgerTransactionStatus.REVERSED.name }
+                .map { it.transactionId }
+                .toSet()
+            list.map { it.toDomain(reversedIds) }
         }
     }
 
     override fun observeAdjustmentsForAdvance(advanceId: Long): Flow<List<AdvanceAdjustment>> {
-        return adjustmentDao.observeAdjustmentsForAdvance(advanceId).map { list ->
-            list.map { it.toDomain() }
+        return combine(
+            adjustmentDao.observeAdjustmentsForAdvance(advanceId),
+            ledgerDao.observeAllTransactions()
+        ) { list, txs ->
+            val reversedIds = txs
+                .filter { it.status == LedgerTransactionStatus.REVERSED.name }
+                .map { it.transactionId }
+                .toSet()
+            list.map { it.toDomain(reversedIds) }
         }
     }
 

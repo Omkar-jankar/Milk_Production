@@ -740,6 +740,7 @@ private fun AdvanceCard(
 
 @Composable
 private fun AdvanceAdjustmentHistoryCard(adj: AdvanceAdjustment) {
+    val isRev = adj.isReversed || adj.adjustmentKind == com.omkar.dairy.domain.model.AdvanceAdjustmentKind.REVERSED
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -754,9 +755,13 @@ private fun AdvanceAdjustmentHistoryCard(adj: AdvanceAdjustment) {
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${DateTimeFormatterUtil.formatIndianDate(adj.adjustmentDate)} • Adv #${adj.advanceId}",
+                    text = buildString {
+                        append("${DateTimeFormatterUtil.formatIndianDate(adj.adjustmentDate)} • Adv #${adj.advanceId}")
+                        if (isRev) append(" • ${appString(R.string.label_adjustment_reversed)}")
+                    },
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = if (isRev) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                 )
                 adj.remarks?.let {
                     Text(
@@ -770,7 +775,7 @@ private fun AdvanceAdjustmentHistoryCard(adj: AdvanceAdjustment) {
                 text = formatRupees(adj.adjustmentAmount),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = OmkarColors.SuccessGreen
+                color = if (isRev) MaterialTheme.colorScheme.onSurfaceVariant else OmkarColors.SuccessGreen
             )
         }
     }

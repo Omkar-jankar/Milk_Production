@@ -255,9 +255,9 @@ class Phase17CloudSlipsContrastAndRateAlertTest {
         adminRepository.logoutAdmin()
         ownerRepository.loginUnified("OWN-00001", "OwnerPass1")
 
-        val cowChart = (rateRepository.createRateChart("Cow Dec", MilkType.COW, "2026-12-01", null, null) as RateResult.Success).data
-        rateRepository.addRateEntry(cowChart.rateChartId, RateEntryMode.SLAB, "", "", "2.5", "5.5", "7.5", "9.5", "35.00", "2026-12-01", null, RateEntryStatus.ACTIVE)
-        rateRepository.addRateEntry(cowChart.rateChartId, RateEntryMode.SLAB, "", "", "5.6", "6.5", "7.5", "9.5", "40.00", "2026-12-01", null, RateEntryStatus.ACTIVE)
+        val cowChart = (rateRepository.createRateChart("Cow Dec", MilkType.COW, "2026-11-01", null, null) as RateResult.Success).data
+        rateRepository.addRateEntry(cowChart.rateChartId, RateEntryMode.SLAB, "", "", "2.5", "5.5", "7.5", "9.5", "35.00", "2026-11-01", null, RateEntryStatus.ACTIVE)
+        rateRepository.addRateEntry(cowChart.rateChartId, RateEntryMode.SLAB, "", "", "5.6", "6.5", "7.5", "9.5", "40.00", "2026-11-01", null, RateEntryStatus.ACTIVE)
         rateRepository.activateRateChart(cowChart.rateChartId)
 
         if (seedBuffalo) {

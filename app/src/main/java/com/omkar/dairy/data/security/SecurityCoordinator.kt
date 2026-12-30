@@ -53,6 +53,28 @@ object SecurityCoordinator {
         ) : LocalSessionValidationResult
     }
 
+    sealed interface WriteAuthResult {
+        data class AuthorizedOwner(
+            val session: SessionState,
+            val owner: OwnerEntity,
+            val resolvedDairyId: Long,
+            val actorName: String
+        ) : WriteAuthResult
+
+        data class AuthorizedAdmin(
+            val session: SessionState,
+            val adminId: Long,
+            val actorName: String
+        ) : WriteAuthResult
+
+        data class Denied(
+            val reasonCode: String,
+            val summary: String,
+            val isSessionExpired: Boolean,
+            val auditAction: AuditActionType
+        ) : WriteAuthResult
+    }
+
     data class FailureRateOutcome(
         val shouldLock: Boolean,
         val attemptCount: Int,
@@ -303,6 +325,141 @@ object SecurityCoordinator {
             trackedSession = trackedSession,
             resolvedDairyId = resolvedDairyId
         )
+    }
+
+    /**
+     * Centralized write-session validator for Owner and Global Admin financial/rate operations.
+     * Supports legitimate Global Admin sessions while enforcing full Owner status, tenant/dairy,
+     * device, version, revocation, and expiry checks. Rejects Customer/unauthenticated sessions.
+     */
+    suspend fun validateOwnerOrAdminWriteSession(
+        database: OmkarDairyDatabase,
+        sessionPreferences: SessionPreferences,
+        featureName: String,
+        recordAuditOnFailure: Boolean = true,
+        nowMillis: Long = System.currentTimeMillis()
+    ): WriteAuthResult {
+        val session = sessionPreferences.getSessionState()
+        val result: WriteAuthResult = when {
+            !session.isLoggedIn || session.role == SessionRole.NONE -> {
+                WriteAuthResult.Denied(
+                    reasonCode = "SESSION_NOT_AUTHENTICATED",
+                    summary = "Authenticated Admin or Owner session required for $featureName",
+                    isSessionExpired = true,
+                    auditAction = AuditActionType.SESSION_VALIDATION_FAILED
+                )
+            }
+
+            session.role == SessionRole.ADMIN -> {
+                val adminId = session.adminId
+                val admin = if (adminId != null) database.adminAccountDao().getAdmin() else null
+                if (admin == null || admin.adminId != adminId) {
+                    WriteAuthResult.Denied(
+                        reasonCode = "ADMIN_MISSING",
+                        summary = "Local Admin account not found for $featureName",
+                        isSessionExpired = true,
+                        auditAction = AuditActionType.STALE_SESSION_BLOCKED
+                    )
+                } else if (session.sessionVersion <= 0L || admin.sessionVersion != session.sessionVersion) {
+                    WriteAuthResult.Denied(
+                        reasonCode = "ADMIN_SESSION_VERSION_MISMATCH",
+                        summary = "Local Admin session version is stale for $featureName",
+                        isSessionExpired = true,
+                        auditAction = AuditActionType.STALE_SESSION_BLOCKED
+                    )
+                } else {
+                    val tracked = session.sessionId?.takeIf { it.isNotBlank() }
+                        ?.let { database.phase15SecurityDao().getSessionById(it) }
+                    when {
+                        tracked != null && tracked.isRevoked -> WriteAuthResult.Denied(
+                            reasonCode = "SESSION_REVOKED",
+                            summary = "Admin session was revoked before $featureName",
+                            isSessionExpired = true,
+                            auditAction = AuditActionType.STALE_SESSION_BLOCKED
+                        )
+                        tracked != null && (tracked.actorRole != SessionRole.ADMIN.name || tracked.actorId != admin.adminId) -> WriteAuthResult.Denied(
+                            reasonCode = "SESSION_OWNER_MISMATCH",
+                            summary = "Tracked session does not belong to current Admin for $featureName",
+                            isSessionExpired = true,
+                            auditAction = AuditActionType.STALE_SESSION_BLOCKED
+                        )
+                        tracked != null && tracked.sessionVersion != admin.sessionVersion -> WriteAuthResult.Denied(
+                            reasonCode = "TRACKED_VERSION_MISMATCH",
+                            summary = "Tracked Admin session version is stale for $featureName",
+                            isSessionExpired = true,
+                            auditAction = AuditActionType.STALE_SESSION_BLOCKED
+                        )
+                        tracked != null && nowMillis > tracked.expiresAtMillis -> WriteAuthResult.Denied(
+                            reasonCode = "SESSION_EXPIRED",
+                            summary = "Admin session expired before $featureName",
+                            isSessionExpired = true,
+                            auditAction = AuditActionType.STALE_SESSION_BLOCKED
+                        )
+                        tracked != null && (tracked.createdAtMillis - nowMillis > SESSION_EXPIRY_CLOCK_SKEW_TOLERANCE_MILLIS) -> WriteAuthResult.Denied(
+                            reasonCode = "SESSION_CLOCK_SKEW_FUTURE",
+                            summary = "Tracked Admin session clock skew exceeded for $featureName",
+                            isSessionExpired = true,
+                            auditAction = AuditActionType.SESSION_VALIDATION_FAILED
+                        )
+                        else -> WriteAuthResult.AuthorizedAdmin(
+                            session = session,
+                            adminId = admin.adminId,
+                            actorName = admin.adminName.ifBlank { "Global Admin" }
+                        )
+                    }
+                }
+            }
+
+            session.role == SessionRole.OWNER -> {
+                when (val ownerCheck = validateOwnerSessionState(database, session, featureName, nowMillis)) {
+                    is LocalSessionValidationResult.Valid -> WriteAuthResult.AuthorizedOwner(
+                        session = ownerCheck.session,
+                        owner = ownerCheck.owner,
+                        resolvedDairyId = ownerCheck.resolvedDairyId,
+                        actorName = ownerCheck.owner.ownerName.ifBlank { "Dairy Owner" }
+                    )
+                    is LocalSessionValidationResult.Invalid -> {
+                        val expiredReasons = setOf(
+                            "SESSION_NOT_AUTHENTICATED",
+                            "SESSION_EXPIRED",
+                            "SESSION_REVOKED",
+                            "SESSION_VERSION_MISMATCH",
+                            "TRACKED_VERSION_MISMATCH",
+                            "SESSION_CLOCK_SKEW_FUTURE"
+                        )
+                        WriteAuthResult.Denied(
+                            reasonCode = ownerCheck.reasonCode,
+                            summary = ownerCheck.summary,
+                            isSessionExpired = ownerCheck.reasonCode in expiredReasons,
+                            auditAction = ownerCheck.auditAction
+                        )
+                    }
+                }
+            }
+
+            else -> {
+                WriteAuthResult.Denied(
+                    reasonCode = "ROLE_NOT_AUTHORIZED_${session.role.name}",
+                    summary = "Role ${session.role.name} is not permitted for $featureName",
+                    isSessionExpired = false,
+                    auditAction = AuditActionType.UNAUTHORIZED_ACCESS_BLOCKED
+                )
+            }
+        }
+
+        if (recordAuditOnFailure && result is WriteAuthResult.Denied) {
+            recordSecurityEventSafe(
+                database = database,
+                action = result.auditAction,
+                recordId = "${featureName}_${session.sessionId ?: result.reasonCode}",
+                recordTitle = featureName,
+                diffSummary = "${result.reasonCode}: ${result.summary}",
+                performedBy = if (session.role != SessionRole.NONE) session.role.name else "UNAUTHENTICATED",
+                module = AuditModule.SECURITY,
+                nowMillis = nowMillis
+            )
+        }
+        return result
     }
 
     fun sha256Identifier(raw: String): String {

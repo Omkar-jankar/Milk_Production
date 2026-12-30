@@ -1,7 +1,6 @@
 package com.omkar.dairy.presentation.welcome
 
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -91,10 +90,6 @@ fun DeveloperWelcomeScreen(
     val btnContinue = stringResource(R.string.welcome_btn_continue)
     val whatsappUnavailableMsg = stringResource(R.string.welcome_msg_whatsapp_unavailable)
     val dialerUnavailableMsg = stringResource(R.string.welcome_msg_dialer_unavailable)
-
-    BackHandler {
-        onContinueToLogin()
-    }
 
     Box(
         modifier = Modifier

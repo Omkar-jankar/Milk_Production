@@ -116,7 +116,9 @@ private fun AppSettingsEntity.toDomain() = AppSettings(
     variationMinSamples = variationMinSamples,
     qtyVariationPercent = qtyVariationPercent,
     fatVariationTolerance = fatVariationTolerance,
-    snfVariationTolerance = snfVariationTolerance
+    snfVariationTolerance = snfVariationTolerance,
+    advanceDeductionMode = com.omkar.dairy.domain.model.AdvanceDeductionMode.fromCode(advanceDeductionMode),
+    fixedAdvanceDeductionAmount = fixedAdvanceDeductionAmount
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -2274,6 +2276,56 @@ class SettingsRepositoryImpl(
                 previousValue = AuditRecorder.snapshotJson(prevMap),
                 newValue = AuditRecorder.snapshotJson(nextMap),
                 diffSummary = AuditRecorder.formatDiffSummary(diffs, "Collection rules updated"),
+                createdAtMillis = now
+            )
+            SyncQueueEnqueuer.enqueueAuditHistory(database, auditEntry, now)
+        }
+        SyncScheduler.enqueueImmediateSync(context)
+        Unit
+    }
+
+    override suspend fun updateAdvanceDeductionSettings(
+        mode: com.omkar.dairy.domain.model.AdvanceDeductionMode,
+        fixedAmount: String
+    ) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val normalizedFixed = runCatching {
+            val bd = java.math.BigDecimal(fixedAmount.trim().ifEmpty { "0" })
+                .max(java.math.BigDecimal.ZERO)
+                .setScale(2, java.math.RoundingMode.HALF_UP)
+            bd.toPlainString()
+        }.getOrDefault("0.00")
+
+        database.withTransaction {
+            val current = ensureEntity()
+            val updated = current.copy(
+                advanceDeductionMode = mode.name,
+                fixedAdvanceDeductionAmount = normalizedFixed,
+                updatedAt = now,
+                recordVersion = current.recordVersion + 1,
+                syncStatus = SyncRecordStatus.PENDING.name,
+                syncUuid = current.syncUuid.ifBlank { "SETTINGS_${current.settingId}" }
+            )
+            settingsDao.upsertSettings(updated)
+            SyncQueueEnqueuer.enqueueAppSettings(database, updated, "UPDATE", now)
+            activityDao.insertActivity(
+                ApplicationActivityEntity(
+                    action = "ADVANCE_DEDUCTION_MODE_UPDATED",
+                    description = "Advance deduction mode updated: ${mode.name} (Fixed ₹$normalizedFixed)",
+                    createdAt = now,
+                    previousValue = "${current.advanceDeductionMode} (₹${current.fixedAdvanceDeductionAmount})",
+                    newValue = "${mode.name} (₹$normalizedFixed)"
+                )
+            )
+            val auditEntry = AuditRecorder.recordInTransaction(
+                database = database,
+                module = AuditModule.SETTINGS,
+                action = AuditActionType.IMPORTANT_SETTINGS_UPDATED,
+                recordId = "APP_SETTINGS_${updated.settingId}",
+                recordTitle = "Advance Deduction Settings",
+                previousValue = "${current.advanceDeductionMode} | Fixed ₹${current.fixedAdvanceDeductionAmount}",
+                newValue = "${mode.name} | Fixed ₹$normalizedFixed",
+                diffSummary = "Advance mode: ${current.advanceDeductionMode} -> ${mode.name}, Fixed: ₹${current.fixedAdvanceDeductionAmount} -> ₹$normalizedFixed",
                 createdAtMillis = now
             )
             SyncQueueEnqueuer.enqueueAuditHistory(database, auditEntry, now)

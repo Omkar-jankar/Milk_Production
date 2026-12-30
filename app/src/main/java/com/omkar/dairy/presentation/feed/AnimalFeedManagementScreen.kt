@@ -363,10 +363,17 @@ fun AnimalFeedManagementScreen(
     }
 
     if (showPurchaseDialog) {
+        val supplierOptions = remember(purchases, products) {
+            (purchases.map { it.supplierName } + products.mapNotNull { it.supplierName })
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinctBy { it.lowercase() }
+        }
         PurchaseCreateDialog(
             products = products,
             initialProduct = restockInitialProduct,
             isBusy = isBusy,
+            existingSuppliers = supplierOptions,
             onDismiss = { showPurchaseDialog = false },
             onSave = { dateIso, supplier, mobile, invoice, items, paid, mode, remarks ->
                 viewModel.createPurchase(
@@ -425,7 +432,7 @@ fun AnimalFeedManagementScreen(
             customers = customers,
             isBusy = isBusy,
             onDismiss = { showSaleDialog = false },
-            onSave = { cid, saleDate, items, mode, paidAtSale, remarks ->
+            onSave = { cid, saleDate, items, mode, paidAtSale, remarks, paymentMethod ->
                 viewModel.createSaleOrder(
                     customerId = cid,
                     saleDate = saleDate,
@@ -433,6 +440,7 @@ fun AnimalFeedManagementScreen(
                     settlementMode = mode,
                     paidAtSaleAmount = paidAtSale,
                     remarks = remarks,
+                    paymentMethod = paymentMethod,
                     onSuccess = { showSaleDialog = false }
                 )
             }

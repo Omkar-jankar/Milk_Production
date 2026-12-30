@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.model.PendingCollectionEvaluation
+import com.omkar.dairy.domain.model.RateAdjustmentDirection
+import com.omkar.dairy.domain.model.RateAdjustmentType
 import com.omkar.dairy.domain.model.RateAuditLog
 import com.omkar.dairy.domain.model.RateChart
 import com.omkar.dairy.domain.model.RateChartStatus
@@ -957,6 +959,59 @@ class RateViewModel(
         }
     }
 
+    fun adjustRateChartRates(
+        sourceChartId: Long,
+        direction: RateAdjustmentDirection,
+        adjustmentType: RateAdjustmentType,
+        adjustmentValueRaw: String,
+        effectiveFromIso: String,
+        newChartName: String?,
+        remarks: String?,
+        activateImmediately: Boolean,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        val parsedValue = CollectionMoneyCalculator.parseBigDecimalOrNull(adjustmentValueRaw.trim())
+        if (parsedValue == null || parsedValue <= BigDecimal.ZERO) {
+            _actionState.update { it.copy(errorMessageRes = R.string.err_rate_negative_or_zero) }
+            onComplete(false)
+            return
+        }
+        viewModelScope.launch {
+            _actionState.update { it.copy(isSubmitting = true, errorMessageRes = null) }
+            when (val res = rateRepository.adjustRateChartRates(
+                sourceChartId = sourceChartId,
+                direction = direction,
+                adjustmentType = adjustmentType,
+                adjustmentValue = parsedValue,
+                effectiveFrom = effectiveFromIso,
+                newChartName = newChartName,
+                remarks = remarks,
+                activateImmediately = activateImmediately
+            )) {
+                is RateResult.Success -> {
+                    _actionState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            snackbarMessageRes = R.string.msg_rate_adjusted_success,
+                            snackbarFormatArg = res.data.chartVersion,
+                            createdChartId = res.data.rateChartId
+                        )
+                    }
+                    onComplete(true)
+                }
+                is RateResult.Failure -> {
+                    _actionState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            errorMessageRes = mapRateError(res.error)
+                        )
+                    }
+                    onComplete(false)
+                }
+            }
+        }
+    }
+
     private fun sanitizeDecimalInput(raw: String): String {
         val builder = StringBuilder()
         var hasDot = false
@@ -999,6 +1054,8 @@ class RateViewModel(
             RateError.AMBIGUOUS_RATE_FOR_PENDING -> R.string.err_rate_ambiguous_for_pending
             RateError.CANNOT_DELETE_USED_OR_ACTIVE_CHART -> R.string.p9_err_rate_chart_used_or_active
             RateError.REASON_REQUIRED -> R.string.p9_dialog_reason_required
+            RateError.UNAUTHORIZED_ACCESS -> R.string.p12_err_unauthorized
+            RateError.SESSION_EXPIRED -> R.string.err_session_expired
             RateError.DATABASE_ERROR -> R.string.err_generic_db
         }
     }

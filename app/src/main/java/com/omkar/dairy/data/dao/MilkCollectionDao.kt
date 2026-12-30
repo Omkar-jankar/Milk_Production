@@ -25,6 +25,40 @@ interface MilkCollectionDao {
         """
         SELECT * FROM milk_collections
         WHERE isDeleted = 0
+          AND isReversed = 0
+          AND collectionDate = :collectionDate
+        ORDER BY customerId ASC, session ASC
+        """
+    )
+    fun observeValidCollectionsForDate(collectionDate: String): Flow<List<MilkCollectionEntity>>
+
+    @Query(
+        """
+        SELECT * FROM milk_collections
+        WHERE isDeleted = 0
+          AND isReversed = 0
+          AND collectionDate = :collectionDate
+        ORDER BY customerId ASC, session ASC
+        """
+    )
+    suspend fun getValidCollectionsForDate(collectionDate: String): List<MilkCollectionEntity>
+
+    @Query(
+        """
+        SELECT * FROM milk_collections
+        WHERE isDeleted = 0
+          AND isReversed = 0
+          AND collectionDate >= :startDate
+          AND collectionDate <= :endDate
+        ORDER BY collectionDate ASC, customerId ASC, session ASC
+        """
+    )
+    suspend fun getValidCollectionsBetween(startDate: String, endDate: String): List<MilkCollectionEntity>
+
+    @Query(
+        """
+        SELECT * FROM milk_collections
+        WHERE isDeleted = 0
           AND (:startDate = '' OR collectionDate >= :startDate)
           AND (:endDate = '' OR collectionDate <= :endDate)
           AND (:sessionFilter = 'ALL' OR session = :sessionFilter)

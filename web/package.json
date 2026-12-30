@@ -1,0 +1,29 @@
+{
+  "name": "dairysphere-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/financialIntegrity.test.ts tests/phase2SecuritySync.test.ts tests/phase3Integrity.test.ts tests/phase4PortalSync.test.ts tests/phase6SecurityHardening.test.ts tests/phase7FinancialIntegrity.test.ts tests/phase8QuotaOptimization.test.ts tests/phase9FinancialAccuracy.test.ts tests/phase10HostingSecurity.test.ts tests/phase11EmulatorConfig.test.ts tests/phase13AuditIntegrity.test.ts tests/phase14FunctionalAudit.test.ts tests/phase15ReadinessAudit.test.ts tests/phase16StagingConfig.test.ts",
+    "test:emulator": "node tests/emulator/run-firestore-emulator-tests.mjs"
+  },
+  "dependencies": {
+    "firebase": "^11.6.0",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.4",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "tailwindcss": "^4.1.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.2"
+  }
+}

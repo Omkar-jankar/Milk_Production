@@ -10,7 +10,9 @@ import com.omkar.dairy.data.entity.RateChartEntity
 import com.omkar.dairy.data.entity.RateEntryEntity
 import com.omkar.dairy.data.entity.RecycleBinEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
+import com.omkar.dairy.data.local.SessionPreferences
 import com.omkar.dairy.data.rate.toDomain
+import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
 import com.omkar.dairy.domain.model.AuditActionType
@@ -18,6 +20,8 @@ import com.omkar.dairy.domain.model.AuditModule
 import com.omkar.dairy.domain.model.MilkCollection
 import com.omkar.dairy.domain.model.MilkType
 import com.omkar.dairy.domain.model.PendingCollectionEvaluation
+import com.omkar.dairy.domain.model.RateAdjustmentDirection
+import com.omkar.dairy.domain.model.RateAdjustmentType
 import com.omkar.dairy.domain.model.RateAuditLog
 import com.omkar.dairy.domain.model.RateChart
 import com.omkar.dairy.domain.model.RateChartStatus
@@ -69,7 +73,8 @@ private fun RateAuditEntity.toDomain() = RateAuditLog(
 class RateRepositoryImpl(
     private val database: OmkarDairyDatabase,
     private val rateProvider: RateProvider,
-    private val context: Context? = null
+    private val context: Context? = null,
+    private val sessionPreferences: SessionPreferences? = null
 ) : RateRepository {
 
     private val rateChartDao = database.rateChartDao()
@@ -1491,6 +1496,253 @@ class RateRepositoryImpl(
             if (result is RateResult.Success) SyncScheduler.enqueueImmediateSync(context)
             result
         } catch (e: Exception) {
+            RateResult.Failure(RateError.DATABASE_ERROR)
+        }
+    }
+
+    override suspend fun adjustRateChartRates(
+        sourceChartId: Long,
+        direction: RateAdjustmentDirection,
+        adjustmentType: RateAdjustmentType,
+        adjustmentValue: BigDecimal,
+        effectiveFrom: String,
+        newChartName: String?,
+        remarks: String?,
+        activateImmediately: Boolean
+    ): RateResult<RateChart> = withContext(Dispatchers.IO) {
+        val sp = sessionPreferences
+        var preAuthActor: String? = null
+        if (sp != null) {
+            when (val auth = SecurityCoordinator.validateOwnerOrAdminWriteSession(database, sp, "rate_chart_adjust", recordAuditOnFailure = true)) {
+                is SecurityCoordinator.WriteAuthResult.Denied -> {
+                    return@withContext RateResult.Failure(
+                        if (auth.isSessionExpired) RateError.SESSION_EXPIRED else RateError.UNAUTHORIZED_ACCESS
+                    )
+                }
+                is SecurityCoordinator.WriteAuthResult.AuthorizedOwner -> preAuthActor = auth.actorName
+                is SecurityCoordinator.WriteAuthResult.AuthorizedAdmin -> preAuthActor = auth.actorName
+            }
+        }
+
+        val cleanFrom = effectiveFrom.trim()
+        if (!DateTimeFormatterUtil.isValidIsoDate(cleanFrom)) {
+            return@withContext RateResult.Failure(RateError.INVALID_EFFECTIVE_FROM)
+        }
+        if (adjustmentValue <= BigDecimal.ZERO) {
+            return@withContext RateResult.Failure(RateError.NEGATIVE_OR_ZERO_RATE)
+        }
+
+        try {
+            val result = database.withTransaction {
+                val txActor = if (sp != null) {
+                    when (val txAuth = SecurityCoordinator.validateOwnerOrAdminWriteSession(database, sp, "rate_chart_adjust", recordAuditOnFailure = true)) {
+                        is SecurityCoordinator.WriteAuthResult.Denied -> {
+                            return@withTransaction RateResult.Failure(
+                                if (txAuth.isSessionExpired) RateError.SESSION_EXPIRED else RateError.UNAUTHORIZED_ACCESS
+                            )
+                        }
+                        is SecurityCoordinator.WriteAuthResult.AuthorizedOwner -> txAuth.actorName
+                        is SecurityCoordinator.WriteAuthResult.AuthorizedAdmin -> txAuth.actorName
+                    }
+                } else {
+                    preAuthActor
+                }
+                val source = rateChartDao.getChartById(sourceChartId)
+                    ?: return@withTransaction RateResult.Failure(RateError.CHART_NOT_FOUND)
+                if (source.isDeleted) {
+                    return@withTransaction RateResult.Failure(RateError.CHART_NOT_FOUND)
+                }
+                val sourceEntries = rateEntryDao.getEntriesByChartId(source.rateChartId)
+                val activeSourceEntries = sourceEntries.filter { it.status == RateEntryStatus.ACTIVE.name }
+                if (activeSourceEntries.isEmpty()) {
+                    return@withTransaction RateResult.Failure(RateError.CHART_HAS_NO_ACTIVE_ENTRIES)
+                }
+
+                // Compute and validate every adjusted rate before inserting anything.
+                val hundred = BigDecimal("100")
+                val adjustedPairs = mutableListOf<Triple<RateEntryEntity, BigDecimal, BigDecimal>>()
+                for (entry in sourceEntries) {
+                    val oldRate = CollectionMoneyCalculator.parseBigDecimalOrNull(entry.ratePerLiter)
+                        ?: return@withTransaction RateResult.Failure(RateError.INVALID_RATE)
+                    val newRate = if (entry.status != RateEntryStatus.ACTIVE.name) {
+                        oldRate.setScale(2, RoundingMode.HALF_UP)
+                    } else {
+                        val delta = when (adjustmentType) {
+                            RateAdjustmentType.FIXED_AMOUNT -> adjustmentValue
+                            RateAdjustmentType.PERCENTAGE -> oldRate.multiply(adjustmentValue)
+                                .divide(hundred, 4, RoundingMode.HALF_UP)
+                        }
+                        val rawNew = when (direction) {
+                            RateAdjustmentDirection.INCREASE -> oldRate.add(delta)
+                            RateAdjustmentDirection.DECREASE -> oldRate.subtract(delta)
+                        }
+                        val scaled = rawNew.setScale(2, RoundingMode.HALF_UP)
+                        if (scaled <= BigDecimal.ZERO) {
+                            return@withTransaction RateResult.Failure(RateError.NEGATIVE_OR_ZERO_RATE)
+                        }
+                        scaled
+                    }
+                    adjustedPairs.add(Triple(entry, oldRate.setScale(2, RoundingMode.HALF_UP), newRate))
+                }
+
+                val now = System.currentTimeMillis()
+                val actor = txActor ?: currentActorName()
+                val nextVersion = rateChartDao.getMaxVersionForMilkType(source.milkType) + 1
+                val signLabel = if (direction == RateAdjustmentDirection.INCREASE) "+" else "-"
+                val valLabel = if (adjustmentType == RateAdjustmentType.PERCENTAGE) {
+                    "${adjustmentValue.stripTrailingZeros().toPlainString()}%"
+                } else {
+                    "₹${adjustmentValue.setScale(2, RoundingMode.HALF_UP).toPlainString()}/L"
+                }
+                val resolvedName = newChartName?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: "${source.chartName} ($signLabel$valLabel)"
+                val cleanRemarks = remarks?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: "Rate ${direction.name.lowercase(Locale.US)} by $signLabel$valLabel from $cleanFrom"
+
+                // Check overlapping active charts before saving when activating immediately.
+                val chartsToClose = mutableListOf<RateChartEntity>()
+                if (activateImmediately) {
+                    val existingActives = rateChartDao.getActiveChartsByMilkType(source.milkType)
+                    for (other in existingActives) {
+                        val overlaps = RateValidation.chartEffectivePeriodsOverlap(
+                            fromA = cleanFrom,
+                            toA = null,
+                            fromB = other.effectiveFrom,
+                            toB = other.effectiveTo
+                        )
+                        if (overlaps) {
+                            if (other.effectiveTo == null && other.effectiveFrom < cleanFrom) {
+                                chartsToClose.add(other)
+                            } else {
+                                return@withTransaction RateResult.Failure(RateError.OVERLAPPING_ACTIVE_CHART)
+                            }
+                        }
+                    }
+                }
+
+                val newStatus = if (activateImmediately) RateChartStatus.ACTIVE.name else RateChartStatus.DRAFT.name
+                val newChart = RateChartEntity(
+                    chartName = resolvedName,
+                    milkType = source.milkType,
+                    effectiveFrom = cleanFrom,
+                    effectiveTo = null,
+                    chartVersion = nextVersion,
+                    status = newStatus,
+                    isLockedUsed = false,
+                    parentChartId = source.rateChartId,
+                    remarks = cleanRemarks,
+                    createdBy = actor,
+                    updatedBy = actor,
+                    createdAt = now,
+                    updatedAt = now,
+                    recordVersion = 1,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = SyncQueueEnqueuer.newSyncUuid("RCHART")
+                )
+                val newChartId = rateChartDao.insertChart(newChart)
+                val savedChart = newChart.copy(rateChartId = newChartId)
+
+                val newEntries = adjustedPairs.map { (orig, _, newRate) ->
+                    orig.copy(
+                        rateEntryId = 0L,
+                        rateChartId = newChartId,
+                        ratePerLiter = newRate.toPlainString(),
+                        effectiveFrom = cleanFrom,
+                        remarks = cleanRemarks,
+                        createdBy = actor,
+                        updatedBy = actor,
+                        createdAt = now,
+                        updatedAt = now,
+                        recordVersion = 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = SyncQueueEnqueuer.newSyncUuid("RENTRY")
+                    )
+                }
+                rateEntryDao.insertEntries(newEntries)
+
+                // Close open-ended predecessor effective period to the day before new effectiveFrom.
+                // Historical milk collections and bills remain untouched because their saved rates are preserved.
+                for (other in chartsToClose) {
+                    val dayBefore = DateTimeFormatterUtil.shiftIsoDate(cleanFrom, -1)
+                    val closedOther = other.copy(
+                        effectiveTo = dayBefore,
+                        updatedBy = actor,
+                        updatedAt = now,
+                        recordVersion = other.recordVersion + 1,
+                        syncStatus = SyncRecordStatus.PENDING.name,
+                        syncUuid = other.syncUuid.ifBlank { "RCHART_${other.rateChartId}" }
+                    )
+                    rateChartDao.updateChart(closedOther)
+                    SyncQueueEnqueuer.enqueueRateChart(database, closedOther, "UPDATE", now)
+                    rateAuditDao.insertAudit(
+                        RateAuditEntity(
+                            rateChartId = other.rateChartId,
+                            milkType = other.milkType,
+                            action = "RATE_CHART_EFFECTIVE_PERIOD_CLOSED",
+                            actorName = actor,
+                            oldValue = "${other.chartName} (v${other.chartVersion}) open-ended",
+                            newValue = "Closed effectiveTo=${DateTimeFormatterUtil.formatIndianDate(dayBefore)} for new v$nextVersion",
+                            remarks = cleanRemarks,
+                            createdAt = now
+                        )
+                    )
+                }
+
+                val sampleOld = adjustedPairs.filter { it.first.status == RateEntryStatus.ACTIVE.name }
+                    .let { list ->
+                        val minOld = list.minOf { it.second }.toPlainString()
+                        val maxOld = list.maxOf { it.second }.toPlainString()
+                        if (minOld == maxOld) "₹$minOld/L" else "₹$minOld–₹$maxOld/L"
+                    }
+                val sampleNew = adjustedPairs.filter { it.first.status == RateEntryStatus.ACTIVE.name }
+                    .let { list ->
+                        val minNew = list.minOf { it.third }.toPlainString()
+                        val maxNew = list.maxOf { it.third }.toPlainString()
+                        if (minNew == maxNew) "₹$minNew/L" else "₹$minNew–₹$maxNew/L"
+                    }
+
+                rateAuditDao.insertAudit(
+                    RateAuditEntity(
+                        rateChartId = newChartId,
+                        milkType = source.milkType,
+                        action = "RATE_BULK_${direction.name}",
+                        actorName = actor,
+                        oldValue = "${source.chartName} (v${source.chartVersion}) | $sampleOld",
+                        newValue = "${savedChart.chartName} (v${savedChart.chartVersion}) | $sampleNew | Eff: ${DateTimeFormatterUtil.formatIndianDate(cleanFrom)} | $newStatus",
+                        remarks = "$signLabel$valLabel | $cleanRemarks",
+                        createdAt = now
+                    )
+                )
+                activityDao.insertActivity(
+                    ApplicationActivityEntity(
+                        action = "RATE_ADJUSTED_${direction.name}",
+                        description = "${source.milkType} rate ${direction.name.lowercase(Locale.US)} by $signLabel$valLabel ($sampleOld -> $sampleNew, Eff: $cleanFrom)",
+                        createdAt = now,
+                        previousValue = sampleOld,
+                        newValue = sampleNew
+                    )
+                )
+                val audit = AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.RATE_CHART,
+                    action = AuditActionType.RATE_CHART_CREATED,
+                    recordId = newChartId.toString(),
+                    recordTitle = "${savedChart.chartName} (v${savedChart.chartVersion})",
+                    previousValue = "${source.chartName} v${source.chartVersion}: $sampleOld",
+                    newValue = "${savedChart.chartName} v${savedChart.chartVersion}: $sampleNew ($newStatus)",
+                    diffSummary = "Bulk $direction $signLabel$valLabel (${activeSourceEntries.size} active entries), Eff $cleanFrom",
+                    reasonOrRemark = cleanRemarks,
+                    performedByOverride = actor,
+                    createdAtMillis = now
+                )
+                SyncQueueEnqueuer.enqueueRateChart(database, savedChart, "CREATE", now)
+                SyncQueueEnqueuer.enqueueAuditHistory(database, audit, now)
+                markLocalUpdateLocked(now)
+                RateResult.Success(savedChart.toDomain())
+            }
+            if (result is RateResult.Success) SyncScheduler.enqueueImmediateSync(context)
+            result
+        } catch (_: Exception) {
             RateResult.Failure(RateError.DATABASE_ERROR)
         }
     }

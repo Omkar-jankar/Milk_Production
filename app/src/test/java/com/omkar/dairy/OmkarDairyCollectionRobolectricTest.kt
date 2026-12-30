@@ -87,8 +87,31 @@ class OmkarDairyCollectionRobolectricTest {
         )
         assertEquals(CollectionError.MILK_TYPE_NOT_ALLOWED, (blockedMilkType as CollectionResult.Failure).error)
 
-        // Valid Cow Morning entry saves as PENDING without fake rate
-        val saved = (collectionRepository.saveCollection(
+        // Without configured rate, strict validation blocks save with RATE_NOT_AVAILABLE
+        val missingRate = collectionRepository.saveCollection(
+            customerId = cowCustomer.customerId,
+            collectionDate = today,
+            session = CollectionSession.MORNING,
+            milkType = MilkType.COW,
+            liters = 12.5,
+            fat = 4.3,
+            snf = 8.5
+        )
+        assertEquals(CollectionError.RATE_NOT_AVAILABLE, (missingRate as CollectionResult.Failure).error)
+
+        // Use a configured rate provider for duplicate, dashboard summary, and edit-audit verification
+        val configuredRepo = MilkCollectionRepositoryImpl(
+            database,
+            object : RateProvider {
+                override suspend fun lookupRate(request: RateLookupRequest): RateLookupResult =
+                    RateLookupResult.Calculated(
+                        ratePerLiter = BigDecimal("40.00"),
+                        rateSourceId = "TEST_CHART",
+                        calculationVersion = "1.0"
+                    )
+            }
+        )
+        val saved = (configuredRepo.saveCollection(
             customerId = cowCustomer.customerId,
             collectionDate = today,
             session = CollectionSession.MORNING,
@@ -98,13 +121,13 @@ class OmkarDairyCollectionRobolectricTest {
             snf = 8.5
         ) as CollectionResult.Success).data
 
-        assertEquals(RateStatus.PENDING, saved.rateStatus)
-        assertNull(saved.ratePerLiter)
-        assertNull(saved.totalAmount)
+        assertEquals(RateStatus.CALCULATED, saved.rateStatus)
+        assertEquals(BigDecimal("40.00"), saved.ratePerLiter)
+        assertEquals(BigDecimal("500.00"), saved.totalAmount)
         assertEquals(cowCustomer.customerCode, saved.customerCodeSnapshot)
 
         // Duplicate (same customer, date, session, milkType) rejected
-        val duplicate = collectionRepository.saveCollection(
+        val duplicate = configuredRepo.saveCollection(
             customerId = cowCustomer.customerId,
             collectionDate = today,
             session = CollectionSession.MORNING,
@@ -116,7 +139,7 @@ class OmkarDairyCollectionRobolectricTest {
         assertEquals(CollectionError.DUPLICATE_ENTRY, (duplicate as CollectionResult.Failure).error)
 
         // Evening entry for same customer succeeds
-        val eveningSaved = collectionRepository.saveCollection(
+        val eveningSaved = configuredRepo.saveCollection(
             customerId = cowCustomer.customerId,
             collectionDate = today,
             session = CollectionSession.EVENING,
@@ -134,7 +157,7 @@ class OmkarDairyCollectionRobolectricTest {
         assertEquals(7.5, dash.eveningLiters, 0.001)
 
         // Edit collection logs Old -> New audit trail cleanly
-        val updated = (collectionRepository.updateCollection(
+        val updated = (configuredRepo.updateCollection(
             collectionId = saved.collectionId,
             customerId = cowCustomer.customerId,
             collectionDate = today,

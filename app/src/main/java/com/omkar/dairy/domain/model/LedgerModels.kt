@@ -96,7 +96,8 @@ enum class AdvanceStatus {
 
 enum class AdvanceAdjustmentKind {
     BILL_ADJUSTMENT,
-    CASH_RETURN;
+    CASH_RETURN,
+    REVERSED;
 
     companion object {
         fun fromCode(code: String?): AdvanceAdjustmentKind {
@@ -215,7 +216,8 @@ data class AdvanceAdjustment(
     val adjustmentKind: AdvanceAdjustmentKind,
     val targetTransactionId: Long?,
     val remarks: String?,
-    val createdAt: Long
+    val createdAt: Long,
+    val isReversed: Boolean = false
 )
 
 data class LedgerAuditLog(

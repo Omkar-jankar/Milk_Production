@@ -4,24 +4,34 @@ import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
 import com.omkar.dairy.data.audit.AuditRecorder
+import com.omkar.dairy.data.entity.AdvanceAdjustmentEntity
 import com.omkar.dairy.data.entity.ApplicationActivityEntity
+import com.omkar.dairy.data.entity.CustomerLedgerTransactionEntity
 import com.omkar.dairy.data.entity.DairyProfileEntity
 import com.omkar.dairy.data.entity.LedgerAuditEntity
 import com.omkar.dairy.data.entity.ReceiptEntity
 import com.omkar.dairy.data.entity.ReceiptSequenceEntity
 import com.omkar.dairy.data.entity.SalarySlipEntity
+import com.omkar.dairy.data.entity.TenDayBillEntity
 import com.omkar.dairy.data.local.OmkarDairyDatabase
+import com.omkar.dairy.data.local.SessionPreferences
 import com.omkar.dairy.data.receipt.CustomerCloudSlipService
 import com.omkar.dairy.data.receipt.FeedPdfGenerator
 import com.omkar.dairy.data.receipt.PdfGenerator
+import com.omkar.dairy.data.security.SecurityCoordinator
 import com.omkar.dairy.data.sync.SyncQueueEnqueuer
 import com.omkar.dairy.data.sync.SyncScheduler
+import com.omkar.dairy.domain.model.AdvanceAdjustmentKind
+import com.omkar.dairy.domain.model.AdvanceDeductionMode
+import com.omkar.dairy.domain.model.AdvanceStatus
 import com.omkar.dairy.domain.model.AppLanguage
 import com.omkar.dairy.domain.model.AuditActionType
 import com.omkar.dairy.domain.model.AuditModule
 import com.omkar.dairy.domain.model.CloudSlipSaveOutcome
 import com.omkar.dairy.domain.model.CloudSlipType
 import com.omkar.dairy.domain.model.CustomerCloudSlipMetadata
+import com.omkar.dairy.domain.model.TenDayBillPreview
+import com.omkar.dairy.domain.model.TenDayBillRecord
 import com.omkar.dairy.domain.model.SyncRecordStatus
 import com.omkar.dairy.domain.model.CollectionSession
 import com.omkar.dairy.domain.model.CustomerSalarySlip
@@ -56,6 +66,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -73,7 +84,8 @@ class ReceiptRepositoryImpl(
         context = context.applicationContext,
         database = database,
         connectivityMonitor = connectivityMonitor
-    )
+    ),
+    private val sessionPreferences: SessionPreferences? = null
 ) : ReceiptRepository {
 
     private val appContext = context.applicationContext
@@ -87,6 +99,9 @@ class ReceiptRepositoryImpl(
     private val collectionDao = database.milkCollectionDao()
     private val ledgerDao = database.customerLedgerDao()
     private val advanceDao = database.customerAdvanceDao()
+    private val adjustmentDao = database.advanceAdjustmentDao()
+    private val settingsDao = database.appSettingsDao()
+    private val tenDayBillDao = database.tenDayBillDao()
     private val feedDao = database.animalFeedDao()
     private val legacyFeedDao = database.animalFeedSaleDao()
     private val dairyProfileDao = database.dairyProfileDao()
@@ -492,9 +507,11 @@ class ReceiptRepositoryImpl(
             ?: "${customer.customerCode}-${endDate.replace("-", "").takeLast(4)}"
 
         val dairyProfile = dairyProfileDao.getDairyProfile()?.toDomain()
+        val latestFinalized = tenDayBillDao.getLatestFinalizedBill(customerId, startDate, endDate)?.toDomain()
+        val billPreview = buildTenDayBillPreviewInternal(customerId, startDate, endDate)
 
         TenDayMilkSlipData(
-            billNumber = billNo,
+            billNumber = latestFinalized?.billNumber ?: billNo,
             dairyProfile = dairyProfile,
             customer = customer,
             startDate = startDate,
@@ -507,15 +524,702 @@ class ReceiptRepositoryImpl(
             openingPayableBalance = openingPayableBalance.setScale(2, RoundingMode.HALF_UP),
             periodMilkAmount = periodMilkAmount,
             totalDeductions = totalDeductions,
-            periodNetPayable = periodNetPayable,
+            periodNetPayable = latestFinalized?.finalPayable ?: periodNetPayable,
             closingOutstandingPayable = closingPayableBalance.setScale(2, RoundingMode.HALF_UP),
-            remainingAdvanceBalance = fullSummary.remainingAdvanceBalance.setScale(2, RoundingMode.HALF_UP),
+            remainingAdvanceBalance = latestFinalized?.remainingAdvanceBalance
+                ?: fullSummary.remainingAdvanceBalance.setScale(2, RoundingMode.HALF_UP),
             generatedAtMillis = System.currentTimeMillis(),
             cowDailyRows = cowDailyRows,
             cowTotals = cowTotals,
             buffaloDailyRows = buffaloDailyRows,
-            buffaloTotals = buffaloTotals
+            buffaloTotals = buffaloTotals,
+            finalizedBill = latestFinalized,
+            billPreview = billPreview
         )
+    }
+
+    override suspend fun getTenDayBillPreview(
+        customerId: Long,
+        startDate: String,
+        endDate: String
+    ): TenDayBillPreview? = withContext(Dispatchers.IO) {
+        buildTenDayBillPreviewInternal(customerId, startDate, endDate)
+    }
+
+    private suspend fun buildTenDayBillPreviewInternal(
+        customerId: Long,
+        startDate: String,
+        endDate: String
+    ): TenDayBillPreview? {
+        if (!DateTimeFormatterUtil.isValidIsoDate(startDate) ||
+            !DateTimeFormatterUtil.isValidIsoDate(endDate) ||
+            startDate > endDate
+        ) return null
+        val custEntity = customerDao.getCustomerById(customerId) ?: return null
+        val customer = custEntity.toLedgerCustomerDomain()
+
+        val allColl = collectionDao.observeCollectionsForCustomer(customerId).first()
+            .map { it.toLedgerCollectionDomain() }
+        val periodColl = allColl.filter {
+            !it.isDeleted && !it.isReversed && it.collectionDate in startDate..endDate
+        }
+        val milkAmount = buildTotalsFor(periodColl).combinedAmount.setScale(2, RoundingMode.HALF_UP)
+
+        val allTx = ledgerDao.getTransactionsForCustomer(customerId)
+        val allAdv = advanceDao.observeAdvancesForCustomer(customerId).first()
+        val existingBill = tenDayBillDao.getLatestFinalizedBill(customerId, startDate, endDate)
+
+        val reversedAdvIds = allTx.filter {
+            it.transactionType == LedgerTransactionType.ADVANCE_GIVEN.name &&
+                it.status == LedgerTransactionStatus.REVERSED.name &&
+                it.sourceId != null
+        }.mapNotNull { it.sourceId }.toSet()
+
+        val openingAdvanceBalance = allAdv
+            .filter { it.advanceDate <= endDate && it.advanceId !in reversedAdvIds }
+            .fold(LedgerValidation.ZERO) { acc, a ->
+                acc.add(CollectionMoneyCalculator.parseBigDecimalOrNull(a.originalAmount) ?: LedgerValidation.ZERO)
+            }
+            .setScale(2, RoundingMode.HALF_UP)
+
+        val existingBillAdvTxId = existingBill?.linkedAdvanceTxId
+        // FIX 3: Historical breakdown counts ONLY non-reversed advance deductions/repayments dated <= endDate.
+        val previousAdvanceDeductions = allTx
+            .filter {
+                it.status != LedgerTransactionStatus.REVERSED.name &&
+                    it.transactionDate <= endDate &&
+                    it.transactionId != existingBillAdvTxId &&
+                    (it.transactionType == LedgerTransactionType.ADVANCE_ADJUSTMENT.name ||
+                        it.transactionType == LedgerTransactionType.ADVANCE_REPAYMENT.name)
+            }
+            .fold(LedgerValidation.ZERO) { acc, tx ->
+                if (tx.transactionType == LedgerTransactionType.ADVANCE_ADJUSTMENT.name) {
+                    acc.add(CollectionMoneyCalculator.parseBigDecimalOrNull(tx.debitAmount) ?: LedgerValidation.ZERO)
+                } else {
+                    acc.add(CollectionMoneyCalculator.parseBigDecimalOrNull(tx.creditAmount) ?: LedgerValidation.ZERO)
+                }
+            }
+            .setScale(2, RoundingMode.HALF_UP)
+
+        val remainingAdvanceBeforeBill = openingAdvanceBalance
+            .subtract(previousAdvanceDeductions)
+            .max(LedgerValidation.ZERO)
+            .setScale(2, RoundingMode.HALF_UP)
+
+        // Separate live outstanding balance across ALL dates so regenerating an older bill after later
+        // repayments can never deduct more than what is actually still outstanding today.
+        val currentTotalValidAdvances = allAdv
+            .filter { it.advanceId !in reversedAdvIds }
+            .fold(LedgerValidation.ZERO) { acc, a ->
+                acc.add(CollectionMoneyCalculator.parseBigDecimalOrNull(a.originalAmount) ?: LedgerValidation.ZERO)
+            }
+            .setScale(2, RoundingMode.HALF_UP)
+        val currentAllDeductions = allTx
+            .filter {
+                it.status != LedgerTransactionStatus.REVERSED.name &&
+                    it.transactionId != existingBillAdvTxId &&
+                    (it.transactionType == LedgerTransactionType.ADVANCE_ADJUSTMENT.name ||
+                        it.transactionType == LedgerTransactionType.ADVANCE_REPAYMENT.name)
+            }
+            .fold(LedgerValidation.ZERO) { acc, tx ->
+                if (tx.transactionType == LedgerTransactionType.ADVANCE_ADJUSTMENT.name) {
+                    acc.add(CollectionMoneyCalculator.parseBigDecimalOrNull(tx.debitAmount) ?: LedgerValidation.ZERO)
+                } else {
+                    acc.add(CollectionMoneyCalculator.parseBigDecimalOrNull(tx.creditAmount) ?: LedgerValidation.ZERO)
+                }
+            }
+            .setScale(2, RoundingMode.HALF_UP)
+        val currentAvailableAdvance = currentTotalValidAdvances
+            .subtract(currentAllDeductions)
+            .max(LedgerValidation.ZERO)
+            .setScale(2, RoundingMode.HALF_UP)
+        val maxDeductibleAdvance = remainingAdvanceBeforeBill.min(currentAvailableAdvance)
+
+        val settings = settingsDao.getSettings()
+        val configuredMode = AdvanceDeductionMode.fromCode(settings?.advanceDeductionMode)
+        val configuredFixed = (CollectionMoneyCalculator.parseBigDecimalOrNull(settings?.fixedAdvanceDeductionAmount)
+            ?: LedgerValidation.ZERO).max(LedgerValidation.ZERO).setScale(2, RoundingMode.HALF_UP)
+
+        val defaultAdvanceDeduction = computeDefaultAdvanceDeduction(
+            mode = configuredMode,
+            remainingAdvance = maxDeductibleAdvance,
+            milkAmount = milkAmount,
+            fixedAmount = configuredFixed
+        )
+
+        val existingBillFeedTxId = existingBill?.linkedFeedAdjTxId
+        val periodTx = allTx.filter {
+            it.transactionDate in startDate..endDate &&
+                it.status != LedgerTransactionStatus.REVERSED.name
+        }
+
+        // Default feed deduction = bill-deducted feed sales already in the period (never CASH_PAID, never bill override tx).
+        val defaultFeedDeduction = periodTx
+            .filter {
+                it.transactionType == LedgerTransactionType.ANIMAL_FEED_ADJUSTMENT.name &&
+                    it.sourceType != SOURCE_TEN_DAY_BILL_FEED_ADJ &&
+                    it.transactionId != existingBillFeedTxId
+            }
+            .fold(LedgerValidation.ZERO) { acc, t ->
+                acc.add(CollectionMoneyCalculator.parseBigDecimalOrNull(t.debitAmount) ?: LedgerValidation.ZERO)
+            }
+            .setScale(2, RoundingMode.HALF_UP)
+
+        val feedOrders = feedDao.observeOrdersForCustomer(customerId).first()
+        val cashPaidFeedExcluded = feedOrders
+            .filter {
+                !it.isDeleted &&
+                    it.status == "COMPLETED" &&
+                    it.saleDate in startDate..endDate &&
+                    it.settlementMode == "CASH_PAID"
+            }
+            .fold(LedgerValidation.ZERO) { acc, o ->
+                acc.add(CollectionMoneyCalculator.parseBigDecimalOrNull(o.totalAmount) ?: LedgerValidation.ZERO)
+            }
+            .setScale(2, RoundingMode.HALF_UP)
+
+        val feedDuesTotal = allTx
+            .filter {
+                it.status != LedgerTransactionStatus.REVERSED.name &&
+                    it.transactionDate <= endDate &&
+                    it.transactionType == LedgerTransactionType.ANIMAL_FEED_DUES.name
+            }
+            .fold(LedgerValidation.ZERO) { acc, t ->
+                acc.add(CollectionMoneyCalculator.parseBigDecimalOrNull(t.debitAmount) ?: LedgerValidation.ZERO)
+            }
+        val feedAdjOutsideOverride = allTx
+            .filter {
+                it.status != LedgerTransactionStatus.REVERSED.name &&
+                    it.transactionDate <= endDate &&
+                    it.transactionType == LedgerTransactionType.ANIMAL_FEED_ADJUSTMENT.name &&
+                    it.transactionId != existingBillFeedTxId
+            }
+            .fold(LedgerValidation.ZERO) { acc, t ->
+                val d = CollectionMoneyCalculator.parseBigDecimalOrNull(t.debitAmount) ?: LedgerValidation.ZERO
+                val c = CollectionMoneyCalculator.parseBigDecimalOrNull(t.creditAmount) ?: LedgerValidation.ZERO
+                acc.add(d).subtract(c)
+            }
+        val extraUnpaidFeedDues = feedDuesTotal.subtract(feedAdjOutsideOverride).max(LedgerValidation.ZERO)
+        val maxAllowedFeedDeduction = defaultFeedDeduction.add(extraUnpaidFeedDues).setScale(2, RoundingMode.HALF_UP)
+
+        var payments = LedgerValidation.ZERO
+        var manualDebits = LedgerValidation.ZERO
+        var manualCredits = LedgerValidation.ZERO
+        for (tx in periodTx) {
+            when (tx.transactionType) {
+                LedgerTransactionType.PAYMENT.name ->
+                    payments = payments.add(CollectionMoneyCalculator.parseBigDecimalOrNull(tx.debitAmount) ?: LedgerValidation.ZERO)
+                LedgerTransactionType.MANUAL_DEBIT_ADJUSTMENT.name ->
+                    manualDebits = manualDebits.add(CollectionMoneyCalculator.parseBigDecimalOrNull(tx.debitAmount) ?: LedgerValidation.ZERO)
+                LedgerTransactionType.MANUAL_CREDIT_ADJUSTMENT.name ->
+                    manualCredits = manualCredits.add(CollectionMoneyCalculator.parseBigDecimalOrNull(tx.creditAmount) ?: LedgerValidation.ZERO)
+                else -> Unit
+            }
+        }
+        val otherAdjustments = manualCredits.subtract(payments).subtract(manualDebits).setScale(2, RoundingMode.HALF_UP)
+        val defaultFinalPayable = milkAmount
+            .subtract(defaultAdvanceDeduction)
+            .subtract(defaultFeedDeduction)
+            .add(otherAdjustments)
+            .setScale(2, RoundingMode.HALF_UP)
+
+        return TenDayBillPreview(
+            customerId = customer.customerId,
+            startDate = startDate,
+            endDate = endDate,
+            milkAmount = milkAmount,
+            openingAdvanceBalance = openingAdvanceBalance,
+            previousAdvanceDeductions = previousAdvanceDeductions,
+            remainingAdvanceBeforeBill = remainingAdvanceBeforeBill,
+            configuredMode = configuredMode,
+            configuredFixedAdvance = configuredFixed,
+            defaultAdvanceDeduction = defaultAdvanceDeduction,
+            defaultFeedDeduction = defaultFeedDeduction,
+            maxAllowedFeedDeduction = maxAllowedFeedDeduction,
+            cashPaidFeedExcluded = cashPaidFeedExcluded,
+            otherAdjustments = otherAdjustments,
+            defaultFinalPayable = defaultFinalPayable,
+            existingLatestBill = existingBill?.toDomain()
+        )
+    }
+
+    override suspend fun generateOrUpdateTenDayBill(
+        customerId: Long,
+        startDate: String,
+        endDate: String,
+        mode: AdvanceDeductionMode,
+        appliedAdvanceDeduction: BigDecimal,
+        appliedFeedDeduction: BigDecimal,
+        reason: String?,
+        language: AppLanguage
+    ): ReceiptResult<TenDayBillRecord> = withContext(Dispatchers.IO) {
+        val sp = sessionPreferences
+        if (sp != null) {
+            when (val auth = SecurityCoordinator.validateOwnerOrAdminWriteSession(database, sp, "ten_day_bill_write", recordAuditOnFailure = true)) {
+                is SecurityCoordinator.WriteAuthResult.Denied -> {
+                    return@withContext ReceiptResult.Failure(
+                        if (auth.isSessionExpired) ReceiptError.SESSION_EXPIRED else ReceiptError.UNAUTHORIZED_ACCESS
+                    )
+                }
+                else -> Unit
+            }
+        }
+
+        if (!DateTimeFormatterUtil.isValidIsoDate(startDate) ||
+            !DateTimeFormatterUtil.isValidIsoDate(endDate) ||
+            startDate > endDate
+        ) {
+            return@withContext ReceiptResult.Failure(ReceiptError.INVALID_SALARY_SLIP_DATA)
+        }
+        val scaledAdv = appliedAdvanceDeduction.setScale(2, RoundingMode.HALF_UP)
+        val scaledFeed = appliedFeedDeduction.setScale(2, RoundingMode.HALF_UP)
+        if (scaledAdv < LedgerValidation.ZERO || scaledFeed < LedgerValidation.ZERO) {
+            return@withContext ReceiptResult.Failure(ReceiptError.INVALID_SALARY_SLIP_DATA)
+        }
+        if (mode == AdvanceDeductionMode.NO_DEDUCTION && scaledAdv > LedgerValidation.ZERO) {
+            return@withContext ReceiptResult.Failure(ReceiptError.INVALID_DEDUCTION_MODE)
+        }
+
+        try {
+            val outcome = database.withTransaction {
+                val txAuth = if (sp != null) {
+                    SecurityCoordinator.validateOwnerOrAdminWriteSession(database, sp, "ten_day_bill_write", recordAuditOnFailure = true)
+                } else {
+                    null
+                }
+                if (txAuth is SecurityCoordinator.WriteAuthResult.Denied) {
+                    return@withTransaction ReceiptResult.Failure(
+                        if (txAuth.isSessionExpired) ReceiptError.SESSION_EXPIRED else ReceiptError.UNAUTHORIZED_ACCESS
+                    )
+                }
+
+                val custEntity = customerDao.getCustomerById(customerId)
+                    ?: return@withTransaction ReceiptResult.Failure(ReceiptError.CUSTOMER_NOT_FOUND)
+
+                // Enforce Owner/Dairy tenant isolation inside transaction; Global Admin stays permitted.
+                if (txAuth is SecurityCoordinator.WriteAuthResult.AuthorizedOwner) {
+                    val ownerMismatch = custEntity.ownerId > 0L && custEntity.ownerId != txAuth.owner.ownerId
+                    val dairyMismatch = custEntity.dairyId > 0L && custEntity.dairyId != txAuth.resolvedDairyId
+                    if (ownerMismatch || dairyMismatch) {
+                        SecurityCoordinator.recordSecurityEventSafe(
+                            database = database,
+                            action = AuditActionType.UNAUTHORIZED_ACCESS_BLOCKED,
+                            recordId = "ten_day_bill_tenant_$customerId",
+                            recordTitle = "ten_day_bill_write",
+                            diffSummary = "Owner tenant mismatch for customer $customerId",
+                            performedBy = "OWNER",
+                            module = AuditModule.SECURITY
+                        )
+                        return@withTransaction ReceiptResult.Failure(ReceiptError.UNAUTHORIZED_ACCESS)
+                    }
+                }
+
+                val preview = buildTenDayBillPreviewInternal(customerId, startDate, endDate)
+                    ?: return@withTransaction ReceiptResult.Failure(ReceiptError.CUSTOMER_NOT_FOUND)
+
+                // Compute live remaining advance across all dates (excluding existing bill's linked tx)
+                // so regenerating an older bill after later repayments can never over-deduct.
+                val existingEntity = tenDayBillDao.getLatestFinalizedBill(customerId, startDate, endDate)
+                val existingBillAdvTxId = existingEntity?.linkedAdvanceTxId
+                val allAdvCheck = advanceDao.observeAdvancesForCustomer(customerId).first()
+                val allTxCheck = ledgerDao.getTransactionsForCustomer(customerId)
+                val reversedAdvIdsCheck = allTxCheck.filter {
+                    it.transactionType == LedgerTransactionType.ADVANCE_GIVEN.name &&
+                        it.status == LedgerTransactionStatus.REVERSED.name &&
+                        it.sourceId != null
+                }.mapNotNull { it.sourceId }.toSet()
+                val totalValidAdv = allAdvCheck
+                    .filter { it.advanceId !in reversedAdvIdsCheck }
+                    .fold(LedgerValidation.ZERO) { acc, a ->
+                        acc.add(CollectionMoneyCalculator.parseBigDecimalOrNull(a.originalAmount) ?: LedgerValidation.ZERO)
+                    }
+                val totalOtherDed = allTxCheck
+                    .filter {
+                        it.status != LedgerTransactionStatus.REVERSED.name &&
+                            it.transactionId != existingBillAdvTxId &&
+                            (it.transactionType == LedgerTransactionType.ADVANCE_ADJUSTMENT.name ||
+                                it.transactionType == LedgerTransactionType.ADVANCE_REPAYMENT.name)
+                    }
+                    .fold(LedgerValidation.ZERO) { acc, tx ->
+                        if (tx.transactionType == LedgerTransactionType.ADVANCE_ADJUSTMENT.name) {
+                            acc.add(CollectionMoneyCalculator.parseBigDecimalOrNull(tx.debitAmount) ?: LedgerValidation.ZERO)
+                        } else {
+                            acc.add(CollectionMoneyCalculator.parseBigDecimalOrNull(tx.creditAmount) ?: LedgerValidation.ZERO)
+                        }
+                    }
+                val liveAvailableAdv = totalValidAdv.subtract(totalOtherDed).max(LedgerValidation.ZERO).setScale(2, RoundingMode.HALF_UP)
+                val maxAllowedAdv = preview.remainingAdvanceBeforeBill.min(liveAvailableAdv)
+
+                // Strictly enforce balances with specific ReceiptError types.
+                if (scaledAdv > maxAllowedAdv) {
+                    return@withTransaction ReceiptResult.Failure(ReceiptError.INSUFFICIENT_ADVANCE_BALANCE)
+                }
+                if (scaledFeed > preview.maxAllowedFeedDeduction) {
+                    return@withTransaction ReceiptResult.Failure(ReceiptError.INSUFFICIENT_FEED_BALANCE)
+                }
+
+                val isEdited = scaledAdv.compareTo(preview.defaultAdvanceDeduction) != 0 ||
+                    scaledFeed.compareTo(preview.defaultFeedDeduction) != 0 ||
+                    preview.existingLatestBill != null
+                val cleanReason = reason?.trim()?.takeIf { it.isNotEmpty() }
+                if (isEdited && preview.existingLatestBill != null && cleanReason == null) {
+                    return@withTransaction ReceiptResult.Failure(ReceiptError.EDIT_REASON_REQUIRED)
+                }
+
+                val now = System.currentTimeMillis()
+                val actor = when (txAuth) {
+                    is SecurityCoordinator.WriteAuthResult.AuthorizedOwner -> txAuth.actorName
+                    is SecurityCoordinator.WriteAuthResult.AuthorizedAdmin -> txAuth.actorName
+                    else -> AuditRecorder.resolveActorName(database)
+                }
+                val nextVersion = tenDayBillDao.getMaxBillVersion(customerId, startDate, endDate) + 1
+                val billNo = existingEntity?.billNumber
+                    ?: "BILL-${custEntity.customerCode}-${endDate.replace("-", "").takeLast(4)}"
+
+                // 1) If regenerating/editing an existing finalized bill, preserve it as SUPERSEDED
+                //    and reverse its bill-linked ledger adjustments + AdvanceAdjustmentEntity rows exactly once.
+                if (existingEntity != null) {
+                    tenDayBillDao.update(
+                        existingEntity.copy(
+                            status = "SUPERSEDED",
+                            modifiedBy = actor,
+                            updatedAt = now,
+                            recordVersion = existingEntity.recordVersion + 1
+                        )
+                    )
+                    val prevAdvTxId = existingEntity.linkedAdvanceTxId
+                    if (prevAdvTxId != null) {
+                        val prevAdvTx = ledgerDao.getById(prevAdvTxId)
+                        if (prevAdvTx != null && prevAdvTx.status != LedgerTransactionStatus.REVERSED.name) {
+                            val reversedAdvTx = prevAdvTx.copy(
+                                status = LedgerTransactionStatus.REVERSED.name,
+                                updatedAt = now,
+                                recordVersion = prevAdvTx.recordVersion + 1
+                            )
+                            ledgerDao.update(reversedAdvTx)
+                            SyncQueueEnqueuer.enqueueLedgerTransaction(database, reversedAdvTx, "REVERSE_OR_CORRECT", now)
+
+                            val linkedAdjustments = adjustmentDao.getByTargetTransactionId(prevAdvTxId)
+                            for (adj in linkedAdjustments) {
+                                // Prevent duplicate reversal or duplicate balance restoration.
+                                if (adj.adjustmentKind == AdvanceAdjustmentKind.REVERSED.name) continue
+
+                                val adv = advanceDao.getById(adj.advanceId)
+                                if (adv != null) {
+                                    val restoreAmt = CollectionMoneyCalculator.parseBigDecimalOrNull(adj.adjustmentAmount)
+                                        ?: LedgerValidation.ZERO
+                                    val curRem = CollectionMoneyCalculator.parseBigDecimalOrNull(adv.remainingAmount)
+                                        ?: LedgerValidation.ZERO
+                                    val orig = CollectionMoneyCalculator.parseBigDecimalOrNull(adv.originalAmount)
+                                        ?: LedgerValidation.ZERO
+                                    val restored = curRem.add(restoreAmt).min(orig).setScale(2, RoundingMode.HALF_UP)
+                                    val newStatus = when {
+                                        restored.compareTo(orig) >= 0 -> AdvanceStatus.ACTIVE.name
+                                        restored.compareTo(LedgerValidation.ZERO) > 0 -> AdvanceStatus.PARTIALLY_ADJUSTED.name
+                                        else -> AdvanceStatus.FULLY_ADJUSTED.name
+                                    }
+                                    val updatedAdv = adv.copy(
+                                        remainingAmount = restored.toPlainString(),
+                                        status = newStatus,
+                                        updatedAt = now,
+                                        recordVersion = adv.recordVersion + 1,
+                                        syncStatus = SyncRecordStatus.PENDING.name,
+                                        syncUuid = adv.syncUuid.ifBlank { "ADV_${adv.advanceId}" }
+                                    )
+                                    advanceDao.update(updatedAdv)
+                                    SyncQueueEnqueuer.enqueueAdvance(database, updatedAdv, "UPDATE", now)
+                                }
+
+                                // FIX 2: Preserve historical adjustment row, explicitly mark REVERSED.
+                                val revAdj = adj.copy(
+                                    adjustmentKind = AdvanceAdjustmentKind.REVERSED.name,
+                                    remarks = listOfNotNull(
+                                        adj.remarks?.takeIf { it.isNotBlank() },
+                                        "Reversed: superseded by $billNo v$nextVersion (orig=${adj.adjustmentKind})"
+                                    ).joinToString(" | "),
+                                    recordVersion = adj.recordVersion + 1,
+                                    syncStatus = SyncRecordStatus.PENDING.name,
+                                    syncUuid = adj.syncUuid.ifBlank { "ADJ_${adj.adjustmentId}" }
+                                )
+                                adjustmentDao.update(revAdj)
+                                SyncQueueEnqueuer.enqueueAdvanceAdjustment(database, revAdj, "UPDATE", now)
+                            }
+                        }
+                    }
+                    val prevFeedTxId = existingEntity.linkedFeedAdjTxId
+                    if (prevFeedTxId != null) {
+                        val prevFeedTx = ledgerDao.getById(prevFeedTxId)
+                        if (prevFeedTx != null && prevFeedTx.status != LedgerTransactionStatus.REVERSED.name) {
+                            val reversedFeedTx = prevFeedTx.copy(
+                                status = LedgerTransactionStatus.REVERSED.name,
+                                updatedAt = now,
+                                recordVersion = prevFeedTx.recordVersion + 1
+                            )
+                            ledgerDao.update(reversedFeedTx)
+                            SyncQueueEnqueuer.enqueueLedgerTransaction(database, reversedFeedTx, "REVERSE_OR_CORRECT", now)
+                        }
+                    }
+                }
+
+                val remainingAdvAfterBill = preview.remainingAdvanceBeforeBill
+                    .subtract(scaledAdv)
+                    .max(LedgerValidation.ZERO)
+                    .setScale(2, RoundingMode.HALF_UP)
+
+                // Strict formula: Final Payable = Milk Amount - Advance Deduction - Feed Amount Deducted Through Bill + Other Existing Adjustments
+                val finalPayable = preview.milkAmount
+                    .subtract(scaledAdv)
+                    .subtract(scaledFeed)
+                    .add(preview.otherAdjustments)
+                    .setScale(2, RoundingMode.HALF_UP)
+
+                val draftBill = TenDayBillEntity(
+                    ownerId = custEntity.ownerId.coerceAtLeast(1L),
+                    dairyId = custEntity.dairyId.coerceAtLeast(1L),
+                    customerId = customerId,
+                    billNumber = billNo,
+                    periodStartDate = startDate,
+                    periodEndDate = endDate,
+                    billVersion = nextVersion,
+                    status = "FINALIZED",
+                    advanceDeductionMode = mode.name,
+                    milkAmountText = preview.milkAmount.toPlainString(),
+                    openingAdvanceBalanceText = preview.openingAdvanceBalance.toPlainString(),
+                    previousAdvanceDeductionsText = preview.previousAdvanceDeductions.toPlainString(),
+                    defaultAdvanceDeductionText = preview.defaultAdvanceDeduction.toPlainString(),
+                    appliedAdvanceDeductionText = scaledAdv.toPlainString(),
+                    remainingAdvanceBalanceText = remainingAdvAfterBill.toPlainString(),
+                    defaultFeedDeductionText = preview.defaultFeedDeduction.toPlainString(),
+                    appliedFeedDeductionText = scaledFeed.toPlainString(),
+                    otherAdjustmentsText = preview.otherAdjustments.toPlainString(),
+                    finalPayableText = finalPayable.toPlainString(),
+                    isEdited = isEdited,
+                    editReason = cleanReason,
+                    createdBy = existingEntity?.createdBy?.ifBlank { actor } ?: actor,
+                    modifiedBy = actor,
+                    createdAt = now,
+                    updatedAt = now,
+                    recordVersion = nextVersion,
+                    syncStatus = SyncRecordStatus.PENDING.name,
+                    syncUuid = SyncQueueEnqueuer.newSyncUuid("BILL")
+                )
+                val newBillId = tenDayBillDao.insert(draftBill)
+
+                // 2) Apply new advance deduction FIFO across active advances (only once, tied to newBillId).
+                var newAdvTxId: Long? = null
+                var firstAdjId: Long? = null
+                if (scaledAdv > LedgerValidation.ZERO) {
+                    newAdvTxId = ledgerDao.insert(
+                        CustomerLedgerTransactionEntity(
+                            customerId = customerId,
+                            transactionDate = endDate,
+                            transactionType = LedgerTransactionType.ADVANCE_ADJUSTMENT.name,
+                            creditAmount = "0.00",
+                            debitAmount = scaledAdv.toPlainString(),
+                            description = "10-day bill advance deduction ($billNo v$nextVersion)",
+                            sourceType = SOURCE_TEN_DAY_BILL_ADVANCE,
+                            sourceId = newBillId,
+                            referenceNumber = "$billNo-V$nextVersion",
+                            status = LedgerTransactionStatus.POSTED.name,
+                            remarks = cleanReason ?: "Mode: ${mode.name}",
+                            createdAt = now,
+                            updatedAt = now,
+                            syncStatus = SyncRecordStatus.PENDING.name,
+                            syncUuid = SyncQueueEnqueuer.newSyncUuid("TX")
+                        )
+                    )
+                    var leftToAllocate = scaledAdv
+                    val activeAdvances = advanceDao.getAdjustableAdvancesForCustomer(customerId)
+                    for (adv in activeAdvances) {
+                        if (leftToAllocate <= LedgerValidation.ZERO) break
+                        val rem = CollectionMoneyCalculator.parseBigDecimalOrNull(adv.remainingAmount)
+                            ?: LedgerValidation.ZERO
+                        if (rem <= LedgerValidation.ZERO) continue
+                        val take = rem.min(leftToAllocate).setScale(2, RoundingMode.HALF_UP)
+                        val newRem = rem.subtract(take).setScale(2, RoundingMode.HALF_UP)
+                        val newStatus = if (newRem.compareTo(LedgerValidation.ZERO) <= 0) {
+                            AdvanceStatus.FULLY_ADJUSTED.name
+                        } else {
+                            AdvanceStatus.PARTIALLY_ADJUSTED.name
+                        }
+                        advanceDao.update(
+                            adv.copy(
+                                remainingAmount = newRem.toPlainString(),
+                                status = newStatus,
+                                updatedAt = now,
+                                recordVersion = adv.recordVersion + 1
+                            )
+                        )
+                        val adjId = adjustmentDao.insert(
+                            AdvanceAdjustmentEntity(
+                                advanceId = adv.advanceId,
+                                customerId = customerId,
+                                adjustmentDate = endDate,
+                                adjustmentAmount = take.toPlainString(),
+                                adjustmentKind = "BILL_ADJUSTMENT",
+                                targetTransactionId = newAdvTxId,
+                                remarks = cleanReason ?: "10-day bill $billNo v$nextVersion",
+                                createdAt = now,
+                                syncStatus = SyncRecordStatus.PENDING.name,
+                                syncUuid = SyncQueueEnqueuer.newSyncUuid("ADJ")
+                            )
+                        )
+                        if (firstAdjId == null) firstAdjId = adjId
+                        leftToAllocate = leftToAllocate.subtract(take).setScale(2, RoundingMode.HALF_UP)
+                    }
+                }
+
+                // 3) Apply feed deduction DELTA only (never double-deduct default bill-linked feed orders, never touch CASH_PAID).
+                val feedDelta = scaledFeed.subtract(preview.defaultFeedDeduction).setScale(2, RoundingMode.HALF_UP)
+                var newFeedTxId: Long? = null
+                if (feedDelta.compareTo(LedgerValidation.ZERO) != 0) {
+                    val debit = if (feedDelta > LedgerValidation.ZERO) feedDelta else LedgerValidation.ZERO
+                    val credit = if (feedDelta < LedgerValidation.ZERO) feedDelta.abs() else LedgerValidation.ZERO
+                    newFeedTxId = ledgerDao.insert(
+                        CustomerLedgerTransactionEntity(
+                            customerId = customerId,
+                            transactionDate = endDate,
+                            transactionType = LedgerTransactionType.ANIMAL_FEED_ADJUSTMENT.name,
+                            creditAmount = credit.toPlainString(),
+                            debitAmount = debit.toPlainString(),
+                            description = "10-day bill feed override ($billNo v$nextVersion)",
+                            sourceType = SOURCE_TEN_DAY_BILL_FEED_ADJ,
+                            sourceId = newBillId,
+                            referenceNumber = "$billNo-FD-V$nextVersion",
+                            status = LedgerTransactionStatus.POSTED.name,
+                            remarks = cleanReason ?: "Override default ${preview.defaultFeedDeduction} -> $scaledFeed",
+                            createdAt = now,
+                            updatedAt = now,
+                            syncStatus = SyncRecordStatus.PENDING.name,
+                            syncUuid = SyncQueueEnqueuer.newSyncUuid("TX")
+                        )
+                    )
+                }
+
+                val savedEntity = draftBill.copy(
+                    billId = newBillId,
+                    linkedAdvanceAdjId = firstAdjId,
+                    linkedAdvanceTxId = newAdvTxId,
+                    linkedFeedAdjTxId = newFeedTxId
+                )
+                tenDayBillDao.update(savedEntity)
+
+                // 4) Immutable audit logs (who changed, old value, new value, date, reason).
+                val oldSnapshot = existingEntity?.let {
+                    "v${it.billVersion}: adv=${it.appliedAdvanceDeductionText}, feed=${it.appliedFeedDeductionText}, net=${it.finalPayableText}"
+                } ?: "default: adv=${preview.defaultAdvanceDeduction}, feed=${preview.defaultFeedDeduction}, net=${preview.defaultFinalPayable}"
+                val newSnapshot = "v$nextVersion: adv=$scaledAdv, feed=$scaledFeed, net=$finalPayable (mode=${mode.name})"
+
+                auditDao.insert(
+                    LedgerAuditEntity(
+                        customerId = customerId,
+                        transactionId = newAdvTxId ?: newFeedTxId,
+                        action = if (existingEntity == null) "TEN_DAY_BILL_GENERATED" else "TEN_DAY_BILL_EDITED",
+                        actorName = actor,
+                        oldValue = oldSnapshot,
+                        newValue = newSnapshot,
+                        remarks = cleanReason,
+                        createdAt = now
+                    )
+                )
+                AuditRecorder.recordInTransaction(
+                    database = database,
+                    module = AuditModule.RECEIPT,
+                    action = if (existingEntity == null) AuditActionType.TEN_DAY_BILL_GENERATED else AuditActionType.TEN_DAY_BILL_EDITED,
+                    recordId = newBillId.toString(),
+                    recordTitle = "$billNo v$nextVersion • ${custEntity.customerName}",
+                    previousValue = oldSnapshot,
+                    newValue = newSnapshot,
+                    diffSummary = "adv: ${preview.defaultAdvanceDeduction} -> $scaledAdv, feed: ${preview.defaultFeedDeduction} -> $scaledFeed",
+                    reasonOrRemark = cleanReason,
+                    customerId = customerId,
+                    customerCodeSnapshot = custEntity.customerCode,
+                    performedByOverride = actor,
+                    createdAtMillis = now
+                )
+                activityDao.insertActivity(
+                    ApplicationActivityEntity(
+                        action = if (existingEntity == null) "TEN_DAY_BILL_GENERATED" else "TEN_DAY_BILL_EDITED",
+                        description = "$billNo v$nextVersion: net ₹$finalPayable (adv ₹$scaledAdv, feed ₹$scaledFeed)",
+                        createdAt = now,
+                        customerId = customerId,
+                        previousValue = oldSnapshot,
+                        newValue = newSnapshot
+                    )
+                )
+
+                ReceiptResult.Success(savedEntity.toDomain())
+            }
+            outcome
+        } catch (e: Exception) {
+            ReceiptResult.Failure(ReceiptError.DATABASE_ERROR)
+        }
+    }
+
+    override fun observeBillsForCustomer(customerId: Long): Flow<List<TenDayBillRecord>> {
+        return tenDayBillDao.observeBillsForCustomer(customerId).map { list ->
+            list.map { it.toDomain() }
+        }
+    }
+
+    override suspend fun getBillsForPeriod(
+        customerId: Long,
+        startDate: String,
+        endDate: String
+    ): List<TenDayBillRecord> = withContext(Dispatchers.IO) {
+        tenDayBillDao.getBillsForPeriod(customerId, startDate, endDate).map { it.toDomain() }
+    }
+
+    private fun computeDefaultAdvanceDeduction(
+        mode: AdvanceDeductionMode,
+        remainingAdvance: BigDecimal,
+        milkAmount: BigDecimal,
+        fixedAmount: BigDecimal
+    ): BigDecimal {
+        val safeRem = remainingAdvance.max(LedgerValidation.ZERO)
+        val safeMilk = milkAmount.max(LedgerValidation.ZERO)
+        return when (mode) {
+            AdvanceDeductionMode.NO_DEDUCTION -> LedgerValidation.ZERO
+            AdvanceDeductionMode.AUTO_DEDUCTION -> safeRem.min(safeMilk).setScale(2, RoundingMode.HALF_UP)
+            AdvanceDeductionMode.FIXED_DEDUCTION -> fixedAmount.max(LedgerValidation.ZERO).min(safeRem).setScale(2, RoundingMode.HALF_UP)
+        }
+    }
+
+    private fun TenDayBillEntity.toDomain(): TenDayBillRecord = TenDayBillRecord(
+        billId = billId,
+        ownerId = ownerId,
+        dairyId = dairyId,
+        customerId = customerId,
+        billNumber = billNumber,
+        periodStartDate = periodStartDate,
+        periodEndDate = periodEndDate,
+        billVersion = billVersion,
+        status = status,
+        advanceDeductionMode = AdvanceDeductionMode.fromCode(advanceDeductionMode),
+        milkAmount = CollectionMoneyCalculator.parseBigDecimalOrNull(milkAmountText) ?: LedgerValidation.ZERO,
+        openingAdvanceBalance = CollectionMoneyCalculator.parseBigDecimalOrNull(openingAdvanceBalanceText) ?: LedgerValidation.ZERO,
+        previousAdvanceDeductions = CollectionMoneyCalculator.parseBigDecimalOrNull(previousAdvanceDeductionsText) ?: LedgerValidation.ZERO,
+        defaultAdvanceDeduction = CollectionMoneyCalculator.parseBigDecimalOrNull(defaultAdvanceDeductionText) ?: LedgerValidation.ZERO,
+        appliedAdvanceDeduction = CollectionMoneyCalculator.parseBigDecimalOrNull(appliedAdvanceDeductionText) ?: LedgerValidation.ZERO,
+        remainingAdvanceBalance = CollectionMoneyCalculator.parseBigDecimalOrNull(remainingAdvanceBalanceText) ?: LedgerValidation.ZERO,
+        defaultFeedDeduction = CollectionMoneyCalculator.parseBigDecimalOrNull(defaultFeedDeductionText) ?: LedgerValidation.ZERO,
+        appliedFeedDeduction = CollectionMoneyCalculator.parseBigDecimalOrNull(appliedFeedDeductionText) ?: LedgerValidation.ZERO,
+        otherAdjustments = CollectionMoneyCalculator.parseBigDecimalOrNull(otherAdjustmentsText) ?: LedgerValidation.ZERO,
+        finalPayable = CollectionMoneyCalculator.parseBigDecimalOrNull(finalPayableText) ?: LedgerValidation.ZERO,
+        isEdited = isEdited,
+        editReason = editReason,
+        linkedAdvanceAdjId = linkedAdvanceAdjId,
+        linkedAdvanceTxId = linkedAdvanceTxId,
+        linkedFeedAdjTxId = linkedFeedAdjTxId,
+        createdBy = createdBy,
+        modifiedBy = modifiedBy,
+        createdAt = createdAt,
+        updatedAt = updatedAt
+    )
+
+    companion object {
+        const val SOURCE_TEN_DAY_BILL_ADVANCE = "TEN_DAY_BILL_ADVANCE"
+        const val SOURCE_TEN_DAY_BILL_FEED_ADJ = "TEN_DAY_BILL_FEED_ADJ"
     }
 
     override suspend fun getOrBuildSalarySlipsForPeriod(
