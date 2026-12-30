@@ -148,8 +148,8 @@ test('Phase 16.5: unconfigured mode never falls back to hosting init, Production
   );
 });
 
-test('Phase 16.6: .env.example and .env.local use exact staging identifiers with no secrets or invented Admin UID', () => {
-  for (const rel of ['.env.example', '.env.local']) {
+test('Phase 16.6: .env.example has empty staging placeholders and .env.local passes redacted safety checks', () => {
+  const parseEnvFile = (rel: string): Map<string, string> => {
     const content = readWeb(rel);
     const kv = new Map<string, string>();
     for (const raw of content.split(/\r?\n/)) {
@@ -157,21 +157,56 @@ test('Phase 16.6: .env.example and .env.local use exact staging identifiers with
       if (!line || line.startsWith('#')) continue;
       const eq = line.indexOf('=');
       if (eq === -1) continue;
-      kv.set(line.slice(0, eq), line.slice(eq + 1));
+      kv.set(line.slice(0, eq).trim(), line.slice(eq + 1).trim());
     }
-    assert.equal(kv.get('VITE_APP_ENV'), 'staging', `${rel}: VITE_APP_ENV must be staging`);
-    assert.equal(kv.get('VITE_FIREBASE_PROJECT_ID'), 'dairysphere-staging');
-    assert.equal(kv.get('VITE_FIREBASE_AUTH_DOMAIN'), 'dairysphere-staging.firebaseapp.com');
-    assert.equal(kv.get('VITE_FIRESTORE_DATABASE_ID'), '(default)');
-    assert.equal(kv.get('VITE_FIREBASE_STORAGE_ENABLED'), 'false');
-    assert.equal(kv.get('VITE_FIREBASE_API_KEY'), '');
-    assert.equal(kv.get('VITE_FIREBASE_APP_ID'), '');
-    assert.equal(kv.get('VITE_EXPECTED_ADMIN_UID'), '');
-    assert.equal(kv.has('VITE_FIREBASE_STORAGE_BUCKET'), false);
-    for (const key of kv.keys()) {
-      assert.ok(key.startsWith('VITE_'));
-      assert.doesNotMatch(key, /(PRIVATE_KEY|SECRET|SERVICE_ACCOUNT|PASSWORD|TOKEN)/i);
+    return kv;
+  };
+
+  // .env.example must remain an empty, secret-free staging template.
+  const ex = parseEnvFile('.env.example');
+  assert.equal(ex.get('VITE_APP_ENV'), 'staging', '.env.example: VITE_APP_ENV must be staging');
+  assert.equal(ex.get('VITE_FIREBASE_PROJECT_ID'), 'dairysphere-staging');
+  assert.equal(ex.get('VITE_FIREBASE_AUTH_DOMAIN'), 'dairysphere-staging.firebaseapp.com');
+  assert.equal(ex.get('VITE_FIRESTORE_DATABASE_ID'), '(default)');
+  assert.equal(ex.get('VITE_FIREBASE_STORAGE_ENABLED'), 'false');
+  assert.equal(ex.get('VITE_FIREBASE_API_KEY'), '');
+  assert.equal(ex.get('VITE_FIREBASE_MESSAGING_SENDER_ID'), '');
+  assert.equal(ex.get('VITE_FIREBASE_APP_ID'), '');
+  assert.equal(ex.get('VITE_EXPECTED_ADMIN_UID'), '');
+  assert.equal(ex.has('VITE_FIREBASE_STORAGE_BUCKET'), false);
+  for (const key of ex.keys()) {
+    assert.ok(key.startsWith('VITE_'));
+    assert.doesNotMatch(key, /(PRIVATE_KEY|SECRET|SERVICE_ACCOUNT|PASSWORD|TOKEN)/i);
+  }
+
+  // .env.local may contain populated client config keys; never include values in assertions or logs.
+  const local = parseEnvFile('.env.local');
+  assert.equal(local.get('VITE_APP_ENV'), 'staging', '.env.local: VITE_APP_ENV must be staging');
+  assert.equal(local.get('VITE_FIREBASE_PROJECT_ID'), 'dairysphere-staging');
+  assert.equal(local.get('VITE_FIREBASE_AUTH_DOMAIN'), 'dairysphere-staging.firebaseapp.com');
+  assert.equal(local.get('VITE_FIRESTORE_DATABASE_ID'), '(default)');
+  assert.equal(local.get('VITE_FIREBASE_STORAGE_ENABLED'), 'false');
+  assert.ok(local.has('VITE_FIREBASE_API_KEY'), '.env.local must define VITE_FIREBASE_API_KEY');
+  assert.ok(
+    local.has('VITE_FIREBASE_MESSAGING_SENDER_ID'),
+    '.env.local must define VITE_FIREBASE_MESSAGING_SENDER_ID'
+  );
+  assert.ok(local.has('VITE_FIREBASE_APP_ID'), '.env.local must define VITE_FIREBASE_APP_ID');
+  for (const k of ['VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_MESSAGING_SENDER_ID', 'VITE_FIREBASE_APP_ID']) {
+    const val = local.get(k) ?? '';
+    if (val.length > 0) {
+      assert.ok(!val.includes('"') && !val.includes("'"), `.env.local: ${k} must not contain quotes`);
+      assert.ok(!val.endsWith(','), `.env.local: ${k} must not end with a trailing comma`);
     }
+  }
+  assert.ok(
+    (local.get('VITE_EXPECTED_ADMIN_UID') ?? '') === '',
+    '.env.local: VITE_EXPECTED_ADMIN_UID must remain empty until staging Admin is provisioned'
+  );
+  assert.equal(local.has('VITE_FIREBASE_STORAGE_BUCKET'), false);
+  for (const key of local.keys()) {
+    assert.ok(key.startsWith('VITE_'));
+    assert.doesNotMatch(key, /(PRIVATE_KEY|SECRET|SERVICE_ACCOUNT|PASSWORD|TOKEN)/i);
   }
 });
 
