@@ -750,7 +750,8 @@ fun OmkarDairyNavHost(
             val vm: AuthViewModel = viewModel(
                 factory = AuthViewModel.Factory(
                     ownerRepository = container.ownerRepository,
-                    dairyProfileRepository = container.dairyProfileRepository
+                    dairyProfileRepository = container.dairyProfileRepository,
+                    rememberedCredentialsStore = container.rememberedCredentialsStore
                 )
             )
             OwnerLoginScreen(
@@ -2052,17 +2053,30 @@ fun OmkarDairyNavHost(
                     when (target) {
                         HelperTargetRoute.NONE -> navController.popBackStack()
                         HelperTargetRoute.COLLECTION -> navController.navigate(OmkarRoutes.COLLECTIONS_TODAY)
+                        HelperTargetRoute.COLLECTION_HISTORY -> navController.navigate(OmkarRoutes.COLLECTION_HISTORY)
+                        HelperTargetRoute.CUSTOMER_ATTENDANCE -> navController.navigate(OmkarRoutes.CUSTOMER_ATTENDANCE)
                         HelperTargetRoute.PRODUCERS -> navController.navigate(OmkarRoutes.CUSTOMERS_LIST)
+                        HelperTargetRoute.CUSTOMER_ADD -> navController.navigate(OmkarRoutes.CUSTOMER_ADD)
                         HelperTargetRoute.RATE_CHART -> navController.navigate(OmkarRoutes.RATE_DASHBOARD)
                         HelperTargetRoute.LEDGER -> navController.navigate(OmkarRoutes.LEDGER_LIST)
                         HelperTargetRoute.ADVANCES -> navController.navigate(OmkarRoutes.advanceHistoryRoute(null))
+                        HelperTargetRoute.ANIMAL_FEED -> navController.navigate(OmkarRoutes.ANIMAL_FEED)
+                        HelperTargetRoute.MILK_SALES -> navController.navigate(OmkarRoutes.MILK_SALES)
+                        HelperTargetRoute.DAIRY_EXPENSES -> navController.navigate(OmkarRoutes.DAIRY_EXPENSES)
+                        HelperTargetRoute.FINANCE_HUB -> navController.navigate(OmkarRoutes.financeHubRoute(0))
                         HelperTargetRoute.RECEIPTS -> {
                             receiptViewModel.resetHistoryFilters()
                             navController.navigate(OmkarRoutes.receiptHistoryRoute(null))
                         }
+                        HelperTargetRoute.MONTHLY_STATEMENT -> navController.navigate(OmkarRoutes.monthlyStatementRoute(null))
+                        HelperTargetRoute.TEN_DAY_SLIP -> navController.navigate(OmkarRoutes.tenDaySalarySlipRoute(null))
                         HelperTargetRoute.REPORTS -> navController.navigate(OmkarRoutes.REPORTS_DASHBOARD)
+                        HelperTargetRoute.ANALYTICS_DASHBOARD -> navController.navigate(OmkarRoutes.ANALYTICS_DASHBOARD)
                         HelperTargetRoute.BACKUP -> navController.navigate(OmkarRoutes.BACKUP_DASHBOARD)
                         HelperTargetRoute.AUDIT_HISTORY -> navController.navigate(OmkarRoutes.AUDIT_HISTORY)
+                        HelperTargetRoute.RECYCLE_BIN -> navController.navigate(OmkarRoutes.RECYCLE_BIN)
+                        HelperTargetRoute.SYNC_STATUS -> navController.navigate(OmkarRoutes.SYNC_STATUS)
+                        HelperTargetRoute.SECURITY_DASHBOARD -> navController.navigate(OmkarRoutes.SECURITY_DASHBOARD)
                         HelperTargetRoute.SETTINGS -> navController.navigate(OmkarRoutes.SETTINGS)
                     }
                 }

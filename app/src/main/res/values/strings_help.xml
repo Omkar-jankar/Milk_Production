@@ -1,0 +1,379 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App Helper & User Guide (सध्याच्या सोर्स कोडनुसार अद्ययावत) -->
+    <string name="cd_help_guide">अॅप मदत आणि मार्गदर्शक</string>
+    <string name="helper_dashboard_title">अॅप मदत व मार्गदर्शक (Helper)</string>
+    <string name="helper_dashboard_desc">अॅडमिन, डेअरी मालक आणि ग्राहकांसाठी अचूक मार्ग, बटणांची नावे आणि स्टेप-बाय-स्टेप माहिती</string>
+    <string name="helper_dashboard_btn">मदत केंद्र उघडा</string>
+    <string name="helper_screen_title">अॅप मदत व वापर मार्गदर्शक</string>
+    <string name="helper_hero_title">DairySphere Management संपूर्ण वापर मार्गदर्शक</string>
+    <string name="helper_hero_subtitle">सध्याच्या अॅप कोडनुसार तपासलेली अॅडमिन, मालक आणि ग्राहकांसाठी अचूक स्टेप-बाय-स्टेप माहिती.</string>
+    <string name="helper_search_hint">मार्गदर्शक, बटणे, फील्ड किंवा त्रुटी शोधा…</string>
+    <string name="helper_empty_search">तुमच्या शोध किंवा फिल्टरनुसार कोणताही मार्गदर्शक सापडला नाही.</string>
+    <string name="helper_results_count">%1$d मार्गदर्शक उपलब्ध</string>
+
+    <!-- Section labels -->
+    <string name="helper_label_purpose">हा पर्याय कशासाठी आहे?</string>
+    <string name="helper_label_nav_path">नेव्हिगेशन मार्ग</string>
+    <string name="helper_label_how_to">स्टेप-बाय-स्टेप वापर पद्धती</string>
+    <string name="helper_label_controls">महत्त्वाची फील्ड आणि बटणे</string>
+    <string name="helper_label_expected">अपेक्षित परिणाम</string>
+    <string name="helper_label_errors">सामान्य चुका आणि उपाय</string>
+    <string name="helper_label_layout_preview">स्क्रीन मांडणी मार्गदर्शक (मोठे पाहण्यासाठी टॅप करा)</string>
+    <string name="helper_badge_layout">मांडणी चित्र</string>
+    <string name="helper_screenshot_notice_title">स्क्रीनशॉट स्थिती</string>
+    <string name="helper_screenshot_notice_desc">खाली संवादात्मक स्क्रीन मांडणी चित्रे (Layout Diagrams) दाखवली आहेत. प्रत्यक्ष Android फोन/एम्युलेटरवरून घेतलेले खरे स्क्रीनशॉट अद्याप प्रलंबित आहेत — कोणतीही बनावट इमेज खरी स्क्रीनशॉट म्हणून दाखवलेली नाही.</string>
+    <string name="helper_screenshot_pending_tag">प्रत्यक्ष स्क्रीनशॉट प्रलंबित</string>
+    <string name="helper_btn_zoom">मोठे पहा</string>
+    <string name="helper_btn_open_feature">हा पर्याय उघडा</string>
+    <string name="helper_btn_show_details">संपूर्ण माहिती पहा</string>
+    <string name="helper_btn_hide_details">माहिती लपवा</string>
+    <string name="helper_zoom_close">बंद करा</string>
+
+    <!-- Role filters -->
+    <string name="helper_role_all">सर्व</string>
+    <string name="helper_role_admin">अॅडमिन मदत</string>
+    <string name="helper_role_owner">मालक मदत</string>
+    <string name="helper_role_customer">ग्राहक मदत</string>
+
+    <!-- Role badges -->
+    <string name="helper_badge_admin">अॅडमिन</string>
+    <string name="helper_badge_owner">मालक</string>
+    <string name="helper_badge_customer">ग्राहक</string>
+
+    <!-- Category filters -->
+    <string name="helper_cat_all">सर्व विषय</string>
+    <string name="helper_cat_login_dash">लॉगिन व मुख्य स्क्रीन</string>
+    <string name="helper_cat_people">मालक व ग्राहक</string>
+    <string name="helper_cat_milk">दूध व दर पत्रक</string>
+    <string name="helper_cat_billing_feed">बिल व पशुखाद्य</string>
+    <string name="helper_cat_reports">रिपोर्ट व स्लिप</string>
+    <string name="helper_cat_backup_security">बॅकअप व सुरक्षा</string>
+
+    <!-- ==================== ADMIN HELP (5) ==================== -->
+
+    <!-- A1. Admin Login -->
+    <string name="help_a1_title">अॅडमिन लॉगिन (Admin Login)</string>
+    <string name="help_a1_purpose">डेअरी मालक तयार करण्यासाठी, सबस्क्रिप्शन सांभाळण्यासाठी, विश्लेषण पाहण्यासाठी आणि हेल्पलाईन व सुरक्षा नियंत्रणासाठी Global Admin म्हणून सुरक्षित लॉगिन करा.</string>
+    <string name="help_a1_nav">अॅप उघडा → साइन इन (Sign In) स्क्रीन</string>
+    <string name="help_a1_s1">DairySphere Management उघडून मुख्य साइन इन (Sign In) स्क्रीनवर रहा.</string>
+    <string name="help_a1_s2">User ID फील्डमध्ये Global Admin चा अधिकृत Email आणि Password फील्डमध्ये पासवर्ड टाका.</string>
+    <string name="help_a1_s3">Sign In बटणावर टॅप करा. Firebase Authentication द्वारे Email/Password तपासले जाते.</string>
+    <string name="help_a1_s4">लॉगिननंतर अॅप टोकन रिफ्रेश करून Admin UID, admin=true व role=ADMIN क्लेम्स आणि /admins/{uid} दस्तऐवज सक्रिय असल्याची खात्री करतो.</string>
+    <string name="help_a1_controls">फील्ड: User ID (Admin Email), Password • बटण: Sign In • लिंक: Forgot Password</string>
+    <string name="help_a1_expected">मालकांची आकडेवारी, ऑडिट लॉग्स आणि व्यवस्थापन कार्ड्ससह Admin Control Center उघडते.</string>
+    <string name="help_a1_errors">Invalid credentials: Email/Password व Firebase प्रोजेक्टमधील खाते तपासा. Firebase Spark Free प्लॅनवर लॉगिनपूर्वी Admin साठी मोबाईल नंबर रिझोल्यूशन उपलब्ध नाही. Unauthorized access: चुकीचा UID, क्लेम नसणे किंवा निष्क्रिय खाते असल्यास आपोआप साइन आउट केले जाते.</string>
+    <string name="help_a1_caption">मांडणी: साइन इन स्क्रीनवर Admin Email ने सर्व्हर-साईड पडताळणी होते.</string>
+
+    <!-- A2. Admin Dashboard -->
+    <string name="help_a2_title">अॅडमिन डॅशबोर्ड (Admin Control Center)</string>
+    <string name="help_a2_purpose">सर्व नोंदणीकृत डेअरी मालक, सक्रिय/निष्क्रिय/निलंबित संख्या, डेअऱ्या, ग्राहक, संकलन, आर्थिक आढावा, विश्लेषण, हेल्पलाईन आणि ऑडिट लॉग्स पाहण्यासाठी.</string>
+    <string name="help_a2_nav">Admin Login → Admin Control Center</string>
+    <string name="help_a2_s1">६ मुख्य आकडेवारी कार्ड्स पहा: Total Owners, Active Owners, Inactive/Suspended, Total Dairies, Total Customers आणि Total Collections.</string>
+    <string name="help_a2_s2">All-Dairy Finance &amp; P&amp;L (फक्त वाचनासाठी), Global Security &amp; Sessions आणि Business Analytics कार्ड्सवरून संबंधित विभाग उघडा.</string>
+    <string name="help_a2_s3">Helpline Management कार्डमधून मदत केंद्र व ग्राहक प्रोफाईलमध्ये दिसणारा हेल्पलाईन नंबर Add, Edit किंवा Delete करा.</string>
+    <string name="help_a2_s4">Registered Owners आणि Admin Audit Logs टॅबमध्ये स्विच करा. नवीन मालक जोडण्यासाठी Register Owner (+) बटण वापरा.</string>
+    <string name="help_a2_controls">टॅब: Registered Owners, Admin Audit Logs • कार्ड्स: All-Dairy Finance &amp; P&amp;L, Global Security &amp; Sessions, Business Analytics, Helpline Management • बटणे: Register Owner (+), Logout</string>
+    <string name="help_a2_expected">अद्ययावत आकडेवारी, मालक यादी, हेल्पलाईन सेटिंग्ज आणि ऑडिट नोंदी अचूक दिसतात.</string>
+    <string name="help_a2_errors">Registered Owners यादी रिकामी असल्यास Register Owner बटणाने नवीन मालक नोंदवा. Logout टॅप केल्यावर खात्रीचा डायलॉग उघडतो.</string>
+    <string name="help_a2_caption">मांडणी: ६ कार्ड्स, मुख्य कृती कार्ड्स, हेल्पलाईन आणि २ टॅब असलेले Admin Control Center.</string>
+
+    <!-- A3. Create Owner -->
+    <string name="help_a3_title">नवीन मालक तयार करा (Create Owner)</string>
+    <string name="help_a3_purpose">नवीन डेअरी मालकाची वैयक्तिक माहिती, डेअरी तपशील, सुरुवातीची स्थिती, तात्पुरता पासवर्ड आणि सबस्क्रिप्शन प्लॅनसह नोंदणी करा.</string>
+    <string name="help_a3_nav">Admin Control Center → Register Owner (+)</string>
+    <string name="help_a3_s1">Registered Owners टॅबवरील Register Owner बटण दाबा. वर आपोआप तयार होणारे Owner ID व Dairy ID दिसतात.</string>
+    <string name="help_a3_s2">Personal Info भरा: नाव, १० अंकी मोबाईल नंबर, पर्यायी मोबाईल, ऐच्छिक Email, पूर्ण पत्ता, गाव, तालुका, जिल्हा आणि राज्य.</string>
+    <string name="help_a3_s3">Dairy Info भरा: डेअरीचे नाव, डेअरी कोड आणि संपर्क क्रमांक. Initial Status (Active, Inactive किंवा Suspended) निवडा.</string>
+    <string name="help_a3_s4">तात्पुरता पासवर्ड व पुष्टी पासवर्ड द्या, प्लॅन (Monthly, Yearly, Lifetime), Valid From/Till तारखा आणि Payment Status (Paid/Pending/N/A) निवडून Register Owner दाबा.</string>
+    <string name="help_a3_controls">विभाग: Personal Info, Dairy Info, Account Info, Subscription Info • चिप्स: Active/Inactive/Suspended, Monthly/Yearly/Lifetime, Paid/Pending/N/A • बटण: Register Owner</string>
+    <string name="help_a3_expected">युनिक Owner ID (उदा. OWN-00001) सह नवीन मालक तयार होतो आणि ऑडिट लॉग नोंदवला जातो.</string>
+    <string name="help_a3_errors">मोबाईल नंबर आधीच नोंदलेला असल्यास दुसरा युनिक १० अंकी नंबर वापरा. कमकुवत पासवर्ड: किमान ८ अक्षरे (मोठे, छोटे अक्षर आणि अंक) आवश्यक. अॅपमधून सार्वजनिक Admin नोंदणी कायमस्वरूपी बंद आहे.</string>
+    <string name="help_a3_caption">मांडणी: Preview ID, स्थिती/प्लॅन चिप्स आणि Register Owner बटणासह नोंदणी फॉर्म.</string>
+
+    <!-- A4. Owner Management -->
+    <string name="help_a4_title">मालक व्यवस्थापन (Owner Management)</string>
+    <string name="help_a4_purpose">नोंदणीकृत डेअरी मालक शोधणे, फिल्टर करणे, संपादित करणे, सक्रिय/निष्क्रिय/निलंबित करणे, पासवर्ड रिसेट करणे किंवा हटवणे.</string>
+    <string name="help_a4_nav">Admin Control Center → Registered Owners → मालक निवडा</string>
+    <string name="help_a4_s1">All, Active, Inactive किंवा Suspended चिप्सने मालक फिल्टर करून तपशीलासाठी मालकावर टॅप करा.</string>
+    <string name="help_a4_s2">वैयक्तिक, डेअरी, सबस्क्रिप्शन तपशील, जोडलेले ग्राहक/संकलन/लेजर संख्या आणि ग्राहकांची लॉगिन स्थिती पहा.</string>
+    <string name="help_a4_s3">माहिती बदलण्यासाठी Edit (पेन्सिल चिन्ह) किंवा कारण देऊन Activate, Deactivate, Suspend बटणे वापरा.</string>
+    <string name="help_a4_s4">Reset Owner Password ने नवीन मजबूत पासवर्ड द्या किंवा कारणासह खात्री करून Delete Owner वापरा.</string>
+    <string name="help_a4_controls">फिल्टर: All, Active, Inactive, Suspended • बटणे: Edit, Activate, Deactivate, Suspend, Reset Password, Delete Owner</string>
+    <string name="help_a4_expected">बदल तात्काळ लागू होऊन Admin Audit Logs मध्ये नोंदवले जातात. निष्क्रिय/निलंबित मालक लॉगिन करू शकत नाहीत.</string>
+    <string name="help_a4_errors">पासवर्ड रिसेट नाकारला: दोन्ही पासवर्ड सारखे आणि मजबूत असणे आवश्यक आहे. Delete Owner करण्यापूर्वी कारण आणि पुष्टी आवश्यक आहे.</string>
+    <string name="help_a4_caption">मांडणी: जोडलेला डेटा, ग्राहक यादी आणि कृती बटणांसह Owner Detail स्क्रीन.</string>
+
+    <!-- A5. Admin Security -->
+    <string name="help_a5_title">अॅडमिन सुरक्षा (Admin Security)</string>
+    <string name="help_a5_purpose">सक्रिय सत्रे (Sessions), उपकरणे, अयशस्वी लॉगिन, लॉकआउट आणि ऑडिट इतिहास तपासण्यासाठी आणि सर्व्हर-पडताळणीयुक्त सुरक्षा राखण्यासाठी.</string>
+    <string name="help_a5_nav">Admin Control Center → Global Security &amp; Sessions / Admin Audit Logs</string>
+    <string name="help_a5_s1">Global Security &amp; Sessions उघडून प्रणालीतील सक्रिय सत्रे आणि जोडलेली उपकरणे तपासा.</string>
+    <string name="help_a5_s2">Admin Audit Logs टॅबमधून प्रत्येक मालक नोंदणी, बदल, स्थिती बदल, पासवर्ड रिसेट, डिलीट आणि हेल्पलाईन अपडेट पहा.</string>
+    <string name="help_a5_s3">हेल्पलाईन Add, Edit आणि Delete करण्याचे अधिकार फक्त Admin Control Center मध्येच आहेत; मदत केंद्रात हेल्पलाईन फक्त वाचनासाठी दिसते.</string>
+    <string name="help_a5_s4">सार्वजनिक Admin नोंदणी कायमस्वरूपी बंद आहे. शेअर केलेल्या फोनवर काम झाल्यावर वरच्या Logout बटणाने साइन आउट करा.</string>
+    <string name="help_a5_controls">कार्ड: Global Security &amp; Sessions • टॅब: Admin Audit Logs • बटण: Logout • हेल्पलाईन नियंत्रण (फक्त Admin)</string>
+    <string name="help_a5_expected">सर्व सुरक्षा घटना वेळेसह सुरक्षित राहतात आणि अनधिकृत सत्रे आपोआप साइन आउट होतात.</string>
+    <string name="help_a5_errors">सत्र संपलेले/रद्द झालेले असल्यास अधिकृत Admin Email व Password ने पुन्हा लॉगिन करा.</string>
+    <string name="help_a5_caption">मांडणी: Global Security &amp; Sessions आणि Admin Audit Logs टॅब.</string>
+
+    <!-- ==================== OWNER HELP (12) ==================== -->
+
+    <!-- O1. Owner Login -->
+    <string name="help_o1_title">मालक लॉगिन (Owner Login)</string>
+    <string name="help_o1_purpose">Admin ने दिलेला Owner Code किंवा नोंदणीकृत १० अंकी मोबाईल नंबर व पासवर्ड वापरून तुमच्या डेअरी खात्यात प्रवेश करा.</string>
+    <string name="help_o1_nav">अॅप उघडा → साइन इन (Sign In) स्क्रीन</string>
+    <string name="help_o1_s1">DairySphere Management उघडून मुख्य Sign In स्क्रीनवर या.</string>
+    <string name="help_o1_s2">User ID मध्ये तुमचा Owner Code (उदा. OWN-00001) किंवा १० अंकी मोबाईल नंबर टाका.</string>
+    <string name="help_o1_s3">Password टाकून Sign In वर टॅप करा. क्लाउड-जोडलेल्या मालकांची पडताळणी Firebase Auth व /owner_login_directory द्वारे होते.</string>
+    <string name="help_o1_s4">पहिल्याच लॉगिनवेळी डेअरी प्रोफाईल तयार नसल्यास Dairy Profile Setup पूर्ण करून डॅशबोर्डवर जा.</string>
+    <string name="help_o1_controls">फील्ड: User ID, Password • बटणे: Sign In, Forgot Password</string>
+    <string name="help_o1_expected">डेअरीचे नाव, आजचे दूध संकलन आणि सर्व ९ विभागांसह मालक डॅशबोर्ड उघडतो.</string>
+    <string name="help_o1_errors">खाते निष्क्रिय/निलंबित असल्यास Admin शी संपर्क साधा. ऑफलाइन लॉगिन फक्त पूर्वी पडताळणी केलेल्या फोनवर ७२ तासांच्या मर्यादेत चालते. वारंवार चुकीच्या पासवर्डमुळे खाते तात्पुरते लॉक होते.</string>
+    <string name="help_o1_caption">मांडणी: Owner Code किंवा मोबाईल नंबर वापरून मालक डॅशबोर्डवर प्रवेश.</string>
+
+    <!-- O2. Owner Dashboard -->
+    <string name="help_o2_title">मालक डॅशबोर्ड (Owner Dashboard)</string>
+    <string name="help_o2_purpose">आजचे गाय/म्हैस व सकाळ/संध्याकाळ संकलन, डेअरी प्रोफाईल, ९ कार्य विभाग, आर्थिक विभाग, पावत्या, ऑडिट आणि बॅकअप स्थिती एकाच ठिकाणाहून पहा.</string>
+    <string name="help_o2_nav">Owner Login → मुख्य डॅशबोर्ड</string>
+    <string name="help_o2_s1">वरच्या उजव्या बाजूची चिन्हे: हालचाली सूचना (घंटी), मदत (?), सेटिंग्ज (गीअर) आणि Logout.</string>
+    <string name="help_o2_s2">Dairy Info Card (पेन्सिलने माहिती बदला), Attendance शॉर्टकट आणि आजचे गाय, म्हैस, सकाळ व संध्याकाळ कार्ड्स पहा.</string>
+    <string name="help_o2_s3">९ कार्य विभागांवर टॅप करा: दूध संकलन, ग्राहक, पशुखाद्य, दर पत्रक, बिल/लेजर, उचल/Advance, दूध विक्री, डेअरी खर्च आणि रिपोर्ट्स.</string>
+    <string name="help_o2_s4">खाली Finance Hub / नफा-तोटा / विश्लेषण, पावती इतिहास / मासिक PDF / १०-दिवस स्लिप, ऑडिट / रिसायकल बिन / सिंक आणि बॅकअप फूटर कार्ड वापरा.</string>
+    <string name="help_o2_controls">हेडर: सूचना, मदत, सेटिंग्ज, Logout • ग्रिड: ९ सक्रिय विभाग • कार्ड्स: Attendance, Finance Hub, पावती/स्लिप, ऑडिट/रिसायकल/सिंक, बॅकअप</string>
+    <string name="help_o2_expected">सर्व सक्रिय विभाग एका क्लिकवर उघडतात आणि अद्ययावत स्थानिक आकडेवारी दिसते.</string>
+    <string name="help_o2_errors">नवीन दिवशी संकलन ० दिसते — आजची पहिली नोंद जोडताच किंवा खालील Refresh दाबताच आकडेवारी अपडेट होईल.</string>
+    <string name="help_o2_caption">मांडणी: मुख्य हेडर, आजची आकडेवारी, ९ विभाग आणि जलद कृती कार्ड्स.</string>
+
+    <!-- O3. Create Customer -->
+    <string name="help_o3_title">नवीन ग्राहक तयार करा (Create Customer)</string>
+    <string name="help_o3_purpose">नवीन दूध उत्पादक (ग्राहक) जोडून त्याचा युनिक ग्राहक कोड, संपर्क माहिती, दुधाचा प्रकार आणि ऐच्छिक Customer Portal लॉगिन सेट करा.</string>
+    <string name="help_o3_nav">डॅशबोर्ड → ग्राहक (Producers) → + ग्राहक जोडा</string>
+    <string name="help_o3_s1">डॅशबोर्डवरून Producers उघडा आणि + बटणावर टॅप करून Add Customer फॉर्म उघडा.</string>
+    <string name="help_o3_s2">आपोआप तयार होणारा Customer Code पहा. नाव, १० अंकी मोबाईल नंबर, गाव आणि पत्ता (लॉगिन देत असल्यास आवश्यक) भरा.</string>
+    <string name="help_o3_s3">ऐच्छिक: Customer Login Password आणि पुष्टी पासवर्ड (किमान ८ अक्षरे: मोठे, छोटे व अंक) भरून ग्राहकाचे Read-Only पोर्टल लॉगिन लगेच सुरू करा.</string>
+    <string name="help_o3_s4">दुधाचा प्रकार (Cow, Buffalo किंवा Both), खाते सुरू दिनांक, स्थिती (Active/Inactive) आणि शेरा निवडून Save Customer दाबा.</string>
+    <string name="help_o3_controls">फील्ड: Customer Code, नाव, मोबाईल नंबर, गाव, पत्ता, पासवर्ड, पुष्टी पासवर्ड, सुरू दिनांक, शेरा • चिप्स: गाय/म्हैस/दोन्ही, सक्रिय/निष्क्रिय • बटणे: Save Customer, Cancel</string>
+    <string name="help_o3_expected">युनिक कोडसह (उदा. CUST-00001) ग्राहक सेव्ह होऊन दूध संकलनासाठी तयार दिसतो.</string>
+    <string name="help_o3_errors">डुप्लिकेट मोबाईल नंबर टाळला जातो. पासवर्ड न जुळल्यास किंवा कमकुवत असल्यास नियम पाळा. माहिती सेव्ह न करता बाहेर पडल्यास Discard किंवा Keep Editing विचारले जाते.</string>
+    <string name="help_o3_caption">मांडणी: कोड बॅनर, लॉगिन माहिती, दुधाचा प्रकार चिप्स आणि Save Customer बटण.</string>
+
+    <!-- O4. Customer Management -->
+    <string name="help_o4_title">ग्राहक व्यवस्थापन (Customer Management)</string>
+    <string name="help_o4_purpose">ग्राहक शोधणे, फिल्टर करणे, कॉल/WhatsApp करणे, संपादित करणे, सक्रिय/निष्क्रिय करणे आणि त्यांचे पोर्टल लॉगिन व्यवस्थापित करणे.</string>
+    <string name="help_o4_nav">डॅशबोर्ड → ग्राहक (Producers) → शोध / ग्राहक निवडा</string>
+    <string name="help_o4_s1">शोध पट्टी किंवा Search &amp; Filter स्क्रीनने नाव, कोड, मोबाईल, गाव, दुधाचा प्रकार किंवा स्थितीनुसार ग्राहक शोधा.</string>
+    <string name="help_o4_s2">ग्राहकावर टॅप करून तपशील पहा आणि थेट Call किंवा WhatsApp शेअर करा.</string>
+    <string name="help_o4_s3">Edit बटणाने माहिती बदला (चुकीचे बदल टाळण्यासाठी सेव्ह करताना खात्री विचारली जाते) किंवा स्थिती Active/Inactive करा.</string>
+    <string name="help_o4_s4">Customer Login Management मधून ग्राहकाचा लॉगिन सुरू/बंद करा किंवा पासवर्ड रिसेट करा.</string>
+    <string name="help_o4_controls">स्क्रीन: ग्राहक यादी, शोध व फिल्टर, ग्राहक तपशील, संपादन • कृती: कॉल, WhatsApp, Edit, सक्रिय/निष्क्रिय, लॉगिन सुरू/बंद/रिसेट</string>
+    <string name="help_o4_expected">सर्व जुना दूध व लेजर इतिहास सुरक्षित ठेवून ग्राहकाची माहिती तात्काळ अपडेट होते.</string>
+    <string name="help_o4_errors">निष्क्रिय केलेले ग्राहक नवीन नोंदीत दिसणार नाहीत — पुन्हा Active करा. ग्राहकाचे लॉगिन त्या फोनवर तयार/सिंक नसेल तर नवीन फोनवर तो लॉगिन करू शकणार नाही.</string>
+    <string name="help_o4_caption">मांडणी: ग्राहक यादी व तपशिलात कॉल/WhatsApp, Edit आणि लॉगिन नियंत्रण.</string>
+
+    <!-- O5. Milk Collection -->
+    <string name="help_o5_title">दूध संकलन (Milk Collection)</string>
+    <string name="help_o5_purpose">सकाळ व संध्याकाळच्या गाय/म्हैस दुधाची लिटर, Fat व SNF सह नोंद, स्वयंचलित दर, Milk Variation Alerts, इतिहास, संपादन, डिलीट, बल्क डिलीट आणि हजेरी.</string>
+    <string name="help_o5_nav">डॅशबोर्ड → दूध संकलन → + संकलन जोडा</string>
+    <string name="help_o5_s1">दिनांक आणि सत्र टॅब (All, Morning, Evening) निवडा. गाय/म्हैस फिल्टर वापरा आणि दैनंदिन हजेरीसाठी Attendance उघडा.</string>
+    <string name="help_o5_s2">Add Collection दाबून ग्राहक, दुधाचा प्रकार (गाय/म्हैस), लिटर, Fat आणि SNF भरा. सक्रिय दर पत्रकानुसार दर व एकूण रक्कम आपोआप मोजली जाते.</string>
+    <string name="help_o5_s3">Save Collection दाबा. मागील १० नोंदींच्या (किमान ३) सरासरीपेक्षा लिटर ±२५%, Fat ±०.५ किंवा SNF ±०.५ पेक्षा जास्त बदल असल्यास Milk Variation Alert डायलॉग तपासून Continue &amp; Save किंवा Cancel &amp; Correct निवडा.</string>
+    <string name="help_o5_s4">जुन्या नोंदींसाठी View History उघडा. नोंदीवर टॅप करून Edit किंवा Delete करा, किंवा आजच्या नोंदी निवडून Bulk Delete करा (सॉफ्ट-डिलीट नोंदी रिसायकल बिनमध्ये जातात).</string>
+    <string name="help_o5_controls">टॅब: All, Morning, Evening • फिल्टर: All/Cow/Buffalo • बटणे: Add Collection, Save Collection, Reset Form, View History, Pending Rates, Attendance • डायलॉग: Milk Variation Alert</string>
+    <string name="help_o5_expected">आजचे एकूण लिटर व ग्राहक लेजर लगेच अपडेट होतात. दर पत्रक नसल्यास नोंद Pending Rate म्हणून सुरक्षित सेव्ह होते.</string>
+    <string name="help_o5_errors">दर उपलब्ध नाही: Rate Chart मध्ये योग्य Fat/SNF दर जोडून Pending Rates चालवा. सेटिंग्जमध्ये परवानगी नसल्यास भविष्यातील तारीख घेता येत नाही. दुधाचा प्रकार जुळत नसल्यास ग्राहकाचा प्रकार तपासा.</string>
+    <string name="help_o5_caption">मांडणी: सत्र टॅब, संकलन फॉर्म, Milk Variation Alert आणि इतिहास/बल्क डिलीट.</string>
+
+    <!-- O6. Cow and Buffalo Management -->
+    <string name="help_o6_title">गाय व म्हैस व्यवस्थापन</string>
+    <string name="help_o6_purpose">ग्राहक परवानगी, दर पत्रक, दैनिक संकलन, डॅशबोर्ड एकूण, १०-दिवस स्लिप आणि रिपोर्ट्समध्ये गाय आणि म्हैस दुधाचा स्वतंत्र हिशोब ठेवणे.</string>
+    <string name="help_o6_nav">ग्राहक / दर पत्रक / दूध संकलन / रिपोर्ट्स</string>
+    <string name="help_o6_s1">ग्राहक जोडताना किंवा संपादित करताना दुधाचा प्रकार Cow, Buffalo किंवा Both निवडा.</string>
+    <string name="help_o6_s2">Rate Chart मध्ये गाय आणि म्हैससाठी स्वतंत्र सक्रिय दर पत्रके तयार ठेवा.</string>
+    <string name="help_o6_s3">संकलन करताना योग्य प्रकार निवडा आणि आजच्या यादीत Cow/Buffalo चिप्सने वेगळे संकलन पहा.</string>
+    <string name="help_o6_s4">डॅशबोर्ड, १०-दिवस पगार स्लिप आणि Cow/Buffalo रिपोर्ट्सवर स्वतंत्र लिटर व रक्कम तपासा.</string>
+    <string name="help_o6_controls">चिप्स: गाय, म्हैस, दोन्ही • दर टॅब: गाय दर पत्रक, म्हैस दर पत्रक • रिपोर्ट: Cow Report, Buffalo Report, Fat &amp; SNF Report</string>
+    <string name="help_o6_expected">गाय व म्हैस दुधाचे लिटर, सरासरी Fat/SNF, दर आणि देय रक्कम स्वतंत्र व अचूक दिसतात.</string>
+    <string name="help_o6_errors">फक्त गाय असलेल्या ग्राहकासाठी म्हैस निवडता येत नाही — Edit Customer मधून प्रकार Both करा.</string>
+    <string name="help_o6_caption">मांडणी: स्वतंत्र गाय व म्हैस कार्ड्स, फिल्टर, दर पत्रक आणि विभाजित रिपोर्ट्स.</string>
+
+    <!-- O7. Rate Chart -->
+    <string name="help_o7_title">दर पत्रक (Rate Chart)</string>
+    <string name="help_o7_purpose">गाय व म्हैस दुधासाठी Fat व SNF नुसार अचूक किंवा स्लॅब रेंज दर ठरवा, दर प्रीव्ह्यू पहा, जुनी बिले सुरक्षित ठेवा आणि प्रलंबित दरांची गणना करा.</string>
+    <string name="help_o7_nav">डॅशबोर्ड → दर पत्रक (Rate Chart)</string>
+    <string name="help_o7_s1">Rate Chart Dashboard उघडून Cow Chart किंवा Buffalo Chart निवडा.</string>
+    <string name="help_o7_s2">लागू होण्याच्या तारखेसह नवीन दर पत्रक तयार करा आणि अचूक Fat+SNF किंवा Slab Range (किमान/कमाल) दर जोडा.</string>
+    <string name="help_o7_s3">सक्रिय करण्यापूर्वी Rate Preview / Matrix मध्ये प्रति लिटर दर तपासा.</string>
+    <string name="help_o7_s4">आधीच्या दर नसलेल्या नोंदींची रक्कम मोजण्यासाठी Pending Rates वापरा.</string>
+    <string name="help_o7_controls">स्क्रीन: Rate Dashboard, Cow Chart, Buffalo Chart, Entry Add/Edit, Rate Matrix Preview, History, Pending Rates</string>
+    <string name="help_o7_expected">सक्रिय दर संकलन करताना आपोआप लागू होतात आणि Pending Rates प्रलंबित नोंदी पूर्ण करते.</string>
+    <string name="help_o7_errors">वापरलेले दर पत्रक लॉक असते जेणेकरून जुनी बिले बदलू नयेत — नवीन तारखेचे दर पत्रक बनवा. दर न सापडल्यास योग्य Fat/SNF स्लॅब जोडा.</string>
+    <string name="help_o7_caption">मांडणी: गाय/म्हैस दर पत्रक स्थिती, Fat/SNF मॅट्रिक्स आणि Pending Rates.</string>
+
+    <!-- O8. Payments and Settlements -->
+    <string name="help_o8_title">पेमेंट आणि हिशोब (Payments &amp; Settlements)</string>
+    <string name="help_o8_purpose">प्रत्येक ग्राहकाचे दूध उत्पन्न, दिलेली रक्कम, उचल/पशुखाद्य वजावट आणि निव्वळ देय रक्कम पाहण्यासाठी व पेमेंट नोंदवण्यासाठी.</string>
+    <string name="help_o8_nav">डॅशबोर्ड → बिल/लेजर (Ledger) → ग्राहक → Record Payment</string>
+    <string name="help_o8_s1">Customer Ledger यादीतून कोणत्याही ग्राहकावर टॅप करून त्याचा तपशील व मासिक सारांश पहा.</string>
+    <string name="help_o8_s2">एकूण दूध बिल, दिलेले पेमेंट, अॅडव्हान्स कपात, पशुखाद्य कपात आणि निव्वळ देय रक्कम तपासा.</string>
+    <string name="help_o8_s3">Record Payment दाबून रक्कम, दिनांक आणि पद्धत (Cash, UPI किंवा Bank Transfer) निवडा.</string>
+    <string name="help_o8_s4">पेमेंट करताना उचल वजावट करता येते; पेमेंट इतिहास आणि पावती येथून पहा.</string>
+    <string name="help_o8_controls">स्क्रीन: ग्राहक लेजर, मासिक सारांश, स्टेटमेंट, Payment Entry, Payment History • पद्धती: Cash, UPI, Bank Transfer</string>
+    <string name="help_o8_expected">दशांश अचूकतेसह थकीत व निव्वळ देय रक्कम लगेच अपडेट होते.</string>
+    <string name="help_o8_errors">पेमेंटमध्ये भविष्यातील तारीख देता येत नाही. अॅडव्हान्स वजावट उपलब्ध शिलकेपेक्षा जास्त ठेवू नका.</string>
+    <string name="help_o8_caption">मांडणी: ग्राहक लेजर बेरीज, वजावट, निव्वळ देय आणि Record Payment बटण.</string>
+
+    <!-- O9. Advance and Credit -->
+    <string name="help_o9_title">उचल / अॅडव्हान्स आणि क्रेडिट</string>
+    <string name="help_o9_purpose">शेतकऱ्यांना दिलेली रोख/UPI उचल नोंदवा आणि दिलेली, कपात झालेली व बाकी रक्कम स्वयंचलित किंवा निश्चित वजावट मोडसह सांभाळा.</string>
+    <string name="help_o9_nav">डॅशबोर्ड → उचल / Advance</string>
+    <string name="help_o9_s1">Advance उघडून इतिहास पहा किंवा New Advance वर टॅप करा.</string>
+    <string name="help_o9_s2">ग्राहक, रक्कम, दिनांक, पेमेंट पद्धत आणि ऐच्छिक टीप भरून सेव्ह करा.</string>
+    <string name="help_o9_s3">Settings → Advance Deduction Mode मधून Auto किंवा Fixed वजावट पद्धत निवडा.</string>
+    <string name="help_o9_s4">ग्राहक लेजर, १०-दिवस स्लिप आणि Advance Report वर सर्व उचल व कपात तपासा.</string>
+    <string name="help_o9_controls">स्क्रीन: Advance Entry, Advance History • सेटिंग: Auto / Fixed वजावट • रिपोर्ट: Advance Report, Outstanding Report</string>
+    <string name="help_o9_expected">उचल शिलकेत वाढ होते आणि दूध बिलावेळी पारदर्शकपणे वजावट नोंदवली जाते.</string>
+    <string name="help_o9_errors">मूळ उचल नोंदी सुरक्षित राहण्यासाठी परस्पर एडिटपासून संरक्षित असतात; बदलासाठी ऑडिट-सुरक्षित पद्धत वापरा.</string>
+    <string name="help_o9_caption">मांडणी: उचल शिल्लक, पद्धत टॅग आणि New Advance बटण.</string>
+
+    <!-- O10. Animal Feed Management -->
+    <string name="help_o10_title">पशुखाद्य व्यवस्थापन (Animal Feed Management)</string>
+    <string name="help_o10_purpose">पशुखाद्य उत्पादने, स्टॉक, खरेदी, ग्राहक विक्री, पशुखाद्य उधारी लेजर, PDF पावती, रिपोर्ट, ऑडिट आणि दूध बिलातून थेट कपात व्यवस्थापित करा.</string>
+    <string name="help_o10_nav">डॅशबोर्ड → पशुखाद्य (Animal Feed)</string>
+    <string name="help_o10_s1">८ टॅब वापरा: Overview, Products, Stock, Purchases, Sales, Customers, Reports आणि Audit.</string>
+    <string name="help_o10_s2">+ बटणाने प्रोडक्ट जोडा (Products), स्टॉक बदला (Stock), खरेदी नोंदवा (Purchases) किंवा नवीन विक्री (Overview/Sales) करा.</string>
+    <string name="help_o10_s3">Customers टॅबवर ग्राहकाची उधारी पहा; Record Payment ने वसुली नोंदवा किंवा View Ledger ने ऑर्डर व पावत्या पहा.</string>
+    <string name="help_o10_s4">Sales टॅबवर प्रलंबित ऑर्डरसाठी Deduct from Bill दाबून पशुखाद्य उधारी दूध बिलातून वजा करा. Receipt PDF ने पावती पहा किंवा पुष्टीने Cancel Sale करा.</string>
+    <string name="help_o10_controls">टॅब: Overview, Products, Stock, Purchases, Sales, Customers, Reports, Audit • बटणे: Adjust Stock, New Sale, Record Payment, View Ledger, Deduct from Bill, Open Receipt PDF, Cancel Sale</string>
+    <string name="help_o10_expected">खरेदी/विक्री/बदलानुसार स्टॉक आपोआप अपडेट होतो आणि दूध बिलातून कपात केलेली उधारी ग्राहक पोर्टलवरही दिसते.</string>
+    <string name="help_o10_errors">स्टॉक अपुरा असल्यास आधी खरेदी किंवा Adjust Stock करा. Deduct from Bill फक्त ₹० पेक्षा जास्त बाकी असलेल्या सक्रिय ऑर्डरवरच दिसतो.</string>
+    <string name="help_o10_caption">मांडणी: ८ टॅब, स्टॉक, विक्री, लेजर आणि Deduct from Bill कृतीसह पशुखाद्य स्क्रीन.</string>
+
+    <!-- O11. Reports and Statements -->
+    <string name="help_o11_title">रिपोर्ट्स, स्टेटमेंट्स आणि स्लिप्स</string>
+    <string name="help_o11_purpose">सर्व कार्य व आर्थिक रिपोर्ट्स, दूध विक्री व डेअरी खर्च (Finance Hub), PDF पावत्या, मासिक स्टेटमेंट्स आणि १०-दिवसांची पगार/दूध स्लिप तयार करून शेअर करा.</string>
+    <string name="help_o11_nav">डॅशबोर्ड → रिपोर्ट्स / Finance Hub / पावती व स्लिप</string>
+    <string name="help_o11_s1">Reports Dashboard मधून Daily, Monthly, Yearly, Customer, Cow, Buffalo, Morning, Evening, Payment, Advance, Outstanding, Financial, Fat &amp; SNF, Feed Sales/Stock, Feed Ledger आणि Period Comparison रिपोर्ट्स पहा.</string>
+    <string name="help_o11_s2">डॅशबोर्डवरून Milk Sales, Dairy Expenses, Finance Hub (नफा-तोटा) आणि Business Analytics उघडा.</string>
+    <string name="help_o11_s3">पावती कार्डमधून Receipt History, Monthly PDF Statement किंवा 10-Day Salary / Milk Slip (१–१०, ११–२०, २१–महिन्याअखेर) तयार करा.</string>
+    <string name="help_o11_s4">Export PDF / Preview PDF दाबून WhatsApp, SMS किंवा इतर अॅपद्वारे मराठी किंवा इंग्लिश सारांश शेअर करा.</string>
+    <string name="help_o11_controls">रिपोर्ट: १६ विभाग + विश्लेषण • स्लिप: Receipt History, Monthly Statement, 10-Day Slip • इतर: Milk Sales, Dairy Expenses, Finance Hub</string>
+    <string name="help_o11_expected">अचूक बेरीज, सरासरी Fat/SNF, नफा-तोटा आणि शेअर करण्यायोग्य PDF ऑफलाइन तयार होतात.</string>
+    <string name="help_o11_errors">रिपोर्ट रिकामा दिसल्यास दिनांक मर्यादा किंवा दुधाचा प्रकार/सत्र फिल्टर तपासा.</string>
+    <string name="help_o11_caption">मांडणी: रिपोर्ट्स, Finance Hub नफा-तोटा आणि मासिक/१०-दिवस PDF स्लिप शेअरिंग.</string>
+
+    <!-- O12. Backup, Restore & Sync -->
+    <string name="help_o12_title">बॅकअप, रिस्टोअर आणि सिंक</string>
+    <string name="help_o12_purpose">AES-256 एनक्रिप्टेड बॅकअप (Local, .omkarbak SAF, Google Drive, Firebase Cloud), डेटा रिस्टोअर, रिसायकल बिन, ऑडिट इतिहास आणि ऑफलाइन सिंक स्थिती व्यवस्थापित करा.</string>
+    <string name="help_o12_nav">डॅशबोर्ड → बॅकअप (किंवा ऑडिट / रिसायकल बिन / सिंक)</string>
+    <string name="help_o12_s1">Backup Dashboard मध्ये एनक्रिप्शन पासवर्ड सेट करा; नंतर Backup Now, Google Drive, Firebase Cloud, Local Backup किंवा Export .omkarbak (SAF) निवडा.</string>
+    <string name="help_o12_s2">फोन बदलल्यास Restore Backup वापरा; वेळापत्रक व Google Drive जोडणीसाठी Backup History व Backup Settings उघडा.</string>
+    <string name="help_o12_s3">चुकून सॉफ्ट-डिलीट झालेले ग्राहक किंवा दूध नोंदी परत आणण्यासाठी Recycle Bin उघडा.</string>
+    <string name="help_o12_s4">बदलांच्या नोंदीसाठी Audit History आणि प्रलंबित क्लाउड सिंकसाठी Sync Status पहा.</string>
+    <string name="help_o12_controls">बटणे: Backup Now, Restore Backup, Google Drive, Firebase Cloud, Local Backup, Export .omkarbak • सुरक्षा: Audit History, Recycle Bin, Sync Status</string>
+    <string name="help_o12_expected">सर्व बॅकअप AES-256-GCM ने एनक्रिप्ट होतात आणि रिसायकल बिनमधून डिलीट नोंदी सुरक्षित रिस्टोअर होतात.</string>
+    <string name="help_o12_errors">.omkarbak किंवा क्लाउड बॅकअपपूर्वी पासफ्रेज सेट करणे आवश्यक आहे. Google Drive/Firebase साठी इंटरनेट व साइन इन लागते; लोकल बॅकअप ऑफलाइन चालतो. टीप: क्लाउड स्टोरेज उपलब्धता तुमच्या Firebase प्लॅनवर अवलंबून असते.</string>
+    <string name="help_o12_caption">मांडणी: बॅकअप पर्याय आणि ऑडिट इतिहास, रिसायकल बिन व सिंक स्थिती.</string>
+
+    <!-- ==================== CUSTOMER HELP (8) ==================== -->
+
+    <!-- C1. Customer Login -->
+    <string name="help_c1_title">ग्राहक लॉगिन (Customer Login)</string>
+    <string name="help_c1_purpose">तुमचे दैनिक दूध संकलन, पेमेंट, पशुखाद्य खर्च, उचल, स्टेटमेंट्स आणि वैयक्तिक माहिती फक्त वाचनासाठी (Read-Only) पाहण्यासाठी प्रवेश करा.</string>
+    <string name="help_c1_nav">अॅप उघडा → साइन इन (किंवा Customer Login स्क्रीन)</string>
+    <string name="help_c1_s1">नोंदणीकृत १० अंकी मोबाईल नंबर (किंवा Unified Sign In स्क्रीनवर Customer Code उदा. CUST-00001) टाका.</string>
+    <string name="help_c1_s2">डेअरी मालकाने दिलेला पासवर्ड टाकून Sign In बटणावर टॅप करा.</string>
+    <string name="help_c1_s3">स्वतंत्र साइन-अप बंद आहे: फक्त डेअरी मालकच तुमचे लॉगिन सुरू, बंद किंवा पासवर्ड रिसेट करू शकतात.</string>
+    <string name="help_c1_s4">पासवर्ड विसरल्यास Forgot Password दाबा किंवा डेअरी मालकाशी संपर्क साधा.</string>
+    <string name="help_c1_controls">फील्ड: मोबाईल नंबर / ग्राहक कोड, पासवर्ड • बटणे: Sign In, Forgot Password, Back to Owner Login</string>
+    <string name="help_c1_expected">ओळख कार्ड, आजची बेरीज आणि ६ सेवा मेनू कार्ड्ससह तुमचे Read-Only ग्राहक डॅशबोर्ड उघडते.</string>
+    <string name="help_c1_errors">खाते सापडले नाही किंवा लॉगिन बंद: ग्राहक लॉगिन या फोनवरील मालक-सिंक केलेल्या डेटाबेसवरून चालते — आधी मालकाने या फोनवर तुमचे लॉगिन सुरू केल्याची खात्री करा. वारंवार चुकीच्या पासवर्डने खाते तात्पुरते लॉक होते.</string>
+    <string name="help_c1_caption">मांडणी: मोबाईल नंबर, पासवर्ड आणि Read-Only सूचनेसह ग्राहक लॉगिन स्क्रीन.</string>
+
+    <!-- C2. Customer Dashboard -->
+    <string name="help_c2_title">ग्राहक डॅशबोर्ड आणि ६ कार्ड्स</string>
+    <string name="help_c2_purpose">आजच्या दुधाचा सारांश, एकूण शिल्लक, Read-Only बॅज, तारीख निवड आणि सर्व ६ मुख्य मेनू कार्ड्स एकाच स्क्रीनवर पहा.</string>
+    <string name="help_c2_nav">Customer Login → ग्राहक डॅशबोर्ड</string>
+    <string name="help_c2_s1">वर तुमचे ओळख कार्ड व Read-Only बॅज पहा आणि हेडरवरील Refresh किंवा Logout चिन्हे वापरा.</string>
+    <string name="help_c2_s2">Date Picker किंवा Today बटणाने कोणत्याही तारखेच्या दूध नोंदी आणि सारांश पहा.</string>
+    <string name="help_c2_s3">सर्व ६ मेनू कार्ड्स वापरा: (१) दूध संकलन, (२) पेमेंट, (३) स्वतःचा खर्च, (४) उचल / Advance, (५) स्टेटमेंट स्लिप आणि (६) माझी माहिती.</string>
+    <string name="help_c2_s4">निवडलेल्या कार्डवर Active बॅज दिसतो आणि खाली त्याचा तपशील उघडतो.</string>
+    <string name="help_c2_controls">६ कार्ड्स: दूध संकलन, पेमेंट, स्वतःचा खर्च, उचल / Advance, स्टेटमेंट स्लिप, माझी माहिती • बटणे: तारीख निवडा, आज, Refresh, Logout</string>
+    <string name="help_c2_expected">सर्व वैयक्तिक माहिती सुरक्षित Read-Only स्वरूपात स्पष्ट दिसते.</string>
+    <string name="help_c2_errors">निवडलेल्या तारखेला नोंद नसल्यास दुसरी तारीख निवडा किंवा Refresh दाबा.</string>
+    <string name="help_c2_caption">मांडणी: ओळख कार्ड, तारीख निवड, सारांश आणि ६ ग्राहक मेनू कार्ड्स.</string>
+
+    <!-- C3. Milk Collection History -->
+    <string name="help_c3_title">दूध संकलन इतिहास (Milk Collection History)</string>
+    <string name="help_c3_purpose">सकाळ व संध्याकाळच्या गाय/म्हैस दुधाच्या नोंदी लिटर, Fat, SNF, दर आणि एकूण रकमेसह तपासा.</string>
+    <string name="help_c3_nav">ग्राहक डॅशबोर्ड → दूध संकलन कार्ड</string>
+    <string name="help_c3_s1">ग्राहक डॅशबोर्डवरील दूध संकलन कार्डवर टॅप करा.</string>
+    <string name="help_c3_s2">प्रत्येक नोंदीची तारीख, सत्र, दुधाचा प्रकार, लिटर, Fat, SNF, दर आणि एकूण रक्कम पहा.</string>
+    <string name="help_c3_s3">ठराविक दिवसासाठी वरचा Date Selector वापरा.</string>
+    <string name="help_c3_controls">कार्ड: दूध संकलन • फक्त वाचनासाठी (Read-Only) नोंदींची यादी</string>
+    <string name="help_c3_expected">फक्त तुमच्याच खात्यातील अचूक दूध संकलन इतिहास दिसतो.</string>
+    <string name="help_c3_errors">नोंद चुकीची किंवा नसल्यास ग्राहक ती बदलू शकत नाही — डेअरी मालकाशी संपर्क साधा.</string>
+    <string name="help_c3_caption">मांडणी: Read-Only ग्राहक दूध संकलन इतिहास यादी.</string>
+
+    <!-- C4. Payment Details -->
+    <string name="help_c4_title">पेमेंट तपशील (Payment Details)</string>
+    <string name="help_c4_purpose">डेअरीकडून मिळालेल्या सर्व दूध पेमेंटच्या तारखा, पद्धती, रकमा आणि बाकी शिल्लक पहा.</string>
+    <string name="help_c4_nav">ग्राहक डॅशबोर्ड → पेमेंट कार्ड</string>
+    <string name="help_c4_s1">ग्राहक डॅशबोर्डवरील पेमेंट कार्डवर टॅप करा.</string>
+    <string name="help_c4_s2">प्रत्येक पेमेंटची तारीख, दिलेली रक्कम आणि पद्धत (Cash/UPI/Bank) तपासा.</string>
+    <string name="help_c4_s3">एकूण पेमेंटची पडताळणी तुमचा सारांश किंवा स्टेटमेंट स्लिपसोबत करा.</string>
+    <string name="help_c4_controls">कार्ड: पेमेंट • फक्त वाचनासाठी पेमेंट इतिहास</string>
+    <string name="help_c4_expected">प्रत्येक पेमेंटचा पारदर्शक व अचूक तपशील दिसतो.</string>
+    <string name="help_c4_errors">अलीकडील पेमेंट न दिसल्यास Refresh दाबा किंवा डेअरी मालकाकडून नोंद तपासून घ्या.</string>
+    <string name="help_c4_caption">मांडणी: Read-Only पेमेंट तपशील व एकूण रक्कम.</string>
+
+    <!-- C5. Self Expense -->
+    <string name="help_c5_title">स्वतःचा खर्च (Self Expense)</string>
+    <string name="help_c5_purpose">तुमची पशुखाद्य खरेदी, दूध बिलातील वजावट, संपूर्ण लेजर आणि निव्वळ देय रक्कम एकाच ठिकाणी पहा.</string>
+    <string name="help_c5_nav">ग्राहक डॅशबोर्ड → स्वतःचा खर्च कार्ड</string>
+    <string name="help_c5_s1">ग्राहक डॅशबोर्डवरील स्वतःचा खर्च कार्डवर टॅप करा.</string>
+    <string name="help_c5_s2">आतील ३ उप-टॅब वापरा: पशुखाद्य व खर्च (Feed &amp; Expenses), संपूर्ण लेजर (Full Ledger) आणि शिल्लक (Balance).</string>
+    <string name="help_c5_s3">वर पशुखाद्य बाकी, उचल शिल्लक आणि निव्वळ देय रक्कम तपासा.</string>
+    <string name="help_c5_controls">कार्ड: स्वतःचा खर्च • उप-टॅब: Feed &amp; Expenses, Full Ledger, Balance</string>
+    <string name="help_c5_expected">पशुखाद्य उधारी, वजावट आणि संपूर्ण लेजर स्पष्ट व अद्ययावत राहतो.</string>
+    <string name="help_c5_errors">हिशोबात फरक वाटल्यास Full Ledger मध्ये तारखा तपासा आणि डेअरी मालकाशी संपर्क साधा.</string>
+    <string name="help_c5_caption">मांडणी: ३ उप-टॅब असलेला स्वतःचा खर्च विभाग.</string>
+
+    <!-- C6. Self Advance -->
+    <string name="help_c6_title">उचल / अॅडव्हान्स (Self Advance)</string>
+    <string name="help_c6_purpose">डेअरीकडून घेतलेली रोख/UPI उचल, बिलातून वजा झालेली रक्कम आणि शिल्लक उचल पहा.</string>
+    <string name="help_c6_nav">ग्राहक डॅशबोर्ड → उचल / Advance कार्ड</string>
+    <string name="help_c6_s1">ग्राहक डॅशबोर्डवरील उचल / Advance कार्डवर टॅप करा.</string>
+    <string name="help_c6_s2">प्रत्येक नोंदीची तारीख, घेतलेली रक्कम, कपात झालेली रक्कम आणि बाकी तपासा.</string>
+    <string name="help_c6_s3">१०-दिवसांच्या पगार स्लिपमध्ये वजावटीची पडताळणी करा.</string>
+    <string name="help_c6_controls">कार्ड: उचल / Advance • फक्त वाचनासाठी उचल व कपात तपशील</string>
+    <string name="help_c6_expected">घेतलेली, वजा झालेली आणि शिल्लक उचल अचूक दिसते.</string>
+    <string name="help_c6_errors">शिल्लक वेगळी दिसल्यास Refresh दाबा किंवा डेअरी मालकाकडे चौकशी करा.</string>
+    <string name="help_c6_caption">मांडणी: Read-Only उचल शिल्लक व कपात इतिहास.</string>
+
+    <!-- C7. Statement and Slips -->
+    <string name="help_c7_title">स्टेटमेंट आणि स्लिप्स (Statement &amp; Slips)</string>
+    <string name="help_c7_purpose">मासिक दूध व बिल स्टेटमेंट, १०-दिवसांची पगार/दूध स्लिप आणि Read-Only पावत्या पहा व प्रत सेव्ह करा.</string>
+    <string name="help_c7_nav">ग्राहक डॅशबोर्ड → स्टेटमेंट स्लिप कार्ड</string>
+    <string name="help_c7_s1">ग्राहक डॅशबोर्डवरील स्टेटमेंट स्लिप कार्डवर टॅप करा.</string>
+    <string name="help_c7_s2">मासिक स्टेटमेंटमध्ये एकूण लिटर, मंजूर बिल, मिळालेले पेमेंट आणि बाकी रक्कम पहा.</string>
+    <string name="help_c7_s3">१०-दिवसांच्या स्लिपसाठी १ ते १०, ११ ते २० किंवा २१ ते महिन्याअखेर निवडा व Load Slip दाबा (गाय/म्हैस बेरीज, सरासरी Fat/SNF, दर, वजावट, उचल व निव्वळ देय).</string>
+    <string name="help_c7_s4">My Receipts मधून पावती किंवा क्लाउड स्लिपवर टॅप करून प्रीव्ह्यू पहा व प्रत सेव्ह करा.</string>
+    <string name="help_c7_controls">कार्ड: स्टेटमेंट स्लिप • टप्पे: १ ते १०, ११ ते २०, २१ ते महिन्याअखेर • बटणे: Load Slip, Save Copy</string>
+    <string name="help_c7_expected">अचूक मासिक स्टेटमेंट्स, १०-दिवस स्लिप (बदल असल्यास Edited बॅजसह) आणि पावत्या दिसतात.</string>
+    <string name="help_c7_errors">स्लिप न आल्यास त्या कालावधीत दूध नोंदी आहेत का तपासा. क्लाउड स्लिप पाहण्यासाठी इंटरनेट आवश्यक आहे.</string>
+    <string name="help_c7_caption">मांडणी: मासिक स्टेटमेंट, १०-दिवस स्लिप टप्पे आणि पावती प्रीव्ह्यू.</string>
+
+    <!-- C8. Personal Information -->
+    <string name="help_c8_title">माझी माहिती (Personal Information)</string>
+    <string name="help_c8_purpose">तुमचे Read-Only खाते तपशील, डेअरीची माहिती, शेवटचा लॉगिन, हेल्पलाईन संपर्क आणि सक्रिय सत्रे पहा.</string>
+    <string name="help_c8_nav">ग्राहक डॅशबोर्ड → माझी माहिती कार्ड</string>
+    <string name="help_c8_s1">ग्राहक डॅशबोर्डवरील माझी माहिती कार्डवर टॅप करा.</string>
+    <string name="help_c8_s2">ग्राहक कोड, मोबाईल नंबर, गाव, पत्ता, खाते सुरू दिनांक, डेअरी नाव, ID आणि शेवटची लॉगिन वेळ तपासा.</string>
+    <string name="help_c8_s3">Admin ने हेल्पलाईन नंबर दिला असल्यास Call किंवा Copy बटणे वापरून थेट संपर्क साधा.</string>
+    <string name="help_c8_s4">Active Sessions वर टॅप करून तुमच्या खात्याची सक्रिय उपकरणे पहा.</string>
+    <string name="help_c8_controls">कार्ड: माझी माहिती • हेल्पलाईन: Call, Copy (Read-Only) • बटण: Active Sessions</string>
+    <string name="help_c8_expected">खाते माहिती, सपोर्ट संपर्क आणि सत्र सुरक्षा एकाच ठिकाणी दिसते.</string>
+    <string name="help_c8_errors">माहिती ग्राहक बदलू शकत नाहीत — बदलासाठी डेअरी मालकाशी संपर्क साधा. हेल्पलाईन नंबर Admin ने सेट केल्यावरच बटणे दिसतात.</string>
+    <string name="help_c8_caption">मांडणी: Read-Only माझी माहिती कार्ड, हेल्पलाईन आणि सक्रिय सत्रे.</string>
+</resources>

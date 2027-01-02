@@ -1,0 +1,379 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App Helper & User Guide (Updated against current source code) -->
+    <string name="cd_help_guide">App Helper &amp; User Guide</string>
+    <string name="helper_dashboard_title">App Helper &amp; User Guide</string>
+    <string name="helper_dashboard_desc">Step-by-step guides for Admin, Owner, and Customer with exact paths, fields, and troubleshooting</string>
+    <string name="helper_dashboard_btn">Open Help Center</string>
+    <string name="helper_screen_title">App Helper &amp; User Guide</string>
+    <string name="helper_hero_title">DairySphere Management Complete User Guide</string>
+    <string name="helper_hero_subtitle">Accurate step-by-step instructions for Admin, Owner, and Customer features verified against the current app.</string>
+    <string name="helper_search_hint">Search guides, buttons, fields, or errors…</string>
+    <string name="helper_empty_search">No matching Help guides found for your search or filter.</string>
+    <string name="helper_results_count">%1$d guides shown</string>
+
+    <!-- Section labels -->
+    <string name="helper_label_purpose">What is this feature for?</string>
+    <string name="helper_label_nav_path">Navigation Path</string>
+    <string name="helper_label_how_to">Step-by-Step Instructions</string>
+    <string name="helper_label_controls">Key Fields &amp; Buttons</string>
+    <string name="helper_label_expected">Expected Result</string>
+    <string name="helper_label_errors">Common Errors &amp; Solutions</string>
+    <string name="helper_label_layout_preview">Screen Layout Guide (Tap to zoom)</string>
+    <string name="helper_badge_layout">Layout Guide</string>
+    <string name="helper_screenshot_notice_title">Screenshot Status</string>
+    <string name="helper_screenshot_notice_desc">Interactive screen layout diagrams are shown below. Genuine device screenshots are pending capture from a live Android device/emulator — no placeholder images are presented as real screenshots.</string>
+    <string name="helper_screenshot_pending_tag">Live screenshot pending</string>
+    <string name="helper_btn_zoom">Zoom</string>
+    <string name="helper_btn_open_feature">Open Feature</string>
+    <string name="helper_btn_show_details">Show Steps &amp; Details</string>
+    <string name="helper_btn_hide_details">Hide Details</string>
+    <string name="helper_zoom_close">Close</string>
+
+    <!-- Role filters -->
+    <string name="helper_role_all">All Guides</string>
+    <string name="helper_role_admin">Admin Help</string>
+    <string name="helper_role_owner">Owner Help</string>
+    <string name="helper_role_customer">Customer Help</string>
+
+    <!-- Role badges -->
+    <string name="helper_badge_admin">ADMIN</string>
+    <string name="helper_badge_owner">OWNER</string>
+    <string name="helper_badge_customer">CUSTOMER</string>
+
+    <!-- Category filters -->
+    <string name="helper_cat_all">All Topics</string>
+    <string name="helper_cat_login_dash">Login &amp; Home</string>
+    <string name="helper_cat_people">Owners &amp; Customers</string>
+    <string name="helper_cat_milk">Milk &amp; Rates</string>
+    <string name="helper_cat_billing_feed">Billing &amp; Feed</string>
+    <string name="helper_cat_reports">Reports &amp; Slips</string>
+    <string name="helper_cat_backup_security">Backup &amp; Security</string>
+
+    <!-- ==================== ADMIN HELP (5) ==================== -->
+
+    <!-- A1. Admin Login -->
+    <string name="help_a1_title">Admin Login</string>
+    <string name="help_a1_purpose">Securely sign in as the Global Admin to onboard dairy owners, manage subscriptions, review analytics, and control helpline and security settings.</string>
+    <string name="help_a1_nav">App Launch → Sign In screen (Unified Login)</string>
+    <string name="help_a1_s1">Open DairySphere Management and stay on the Sign In screen.</string>
+    <string name="help_a1_s2">Enter your provisioned Global Admin email address in the User ID field and your password in the Password field.</string>
+    <string name="help_a1_s3">Tap Sign In. The app verifies your credentials with Firebase Authentication using Email/Password.</string>
+    <string name="help_a1_s4">After sign-in, the app refreshes your token and checks the Global Admin UID, admin=true and role=ADMIN claims, and your active /admins/{uid} document.</string>
+    <string name="help_a1_controls">Fields: User ID (Admin Email), Password • Button: Sign In • Link: Forgot Password</string>
+    <string name="help_a1_expected">Opens the Admin Control Center with registered owner stats, audit logs, and management cards.</string>
+    <string name="help_a1_errors">Invalid credentials: Check email/password and verify the account exists in the app\'s Firebase project. Mobile number login is not supported for Admin pre-auth on Firebase Spark Free. Unauthorized access: Missing Admin claims, wrong UID, or inactive status triggers automatic sign-out.</string>
+    <string name="help_a1_caption">Layout: Sign In screen routes Admin email credentials to server-side claim verification.</string>
+
+    <!-- A2. Admin Dashboard -->
+    <string name="help_a2_title">Admin Dashboard</string>
+    <string name="help_a2_purpose">Monitor all registered dairy owners, active/inactive/suspended counts, dairies, customers, collections, finance overview, analytics, helpline, and audit logs.</string>
+    <string name="help_a2_nav">Admin Login → Admin Control Center</string>
+    <string name="help_a2_s1">Review the 6 overview metric cards: Total Owners, Active Owners, Inactive/Suspended, Total Dairies, Total Customers, and Total Collections.</string>
+    <string name="help_a2_s2">Use the quick cards to open All-Dairy Finance &amp; P&amp;L (read-only), Global Security &amp; Sessions, and Business Analytics.</string>
+    <string name="help_a2_s3">Use the Helpline Management card to Add, Edit, or Delete the global support number shown inside Help and Customer Profile.</string>
+    <string name="help_a2_s4">Switch between Registered Owners and Admin Audit Logs tabs. Tap Register Owner FAB to add a new dairy owner.</string>
+    <string name="help_a2_controls">Tabs: Registered Owners, Admin Audit Logs • Cards: All-Dairy Finance &amp; P&amp;L, Global Security &amp; Sessions, Business Analytics, Helpline Management • Buttons: Register Owner (+), Logout</string>
+    <string name="help_a2_expected">Live platform counts, owner records, helpline settings, and admin audit events appear accurately.</string>
+    <string name="help_a2_errors">Empty Registered Owners list: No owner registered yet — tap Register Owner. Logout confirmation pops up on tapping the top-right Logout icon.</string>
+    <string name="help_a2_caption">Layout: Admin Control Center shows 6 stat cards, action cards, Helpline, and 2 tabs.</string>
+
+    <!-- A3. Create Owner -->
+    <string name="help_a3_title">Create Owner</string>
+    <string name="help_a3_purpose">Register a new Dairy Owner with their personal profile, dairy details, initial account status, temporary password, and subscription plan.</string>
+    <string name="help_a3_nav">Admin Control Center → Register Owner (+)</string>
+    <string name="help_a3_s1">Tap the Register Owner button on the Registered Owners tab. Auto-generated Owner ID and Dairy ID previews appear at the top.</string>
+    <string name="help_a3_s2">Fill Personal Info: Owner Name, 10-digit Mobile Number, Alternate Mobile, optional Email, Full Address, Village, Taluka, District, and State.</string>
+    <string name="help_a3_s3">Fill Dairy Info: Dairy Name, Dairy Code, and Dairy Contact Number. Choose Initial Status (Active, Inactive, or Suspended).</string>
+    <string name="help_a3_s4">Set Temporary Password &amp; Confirm Password, pick Subscription Plan (Monthly, Yearly, or Lifetime), Valid From/Till dates, and Payment Status (Paid/Pending/N/A), then tap Register Owner.</string>
+    <string name="help_a3_controls">Sections: Personal Info, Dairy Info, Account Info, Subscription Info • Chips: Active/Inactive/Suspended, Monthly/Yearly/Lifetime, Paid/Pending/N/A • Button: Register Owner</string>
+    <string name="help_a3_expected">New owner is created with a unique Owner ID (e.g., OWN-00001) and appears in Registered Owners; an audit log is recorded.</string>
+    <string name="help_a3_errors">Duplicate mobile number: Use a unique 10-digit Indian mobile number. Weak password or mismatch: Follow password rules (8+ chars, uppercase, lowercase, digit). Public in-app Admin registration is permanently disabled.</string>
+    <string name="help_a3_caption">Layout: Register Owner form with preview IDs, status/plan chips, and Register Owner button.</string>
+
+    <!-- A4. Owner Management -->
+    <string name="help_a4_title">Owner Management</string>
+    <string name="help_a4_purpose">Search, filter, inspect, edit, activate, deactivate, suspend, reset passwords, or delete registered Dairy Owners and review their linked customers and records.</string>
+    <string name="help_a4_nav">Admin Control Center → Registered Owners → Select Owner</string>
+    <string name="help_a4_s1">Filter owners using All, Active, Inactive, or Suspended chips, then tap an owner row to open Owner Details.</string>
+    <string name="help_a4_s2">Inspect personal, dairy, subscription details, linked Customers/Collections/Ledger counts, and the owner\'s customer login status list.</string>
+    <string name="help_a4_s3">Tap Edit (pencil icon) to update details, or use Activate, Deactivate, or Suspend buttons (with a reason dialog).</string>
+    <string name="help_a4_s4">Use Reset Owner Password to assign a new strong password, or Delete Owner with explicit reason confirmation.</string>
+    <string name="help_a4_controls">Filters: All, Active, Inactive, Suspended • Buttons: Edit, Activate, Deactivate, Suspend, Reset Password, Delete Owner</string>
+    <string name="help_a4_expected">Status updates take effect immediately and are logged in Admin Audit Logs. Suspended/Inactive owners cannot sign in.</string>
+    <string name="help_a4_errors">Password reset rejected: Confirm both password fields match and meet strength rules. Deleting an owner asks for confirmation and reason first.</string>
+    <string name="help_a4_caption">Layout: Owner Detail screen with linked data counts, customer list, and lifecycle actions.</string>
+
+    <!-- A5. Admin Security -->
+    <string name="help_a5_title">Admin Security</string>
+    <string name="help_a5_purpose">Monitor active sessions, devices, failed logins, lockouts, and Admin audit history while keeping Admin privileges strictly server-verified.</string>
+    <string name="help_a5_nav">Admin Control Center → Global Security &amp; Sessions / Admin Audit Logs</string>
+    <string name="help_a5_s1">Open Global Security &amp; Sessions from the Admin Control Center to review active sessions and linked devices across the system.</string>
+    <string name="help_a5_s2">Open the Admin Audit Logs tab to review every owner registration, edit, status change, password reset, deletion, and helpline update.</string>
+    <string name="help_a5_s3">Helpline Add, Edit, and Delete controls are available only on Admin Control Center; Help Center displays the helpline as read-only.</string>
+    <string name="help_a5_s4">Public Admin signup inside the app is permanently disabled. Always log out on shared devices using the top-right Logout button.</string>
+    <string name="help_a5_controls">Card: Global Security &amp; Sessions • Tab: Admin Audit Logs • Button: Logout • Helpline: Add, Edit, Delete (Admin only)</string>
+    <string name="help_a5_expected">Security events, revocations, and admin actions are recorded with timestamps. Unauthorized sessions are signed out automatically.</string>
+    <string name="help_a5_errors">Session expired or revoked: Re-authenticate with your verified Global Admin email and password. Revoked or inactive Admin accounts are blocked immediately.</string>
+    <string name="help_a5_caption">Layout: Global Security &amp; Sessions plus immutable Admin Audit Logs tab.</string>
+
+    <!-- ==================== OWNER HELP (12) ==================== -->
+
+    <!-- O1. Owner Login -->
+    <string name="help_o1_title">Owner Login</string>
+    <string name="help_o1_purpose">Sign in to your dairy workspace using the Owner Code or registered 10-digit mobile number and password provided by the Admin.</string>
+    <string name="help_o1_nav">App Launch → Sign In screen</string>
+    <string name="help_o1_s1">Open DairySphere Management to reach the Sign In screen.</string>
+    <string name="help_o1_s2">Enter your Owner Code (e.g., OWN-00001) or 10-digit Mobile Number in the User ID field.</string>
+    <string name="help_o1_s3">Enter your Password and tap Sign In. Cloud-linked owners are verified via Firebase Auth and /owner_login_directory.</string>
+    <string name="help_o1_s4">On first login without a dairy profile, complete Dairy Profile Setup to enter your main Owner Dashboard.</string>
+    <string name="help_o1_controls">Fields: User ID, Password • Buttons: Sign In, Forgot Password</string>
+    <string name="help_o1_expected">Opens your Dairy Owner Dashboard with your dairy name, today\'s milk metrics, and all modules.</string>
+    <string name="help_o1_errors">Account Inactive/Suspended: Contact the Global Admin to reactivate. Offline login works only within the 72-hour offline grace window on a previously verified device. Repeated wrong passwords temporarily lock the account.</string>
+    <string name="help_o1_caption">Layout: Unified Sign In routes Owner Code or Mobile Number to Owner Dashboard.</string>
+
+    <!-- O2. Owner Dashboard -->
+    <string name="help_o2_title">Owner Dashboard</string>
+    <string name="help_o2_purpose">Central home screen showing today\'s Cow/Buffalo and Morning/Evening totals, Dairy Profile, module tiles, finance shortcuts, receipts, governance tools, and backup status.</string>
+    <string name="help_o2_nav">Owner Login → Dashboard</string>
+    <string name="help_o2_s1">Use top-right icons for Activity Notifications (bell), App Helper (?), Settings (gear), and Logout.</string>
+    <string name="help_o2_s2">Review your Dairy Info Card (tap the pencil icon to edit), Today\'s Attendance shortcut, and daily Cow, Buffalo, Morning, and Evening metric cards.</string>
+    <string name="help_o2_s3">Launch any of the 9 module tiles: Milk Collection, Producers, Animal Feed, Rate Chart, Ledger/Bill, Advance, Milk Sales, Dairy Expenses, and Reports.</string>
+    <string name="help_o2_s4">Scroll down for Finance Hub / Profit &amp; Loss / Analytics, Receipt History / Monthly PDF / 10-Day Slip, Audit History / Recycle Bin / Sync Status, and the bottom Online/Offline + Backup footer card.</string>
+    <string name="help_o2_controls">Header: Notifications, Help, Settings, Logout • Grid: 9 active modules • Quick cards: Attendance, Finance Hub, Receipts &amp; Slips, Audit/Recycle/Sync, Backup</string>
+    <string name="help_o2_expected">All active dairy modules open directly from one dashboard with live local counts and sync status.</string>
+    <string name="help_o2_errors">Blank totals on a new day: No milk entries recorded yet for today. Tap Refresh in the bottom card to update summary status.</string>
+    <string name="help_o2_caption">Layout: Owner Dashboard with header actions, daily totals, 9 modules, and quick cards.</string>
+
+    <!-- O3. Create Customer -->
+    <string name="help_o3_title">Create Customer</string>
+    <string name="help_o3_purpose">Add a new milk producer (farmer/customer) with auto-generated Customer Code, contact details, milk type, and optional Customer Portal login credentials.</string>
+    <string name="help_o3_nav">Dashboard → Producers → Add Customer (+)</string>
+    <string name="help_o3_s1">Open Producers from the Owner Dashboard and tap the + Add button to open the Add Customer form.</string>
+    <string name="help_o3_s2">Verify the auto-generated Customer Code. Enter Customer Name, 10-digit Mobile Number, Village, and Address (required when setting login).</string>
+    <string name="help_o3_s3">Optional: Enter Customer Login Password and Confirm Password (8+ chars, upper, lower, digit) to enable their read-only Customer Portal account immediately.</string>
+    <string name="help_o3_s4">Select Milk Type (Cow, Buffalo, or Both), Account Start Date, Status (Active/Inactive), and optional Remarks, then tap Save Customer.</string>
+    <string name="help_o3_controls">Fields: Customer Code, Name, Mobile Number, Village, Address, Password, Confirm Password, Account Start Date, Remarks • Chips: Cow/Buffalo/Both, Active/Inactive • Buttons: Save Customer, Cancel</string>
+    <string name="help_o3_expected">Customer is saved with a unique code (e.g., CUST-00001) and appears in the Producers list ready for milk collection.</string>
+    <string name="help_o3_errors">Duplicate mobile number: Mobile numbers must be unique. Password mismatch/weak: Match both fields with 8+ chars including uppercase, lowercase, and a digit. Exiting with unsaved edits asks to Discard or Keep Editing.</string>
+    <string name="help_o3_caption">Layout: Add Customer form with code banner, login credentials, milk type chips, and Save Customer.</string>
+
+    <!-- O4. Customer Management -->
+    <string name="help_o4_title">Customer Management</string>
+    <string name="help_o4_purpose">Search, filter, view, edit, call, message, activate/deactivate producers, and manage their read-only Customer Portal login access.</string>
+    <string name="help_o4_nav">Dashboard → Producers → Search / Select Customer</string>
+    <string name="help_o4_s1">Use the search bar or Search &amp; Filter screen to find producers by name, code, mobile, village, milk type, or status.</string>
+    <string name="help_o4_s2">Tap a customer to open Customer Details and inspect profile details, Call/WhatsApp actions, and quick links.</string>
+    <string name="help_o4_s3">Tap Edit to update details (Save confirmation dialog prevents accidental edits) or switch status between Active and Inactive.</string>
+    <string name="help_o4_s4">Use Customer Login Management to enable/disable login or reset the customer\'s portal password at any time.</string>
+    <string name="help_o4_controls">Screens: Producers List, Search &amp; Filter, Customer Details, Edit Customer • Actions: Call, WhatsApp, Edit, Active/Inactive, Enable/Disable/Reset Login</string>
+    <string name="help_o4_expected">Producer updates reflect immediately across milk collection, ledger, and feed sales while preserving historical data.</string>
+    <string name="help_o4_errors">Deactivated customer hidden during new entry: Reactivate from Customer Details. Customer cannot log in on a new phone unless their login is created/synced on that device.</string>
+    <string name="help_o4_caption">Layout: Producer list &amp; details with Call/WhatsApp, Edit, Status, and Login Management.</string>
+
+    <!-- O5. Milk Collection -->
+    <string name="help_o5_title">Milk Collection</string>
+    <string name="help_o5_purpose">Record Morning and Evening Cow or Buffalo milk entries with auto-calculated Fat/SNF rates, Milk Variation Alerts, history search, editing, deletion, bulk delete, and attendance.</string>
+    <string name="help_o5_nav">Dashboard → Milk Collection → + Add Collection</string>
+    <string name="help_o5_s1">Choose Date and Session tab (All, Morning, or Evening). Filter by All/Cow/Buffalo or search customers. Tap Attendance to view daily customer presence.</string>
+    <string name="help_o5_s2">Tap Add Collection, select the customer, pick Milk Type (Cow or Buffalo), and enter Liters, Fat, and SNF. Rate per liter and Total Amount auto-calculate from the active Rate Chart.</string>
+    <string name="help_o5_s3">Tap Save Collection. If values differ from the customer\'s recent average (default ±25% qty, ±0.5 Fat, or ±0.5 SNF over the last 10 entries, min 3), review the Milk Variation Alert dialog before choosing Continue &amp; Save or Cancel &amp; Correct.</string>
+    <string name="help_o5_s4">Tap View History to search/filter past entries. Open any entry to Edit or Delete it, or select multiple entries on Today\'s Collection for Bulk Delete (soft-deleted items move to Recycle Bin).</string>
+    <string name="help_o5_controls">Tabs: All, Morning, Evening • Filters: All/Cow/Buffalo • Buttons: Add Collection, Save Collection, Reset Form, View History, Pending Rates, Attendance • Dialog: Milk Variation Alert</string>
+    <string name="help_o5_expected">Saved entry updates today\'s Cow/Buffalo totals, customer ledger, and summary strip immediately. Unrated entries save safely as Pending Rate.</string>
+    <string name="help_o5_errors">Rate unavailable alert: No active rate chart matches that Fat/SNF yet — add it in Rate Chart and run Pending Rates. Future date blocked unless enabled in Settings. Milk type mismatch: Check customer\'s allowed Milk Type (Cow/Buffalo/Both).</string>
+    <string name="help_o5_caption">Layout: Today\'s Collection tabs, Add form, Milk Variation Alert dialog, and History/Bulk Delete.</string>
+
+    <!-- O6. Cow and Buffalo Management -->
+    <string name="help_o6_title">Cow and Buffalo Management</string>
+    <string name="help_o6_purpose">Keep Cow and Buffalo milk operations cleanly separated across customer permissions, rate charts, daily entries, dashboard totals, salary slips, and reports.</string>
+    <string name="help_o6_nav">Producers / Rate Chart / Milk Collection / Reports</string>
+    <string name="help_o6_s1">When creating or editing a customer, set Allowed Milk Type to Cow, Buffalo, or Both.</string>
+    <string name="help_o6_s2">Maintain separate active Rate Charts for Cow and Buffalo under Rate Chart.</string>
+    <string name="help_o6_s3">During Milk Collection, pick Cow or Buffalo; use the All/Cow/Buffalo filter chips on Today\'s Collection to inspect each stream separately.</string>
+    <string name="help_o6_s4">Compare Cow and Buffalo totals on the Owner Dashboard, 10-Day Salary Slip, and dedicated Cow/Buffalo Reports.</string>
+    <string name="help_o6_controls">Chips: Cow, Buffalo, Both (Customer form) • Rate tabs: Cow Chart, Buffalo Chart • Reports: Cow Report, Buffalo Report, Fat &amp; SNF Report</string>
+    <string name="help_o6_expected">Separate liters, average Fat/SNF, rates, and payable amounts are accurately tracked for Cow and Buffalo milk.</string>
+    <string name="help_o6_errors">Cannot pick Buffalo for a Cow-only customer: Update the customer\'s allowed Milk Type to Both in Edit Customer.</string>
+    <string name="help_o6_caption">Layout: Separate Cow and Buffalo cards, filters, charts, and split report totals.</string>
+
+    <!-- O7. Rate Chart -->
+    <string name="help_o7_title">Rate Chart</string>
+    <string name="help_o7_purpose">Configure separate Fat and SNF rate charts for Cow and Buffalo milk using exact values or slab ranges, preview rates, protect past bills, and recalculate pending entries.</string>
+    <string name="help_o7_nav">Dashboard → Rate Chart</string>
+    <string name="help_o7_s1">Open Rate Chart Dashboard and choose Cow Chart or Buffalo Chart.</string>
+    <string name="help_o7_s2">Create a chart with an effective start date and add entries using Exact Fat+SNF values or Slab Range min/max rules.</string>
+    <string name="help_o7_s3">Open Rate Preview / Matrix to verify calculated ₹/L rates before activating the chart.</string>
+    <string name="help_o7_s4">Open Pending Rates to recalculate any earlier milk entries saved before a rate chart was active.</string>
+    <string name="help_o7_controls">Screens: Rate Dashboard, Cow Chart, Buffalo Chart, Add/Edit Entry, Rate Matrix Preview, History, Pending Rates</string>
+    <string name="help_o7_expected">Active rates apply automatically during Milk Collection and Pending Rates resolves unrated records.</string>
+    <string name="help_o7_errors">Chart locked / cannot edit: Charts already used in billing stay locked to protect past bills — create a new chart with a new effective date. Missing rate range: Add a matching Fat/SNF slab entry.</string>
+    <string name="help_o7_caption">Layout: Cow/Buffalo active chart status cards, Fat/SNF matrix, and Pending Rates action.</string>
+
+    <!-- O8. Payments and Settlements -->
+    <string name="help_o8_title">Payments and Settlements</string>
+    <string name="help_o8_purpose">Review each customer\'s milk earnings, payments made, advance/feed deductions, and net payable balance, and record settlements cleanly.</string>
+    <string name="help_o8_nav">Dashboard → Ledger / Bill → Select Customer → Record Payment</string>
+    <string name="help_o8_s1">Open Customer Ledger list and tap any producer to inspect their Ledger Detail and Monthly Summary.</string>
+    <string name="help_o8_s2">Review Total Milk Bill, Payments Made, Advance Adjustments, Feed Deductions, and Net Payable balance.</string>
+    <string name="help_o8_s3">Tap Record Payment, enter amount, date, and choose payment mode (Cash, UPI, or Bank Transfer).</string>
+    <string name="help_o8_s4">Optionally adjust outstanding advances during settlement and review Payment History or generate a receipt.</string>
+    <string name="help_o8_controls">Screens: Customer Ledger, Monthly Summary, Statement, Payment Entry, Payment History • Modes: Cash, UPI, Bank Transfer</string>
+    <string name="help_o8_expected">Closing payable balance updates accurately with decimal precision and logs the transaction in the customer ledger.</string>
+    <string name="help_o8_errors">Future date not allowed on payment entry. Verify advance adjustment amount does not exceed pending advance.</string>
+    <string name="help_o8_caption">Layout: Customer ledger totals with Record Payment, deductions, and net payable card.</string>
+
+    <!-- O9. Advance and Credit -->
+    <string name="help_o9_title">Advance and Credit</string>
+    <string name="help_o9_purpose">Record Cash/UPI advances (Uchal) given to farmers and track issued, recovered, and remaining advance balances with auto or fixed deduction modes.</string>
+    <string name="help_o9_nav">Dashboard → Advance</string>
+    <string name="help_o9_s1">Open Advance and view Advance History or tap New Advance.</string>
+    <string name="help_o9_s2">Select the producer, enter Advance Amount, Date, Payment Mode, and optional notes, then save.</string>
+    <string name="help_o9_s3">Configure Automatic or Fixed advance deduction mode inside Settings → Advance Deduction Mode.</string>
+    <string name="help_o9_s4">Track issued, adjusted, and outstanding advance totals on the customer ledger, 10-Day Slip, and Advance Report.</string>
+    <string name="help_o9_controls">Screens: Advance Entry, Advance History • Settings: Auto Deduction / Fixed Deduction amount • Reports: Advance Report, Outstanding Report</string>
+    <string name="help_o9_expected">Every advance increases the farmer\'s advance balance and deducts transparently during milk settlements with full audit history.</string>
+    <string name="help_o9_errors">Original advance entries are protected from silent editing — use reversal/audit-safe flows for corrections.</string>
+    <string name="help_o9_caption">Layout: Advance balance tracker, payment mode tag, and New Advance action.</string>
+
+    <!-- O10. Animal Feed Management -->
+    <string name="help_o10_title">Animal Feed Management</string>
+    <string name="help_o10_purpose">Manage cattle feed products, stock levels, supplier purchases, customer feed sales, feed dues ledger, PDF receipts, feed reports, audit logs, and direct milk bill deductions.</string>
+    <string name="help_o10_nav">Dashboard → Animal Feed</string>
+    <string name="help_o10_s1">Use the 8 tabs: Overview, Products, Stock, Purchases, Sales, Customers, Reports, and Audit.</string>
+    <string name="help_o10_s2">Use the + FAB to Add Product (Products tab), Adjust Stock (Stock tab), Add Purchase (Purchases tab), or record a New Sale (Overview/Sales tab).</string>
+    <string name="help_o10_s3">On the Customers tab, view each farmer\'s feed balance, tap Record Payment for cash/UPI repayments, or open View Ledger to review orders and payment receipts.</string>
+    <string name="help_o10_s4">On the Sales tab, tap Deduct from Bill on any pending order to convert feed dues into a milk bill deduction. Tap Receipt PDF to preview/share or Cancel Sale with confirmation.</string>
+    <string name="help_o10_controls">Tabs: Overview, Products, Stock, Purchases, Sales, Customers, Reports, Audit • Buttons: Adjust Stock, New Sale, Record Payment, View Ledger, Deduct from Bill, Open Receipt PDF, Cancel Sale</string>
+    <string name="help_o10_expected">Stock updates automatically on purchases/sales/adjustments, PDF receipts generate cleanly, and deducted feed dues appear on milk bills and Customer Self Expense.</string>
+    <string name="help_o10_errors">Insufficient stock: Add stock via Purchases or Adjust Stock before selling. Deduct from Bill appears only on active orders with pending due &gt; ₹0.</string>
+    <string name="help_o10_caption">Layout: 8-tab Animal Feed screen with stock, sales, ledger, and Deduct from Bill button.</string>
+
+    <!-- O11. Reports and Statements -->
+    <string name="help_o11_title">Reports and Statements</string>
+    <string name="help_o11_purpose">Generate operational, financial, and analytical reports, manage Milk Sales and Dairy Expenses in Finance Hub, and create/share PDF receipts, Monthly Statements, and 10-Day Salary Slips.</string>
+    <string name="help_o11_nav">Dashboard → Reports / Finance Hub / Receipts &amp; Slips</string>
+    <string name="help_o11_s1">Open Reports Dashboard for Daily, Monthly, Yearly, Customer, Cow, Buffalo, Morning, Evening, Payment, Advance, Outstanding, Financial, Fat &amp; SNF, Feed Sales/Stock, Feed Ledger, and Period Comparison reports.</string>
+    <string name="help_o11_s2">Open Milk Sales, Dairy Expenses, Finance Hub (Profit &amp; Loss), or Business Analytics from the Dashboard cards.</string>
+    <string name="help_o11_s3">Use the Dashboard Receipts card to open Receipt History, Monthly PDF Statement, or 10-Day Salary / Milk Slip (1–10, 11–20, 21–Month End).</string>
+    <string name="help_o11_s4">Tap Export PDF / Preview PDF and share Marathi or English summaries via WhatsApp, SMS, or system share.</string>
+    <string name="help_o11_controls">Reports: 16 report views + Analytics • Slips: Receipt History, Monthly Statement, 10-Day Salary Slip • Ops: Milk Sales, Dairy Expenses, Finance Hub</string>
+    <string name="help_o11_expected">Accurate totals, average Fat/SNF, profit &amp; loss, and print/share-ready PDFs work offline from your local database.</string>
+    <string name="help_o11_errors">Empty report: Expand the date range or verify entries exist for the selected milk type/session.</string>
+    <string name="help_o11_caption">Layout: Reports dashboard, Finance Hub P&amp;L, and Monthly/10-Day PDF Slip sharing.</string>
+
+    <!-- O12. Backup, Restore & Sync -->
+    <string name="help_o12_title">Backup, Restore &amp; Sync</string>
+    <string name="help_o12_purpose">Protect dairy data with encrypted backups (Local, SAF .omkarbak export, Google Drive, or Firebase Cloud), restore on a new phone, restore deleted records from Recycle Bin, inspect Audit History, and check Offline Sync status.</string>
+    <string name="help_o12_nav">Dashboard → Backup (or Audit History / Recycle Bin / Sync Status)</string>
+    <string name="help_o12_s1">Open Backup Dashboard to configure your encryption passphrase, then tap Backup Now or pick Google Drive, Firebase Cloud, Local Backup, or Export .omkarbak (SAF).</string>
+    <string name="help_o12_s2">Use Restore Backup when moving devices and open Backup History or Backup Settings for schedules and Drive connection.</string>
+    <string name="help_o12_s3">Open Recycle Bin from the Dashboard or Settings to restore soft-deleted customers or milk collections safely.</string>
+    <string name="help_o12_s4">Open Audit History to review before/after changes and Sync Status to monitor pending offline cloud sync items.</string>
+    <string name="help_o12_controls">Buttons: Backup Now, Restore Backup, Google Drive, Firebase Cloud, Local Backup, Export .omkarbak • Governance: Audit History, Recycle Bin, Sync Status</string>
+    <string name="help_o12_expected">Backups are encrypted with AES-256-GCM before storage/upload; soft-deleted records recover cleanly from Recycle Bin.</string>
+    <string name="help_o12_errors">Passphrase required: Set a backup passphrase before exporting .omkarbak or cloud backup. Google Drive/Firebase require active sign-in and internet; local encrypted backup works offline. Note: Cloud Storage availability depends on your Firebase project plan/configuration.</string>
+    <string name="help_o12_caption">Layout: Backup Dashboard actions plus Audit History, Recycle Bin, and Sync Status.</string>
+
+    <!-- ==================== CUSTOMER HELP (8) ==================== -->
+
+    <!-- C1. Customer Login -->
+    <string name="help_c1_title">Customer Login</string>
+    <string name="help_c1_purpose">Access your strictly read-only Customer Portal to check daily milk entries, payments, feed expenses, advances, statements, and profile details.</string>
+    <string name="help_c1_nav">App Launch → Sign In (or Customer Login screen)</string>
+    <string name="help_c1_s1">Enter your registered 10-digit Mobile Number (or Customer Code such as CUST-00001 on the Unified Sign In screen).</string>
+    <string name="help_c1_s2">Enter the password provided by your Dairy Owner and tap Sign In.</string>
+    <string name="help_c1_s3">Self-signup is disabled: Only your Dairy Owner can enable, disable, or reset your Customer Portal login.</string>
+    <string name="help_c1_s4">If you forget your password, tap Forgot Password or contact your Dairy Owner to reset it.</string>
+    <string name="help_c1_controls">Fields: Mobile Number / Customer Code, Password • Buttons: Sign In, Forgot Password, Back to Owner Login (on Customer Login screen)</string>
+    <string name="help_c1_expected">Opens your read-only Customer Dashboard showing your identity card, date totals, and 6 menu cards.</string>
+    <string name="help_c1_errors">Customer not found or login disabled: Customer login uses the owner-synced local database on this device — ask your Dairy Owner to create/enable your login on this phone first. Account locked after repeated wrong passwords.</string>
+    <string name="help_c1_caption">Layout: Customer Login screen with Mobile Number, Password, and Read-Only portal notice.</string>
+
+    <!-- C2. Customer Dashboard -->
+    <string name="help_c2_title">Customer Dashboard</string>
+    <string name="help_c2_purpose">View your daily milk summary, overall balance, read-only badge, date selector, and navigate quickly across all 6 Customer Menu cards.</string>
+    <string name="help_c2_nav">Customer Login → Customer Dashboard</string>
+    <string name="help_c2_s1">Check your Customer Identity Card and Read-Only badge at the top, and use the Refresh or Logout icons in the top bar.</string>
+    <string name="help_c2_s2">Pick any date using the Date Picker or tap Today to view that day\'s milk entries and overall summary card.</string>
+    <string name="help_c2_s3">Use the 6 Customer Menu cards: (1) Milk Collection, (2) Payment, (3) Self Expense, (4) Self Advance, (5) Statement Slip, and (6) Self Info.</string>
+    <string name="help_c2_s4">The selected card shows an Active badge and loads that section below. Tap Back to return or Logout to end your session safely.</string>
+    <string name="help_c2_controls">6 Menu Cards: Milk Collection, Payment, Self Expense, Self Advance, Statement Slip, Self Info • Controls: Date Picker, Today, Refresh, Logout</string>
+    <string name="help_c2_expected">All personal milk, payment, feed, advance, slip, and profile views are accessible in read-only mode.</string>
+    <string name="help_c2_errors">Empty today entries: No milk recorded for the selected date — use the Date Picker to check another day or tap Refresh.</string>
+    <string name="help_c2_caption">Layout: Customer Dashboard with Identity Card, Date Selector, Summary, and 6 Menu Cards.</string>
+
+    <!-- C3. Milk Collection History -->
+    <string name="help_c3_title">Milk Collection History</string>
+    <string name="help_c3_purpose">Check every recorded Cow and Buffalo milk delivery across Morning and Evening sessions with Liters, Fat, SNF, Rate, and Amount.</string>
+    <string name="help_c3_nav">Customer Dashboard → Milk Collection card</string>
+    <string name="help_c3_s1">Tap the Milk Collection menu card on the Customer Dashboard.</string>
+    <string name="help_c3_s2">Review each entry\'s date, Morning/Evening session, Cow/Buffalo type, Liters, Fat, SNF, rate per liter, and total ₹ amount.</string>
+    <string name="help_c3_s3">Use the Date Selector on the top of the dashboard to inspect a specific day\'s deliveries.</string>
+    <string name="help_c3_controls">Card: Milk Collection • Read-Only entry rows (Date, Session, Milk Type, Liters, Fat, SNF, Rate, Amount)</string>
+    <string name="help_c3_expected">Displays only your own milk collection history, matching the Dairy Owner\'s records.</string>
+    <string name="help_c3_errors">Missing or incorrect entry: Customers cannot edit entries directly — contact your Dairy Owner to verify or update.</string>
+    <string name="help_c3_caption">Layout: Read-only customer milk collection history list.</string>
+
+    <!-- C4. Payment Details -->
+    <string name="help_c4_title">Payment Details</string>
+    <string name="help_c4_purpose">Review all milk payments paid to you by the dairy along with dates, payment modes, amounts, and pending payable balance.</string>
+    <string name="help_c4_nav">Customer Dashboard → Payment card</string>
+    <string name="help_c4_s1">Tap the Payment menu card on the Customer Dashboard.</string>
+    <string name="help_c4_s2">Inspect each payment row showing payment date, amount paid, and payment mode (Cash/UPI/Bank).</string>
+    <string name="help_c4_s3">Cross-check total payments received against your balance summary or Statement Slip.</string>
+    <string name="help_c4_controls">Card: Payment • Read-Only payment history list</string>
+    <string name="help_c4_expected">Clear, transparent history of every payout made to your account.</string>
+    <string name="help_c4_errors">Recent payment not visible yet: Tap Refresh on the top bar or ask your Dairy Owner to confirm the entry.</string>
+    <string name="help_c4_caption">Layout: Read-only customer payment details and payout totals.</string>
+
+    <!-- C5. Self Expense -->
+    <string name="help_c5_title">Self Expense</string>
+    <string name="help_c5_purpose">Monitor your animal feed purchases, milk bill deductions, full ledger timeline, and net payable balance in one read-only view.</string>
+    <string name="help_c5_nav">Customer Dashboard → Self Expense card</string>
+    <string name="help_c5_s1">Tap the Self Expense menu card on the Customer Dashboard.</string>
+    <string name="help_c5_s2">Use the 3 sub-tabs inside Self Expense: Feed &amp; Expenses, Full Ledger, and Balance.</string>
+    <string name="help_c5_s3">Check Feed Dues, Advance balance, and Net Payable clearly at the top of Feed &amp; Expenses.</string>
+    <string name="help_c5_controls">Card: Self Expense • Sub-tabs: Feed &amp; Expenses, Full Ledger, Balance • Metrics: Feed Dues, Advance, Net Payable</string>
+    <string name="help_c5_expected">All feed purchases, bill deductions, and complete ledger entries stay transparent and up to date.</string>
+    <string name="help_c5_errors">Discrepancy in feed dues: Review Full Ledger for exact dates and contact your Dairy Owner if a correction is needed.</string>
+    <string name="help_c5_caption">Layout: Self Expense with 3 sub-tabs (Feed &amp; Expenses, Full Ledger, Balance).</string>
+
+    <!-- C6. Self Advance -->
+    <string name="help_c6_title">Self Advance</string>
+    <string name="help_c6_purpose">View cash/UPI advances (Uchal) taken from the dairy, amounts adjusted against milk bills, and your remaining advance due.</string>
+    <string name="help_c6_nav">Customer Dashboard → Self Advance card</string>
+    <string name="help_c6_s1">Tap the Self Advance menu card on the Customer Dashboard.</string>
+    <string name="help_c6_s2">Review each advance entry with its date, issued amount, recovered amount, and remaining balance.</string>
+    <string name="help_c6_s3">Cross-check advance deductions on your 10-Day Salary / Milk Slip in Statement Slip.</string>
+    <string name="help_c6_controls">Card: Self Advance • Read-Only advance &amp; recovery breakdown</string>
+    <string name="help_c6_expected">Shows exact issued, adjusted, and outstanding Uchal/Advance amounts.</string>
+    <string name="help_c6_errors">Balance mismatch: Tap Refresh or ask your Dairy Owner to verify any recent advance adjustment.</string>
+    <string name="help_c6_caption">Layout: Read-only Self Advance (Uchal) balance and deduction history.</string>
+
+    <!-- C7. Statement and Slips -->
+    <string name="help_c7_title">Statement and Slips</string>
+    <string name="help_c7_purpose">View Monthly Milk &amp; Bill Statements, 10-Day Salary / Milk Slips, and read-only cloud/local receipts with Save Copy option.</string>
+    <string name="help_c7_nav">Customer Dashboard → Statement Slip card</string>
+    <string name="help_c7_s1">Tap the Statement Slip menu card on the Customer Dashboard.</string>
+    <string name="help_c7_s2">Review the Monthly Milk &amp; Bill Statement (Total Liters, Confirmed Milk Bill, Payments Received, Closing Payable).</string>
+    <string name="help_c7_s3">For the 10-Day Salary / Milk Slip, select a cycle (1 to 10, 11 to 20, or 21 to Month End) and tap Load Slip to inspect Cow/Buffalo totals, Avg Fat/SNF, Rate/L, Deductions, Advances Adjusted, and Net Payable.</string>
+    <string name="help_c7_s4">Under My Receipts (Read-Only), tap any receipt or cloud slip to open the preview dialog and save a local copy.</string>
+    <string name="help_c7_controls">Card: Statement Slip • Cycles: 1 to 10, 11 to 20, 21 to Month End • Button: Load Slip, Save Copy</string>
+    <string name="help_c7_expected">Accurate monthly statements, 10-day slips (with Edited badge if revised by owner), and readable receipts appear clearly.</string>
+    <string name="help_c7_errors">No slip loaded for cycle: Verify milk entries exist for that 10-day range and tap Load Slip again. Cloud slip preview requires internet.</string>
+    <string name="help_c7_caption">Layout: Monthly Statement, 10-Day Salary Slip cycles, and My Receipts preview.</string>
+
+    <!-- C8. Personal Information -->
+    <string name="help_c8_title">Personal Information</string>
+    <string name="help_c8_purpose">Inspect your read-only profile details, linked dairy info, last login time, helpline support contact, and active login sessions.</string>
+    <string name="help_c8_nav">Customer Dashboard → Self Info card</string>
+    <string name="help_c8_s1">Tap the Self Info menu card on the Customer Dashboard.</string>
+    <string name="help_c8_s2">Verify your Customer Code, Mobile Number, Village, Address, Account Start Date, Dairy Name, Dairy Tenant ID, and Last Login timestamp.</string>
+    <string name="help_c8_s3">If configured by Admin, use the Helpline card to Call or Copy the support number directly.</string>
+    <string name="help_c8_s4">Tap Active Sessions to review devices signed into your customer account.</string>
+    <string name="help_c8_controls">Card: Self Info • Helpline: Call, Copy (read-only) • Button: Active Sessions</string>
+    <string name="help_c8_expected">Complete read-only account snapshot with quick support access and session visibility.</string>
+    <string name="help_c8_errors">Profile data cannot be edited by customers — contact your Dairy Owner to update mobile number, village, or address. Helpline buttons appear only when configured by Admin.</string>
+    <string name="help_c8_caption">Layout: Read-only Self Info card with Helpline Call/Copy and Active Sessions.</string>
+</resources>

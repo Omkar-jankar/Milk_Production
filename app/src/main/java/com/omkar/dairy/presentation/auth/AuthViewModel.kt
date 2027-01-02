@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.R
+import com.omkar.dairy.data.local.RememberedCredentialsStore
 import com.omkar.dairy.domain.model.AuthError
 import com.omkar.dairy.domain.model.DomainResult
 import com.omkar.dairy.domain.model.UnifiedLoginOutcome
@@ -28,6 +29,7 @@ data class LoginUiState(
     val userId: String = "",
     val password: String = "",
     val passwordVisible: Boolean = false,
+    val rememberCredentials: Boolean = false,
     @StringRes val userIdError: Int? = null,
     @StringRes val passwordError: Int? = null,
     @StringRes val formError: Int? = null,
@@ -67,7 +69,8 @@ data class ForgotPasswordUiState(
 
 class AuthViewModel(
     private val ownerRepository: OwnerRepository,
-    private val dairyProfileRepository: DairyProfileRepository
+    private val dairyProfileRepository: DairyProfileRepository,
+    private val rememberedCredentialsStore: RememberedCredentialsStore? = null
 ) : ViewModel() {
 
     private val _loginState = MutableStateFlow(LoginUiState())
@@ -85,6 +88,22 @@ class AuthViewModel(
         viewModelScope.launch {
             ownerRepository.observeIsAdminSetupCompleted().collectLatest { completed ->
                 _loginState.update { it.copy(isAdminSetupCompleted = completed) }
+            }
+        }
+        if (rememberedCredentialsStore != null) {
+            viewModelScope.launch {
+                val saved = rememberedCredentialsStore.load() ?: return@launch
+                _loginState.update { current ->
+                    if (current.userId.isEmpty() && current.password.isEmpty()) {
+                        current.copy(
+                            userId = saved.userId,
+                            password = saved.password,
+                            rememberCredentials = true
+                        )
+                    } else {
+                        current
+                    }
+                }
             }
         }
     }
@@ -105,6 +124,23 @@ class AuthViewModel(
 
     fun toggleLoginPasswordVisibility() = _loginState.update {
         it.copy(passwordVisible = !it.passwordVisible)
+    }
+
+    fun onRememberCredentialsChange(checked: Boolean) {
+        val s = _loginState.value
+        if (checked) {
+            if (s.userId.trim().isEmpty() || s.password.isEmpty()) {
+                return
+            }
+            _loginState.update { it.copy(rememberCredentials = true) }
+        } else {
+            _loginState.update { it.copy(rememberCredentials = false) }
+            if (rememberedCredentialsStore != null) {
+                viewModelScope.launch {
+                    rememberedCredentialsStore.clear()
+                }
+            }
+        }
     }
 
     fun submitLogin() {
@@ -130,6 +166,13 @@ class AuthViewModel(
             _loginState.update { it.copy(isLoading = true, formError = null) }
             when (val res = ownerRepository.loginUnified(trimmedId, s.password)) {
                 is DomainResult.Success -> {
+                    if (rememberedCredentialsStore != null) {
+                        if (s.rememberCredentials && trimmedId.isNotEmpty() && s.password.isNotEmpty()) {
+                            rememberedCredentialsStore.save(trimmedId, s.password)
+                        } else {
+                            rememberedCredentialsStore.clear()
+                        }
+                    }
                     ownerRepository.acknowledgeInactivityNotice()
                     _loginState.update {
                         it.copy(
@@ -419,11 +462,16 @@ class AuthViewModel(
 
     class Factory(
         private val ownerRepository: OwnerRepository,
-        private val dairyProfileRepository: DairyProfileRepository
+        private val dairyProfileRepository: DairyProfileRepository,
+        private val rememberedCredentialsStore: RememberedCredentialsStore? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return AuthViewModel(ownerRepository, dairyProfileRepository) as T
+            return AuthViewModel(
+                ownerRepository = ownerRepository,
+                dairyProfileRepository = dairyProfileRepository,
+                rememberedCredentialsStore = rememberedCredentialsStore
+            ) as T
         }
     }
 }

@@ -7,6 +7,7 @@ import com.omkar.dairy.data.backup.GoogleDriveBackupService
 import com.omkar.dairy.data.backup.LocalBackupService
 import com.omkar.dairy.data.local.HelplinePreferences
 import com.omkar.dairy.data.local.KeystoreCryptoManager
+import com.omkar.dairy.data.local.RememberedCredentialsStore
 import com.omkar.dairy.data.local.OmkarDairyDatabase
 import com.omkar.dairy.data.local.SessionPreferences
 import com.omkar.dairy.data.rate.RoomRateProvider
@@ -76,6 +77,10 @@ class AppContainer(context: Context) {
 
     val sessionPreferences: SessionPreferences by lazy {
         SessionPreferences(appContext, cryptoManager)
+    }
+
+    val rememberedCredentialsStore: RememberedCredentialsStore by lazy {
+        RememberedCredentialsStore(appContext, cryptoManager)
     }
 
     val helplinePreferences: HelplinePreferences by lazy {
